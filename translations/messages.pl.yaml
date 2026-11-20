@@ -1,0 +1,10 @@
+polkurier_sylius:
+    api_error:
+        authentication: 'Polkurier odrzucił login lub token API. Sprawdź dane dostępowe tego kanału.'
+        validation: 'Polkurier odrzucił dane tego żądania. Popraw wskazane pola i spróbuj ponownie.'
+        rate_limited: 'Zbyt wiele zapytań do Polkurier. Spróbuj ponownie za kilka minut.'
+        unavailable: 'Polkurier jest chwilowo niedostępny (przerwa techniczna lub błąd serwera). Spróbuj później.'
+        business: 'Polkurier odmówił wykonania operacji. Sprawdź dane przesyłki i ustawienia konta.'
+        unknown: 'Polkurier zwrócił nierozpoznany błąd. Przekaż identyfikator błędu do wsparcia.'
+        transport: 'Brak poprawnej odpowiedzi z Polkurier (problem z siecią lub nieprawidłowa odpowiedź). Sprawdź stan przed ponowieniem.'
+        configuration: 'Integracja z Polkurier jest skonfigurowana nieprawidłowo. Sprawdź ustawienia pluginu.'

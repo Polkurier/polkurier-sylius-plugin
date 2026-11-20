@@ -1,0 +1,3 @@
+# Release repository files that do not belong in the Packagist dist archive.
+/.gitattributes export-ignore
+/bitbucket-pipelines.yml export-ignore

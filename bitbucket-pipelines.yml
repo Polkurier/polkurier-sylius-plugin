@@ -1,0 +1,54 @@
+# Mirrors main and the release tags of this repository to GitHub, where Packagist reads them.
+#
+# This repository only receives releases: every commit is "Release X.Y.Z", published from the
+# development repository by scripts/publish-dist.sh after the full test suite passed there, so
+# nothing is built or tested here. GitHub only receives fast-forwards from here. Nothing below
+# ever force-pushes: a rejected push turns the build red so a divergence gets looked at by a
+# person instead of overwriting a commit or a tag that Packagist has already published.
+#
+# Needs: Repository settings -> Pipelines -> SSH keys, with github.com in the known hosts and the
+# public key added to the GitHub repository as a deploy key with write access.
+#
+# Source of this file: scripts/dist-repo/ in polkurier/polkurier-sylius-plugin-dev (ADR-0006);
+# do not edit it here.
+
+image: alpine:3.22
+
+clone:
+  depth: full # GitHub refuses pushes from a shallow clone
+
+definitions:
+  steps:
+    - step: &mirror-branch
+        name: Mirror branch to GitHub
+        script:
+          - apk add --no-cache git openssh-client >/dev/null
+          - git remote add github git@github.com:Polkurier/polkurier-sylius-plugin.git
+          # A rejected push is fine only when GitHub already has this commit (an older build
+          # finishing after a newer one); anything else is a real divergence.
+          - >
+            git push github "$BITBUCKET_COMMIT:refs/heads/$BITBUCKET_BRANCH" ||
+            { git fetch github "refs/heads/$BITBUCKET_BRANCH" &&
+              git merge-base --is-ancestor "$BITBUCKET_COMMIT" FETCH_HEAD &&
+              echo "GitHub already contains $BITBUCKET_COMMIT"; }
+    - step: &mirror-tag
+        name: Mirror release tag to GitHub
+        script:
+          - apk add --no-cache git openssh-client >/dev/null
+          - git remote add github git@github.com:Polkurier/polkurier-sylius-plugin.git
+          - echo "$BITBUCKET_TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Not a release tag, skipping"; exit 0; }
+          # Packagist silently skips a tag whose composer.json "version" says something else.
+          - >
+            v=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' composer.json);
+            [ -z "$v" ] || [ "$v" = "$BITBUCKET_TAG" ] || { echo "composer.json version $v != tag $BITBUCKET_TAG"; exit 1; }
+          # Fetch the tag itself so an annotated tag goes out as the same tag object.
+          - git fetch origin "+refs/tags/$BITBUCKET_TAG:refs/tags/$BITBUCKET_TAG"
+          - git push github "refs/tags/$BITBUCKET_TAG:refs/tags/$BITBUCKET_TAG"
+
+pipelines:
+  branches:
+    main:
+      - step: *mirror-branch
+  tags:
+    '*.*.*':
+      - step: *mirror-tag
