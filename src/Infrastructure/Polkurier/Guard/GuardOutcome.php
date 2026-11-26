@@ -6,6 +6,8 @@ namespace Polkurier\SyliusPlugin\Infrastructure\Polkurier\Guard;
 
 /**
  * What happened to a call after the guard admitted it.
+ *
+ * @internal
  */
 enum GuardOutcome
 {

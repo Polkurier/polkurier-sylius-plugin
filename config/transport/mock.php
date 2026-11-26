@@ -4,8 +4,27 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use Polkurier\SyliusPlugin\Application\Port\CarrierCatalog;
 use Polkurier\SyliusPlugin\Application\Port\ConnectionTester;
+use Polkurier\SyliusPlugin\Application\Port\MapTokenIssuer;
+use Polkurier\SyliusPlugin\Application\Port\LabelProvider;
+use Polkurier\SyliusPlugin\Application\Port\OrderCancellation;
+use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
+use Polkurier\SyliusPlugin\Application\Port\OrderSubmission;
+use Polkurier\SyliusPlugin\Application\Port\PickupPointDirectory;
+use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
+use Polkurier\SyliusPlugin\Application\Port\SimulatedPickupPointCatalog;
+use Polkurier\SyliusPlugin\Application\Port\Valuation;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockCarrierCatalog;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockConnectionTester;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockMapTokenIssuer;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockLabelProvider;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockOrderCancellation;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockOrderQuery;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockOrderSubmission;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockPickupPointDirectory;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockPickupWindows;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockValuation;
 use Psr\Clock\ClockInterface;
 
 /*
@@ -19,4 +38,39 @@ return static function (ContainerConfigurator $container): void {
         ->args([service(ClockInterface::class)]);
 
     $services->alias(ConnectionTester::class, 'polkurier_sylius.connection_tester.mock');
+
+    $services->set('polkurier_sylius.carrier_catalog.mock', MockCarrierCatalog::class);
+    $services->alias(CarrierCatalog::class, 'polkurier_sylius.carrier_catalog.mock');
+
+    $services->set('polkurier_sylius.pickup_point_directory.mock', MockPickupPointDirectory::class);
+    $services->alias(PickupPointDirectory::class, 'polkurier_sylius.pickup_point_directory.mock');
+    $services->alias(SimulatedPickupPointCatalog::class, 'polkurier_sylius.pickup_point_directory.mock');
+
+    $services->set('polkurier_sylius.map_token_issuer.mock', MockMapTokenIssuer::class);
+    $services->alias(MapTokenIssuer::class, 'polkurier_sylius.map_token_issuer.mock');
+
+    $services->set('polkurier_sylius.valuation.mock', MockValuation::class);
+    $services->alias(Valuation::class, 'polkurier_sylius.valuation.mock');
+
+    // Simulated create_order (R6); outcome markers in the parcel description, see MockOrderSubmission.
+    $services->set('polkurier_sylius.order_submission.mock', MockOrderSubmission::class);
+    $services->alias(OrderSubmission::class, 'polkurier_sylius.order_submission.mock');
+
+    // R6 S3 reconciliation read (E12 markers: [mock:lost], [mock:twins], [mock:void]) and the R6b cancellation
+    // check (G13 markers: [mock:cancel-lost], [mock:cancel-refused], [mock:cancel-gone]).
+    $services->set('polkurier_sylius.order_query.mock', MockOrderQuery::class);
+    $services->alias(OrderQuery::class, 'polkurier_sylius.order_query.mock');
+
+    // R6b cancel_order (G13 markers [mock:cancel-lost|refused|gone|not-sent] in the frozen description).
+    $services->set('polkurier_sylius.order_cancellation.mock', MockOrderCancellation::class);
+    $services->alias(OrderCancellation::class, 'polkurier_sylius.order_cancellation.mock');
+
+    $services->set('polkurier_sylius.label_provider.mock', MockLabelProvider::class);
+    $services->alias(LabelProvider::class, 'polkurier_sylius.label_provider.mock');
+
+    $services->set('polkurier_sylius.pickup_windows.mock', MockPickupWindows::class)
+        ->args([service(ClockInterface::class)]);
+    $services->alias(PickupWindows::class, 'polkurier_sylius.pickup_windows.mock');
+
+    $services->alias('polkurier_sylius.pickup_point_directory.admin', 'polkurier_sylius.pickup_point_directory.mock');
 };

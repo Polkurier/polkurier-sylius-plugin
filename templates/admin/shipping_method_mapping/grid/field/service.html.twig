@@ -1,0 +1,3 @@
+{% set service_name = data.serviceName|trim %}
+<span title="{{ data.serviceCode }}">{{ service_name is not empty ? service_name : data.serviceCode }}</span>{% if polkurier_sylius_mapping_service_code_shown(data) %} <span class="text-secondary">({{ data.serviceCode }})</span>{% endif %}
+<span class="badge bg-secondary-lt ms-1" data-mapping-kind="{{ data.requiresPoint ? 'point' : 'courier' }}">{{ (data.requiresPoint ? 'polkurier_sylius.ui.mapping_kind.point' : 'polkurier_sylius.ui.mapping_kind.courier')|trans }}</span>

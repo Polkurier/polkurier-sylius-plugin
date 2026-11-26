@@ -10,6 +10,8 @@ namespace Polkurier\SyliusPlugin\Application\Api;
  * Callers branch on the category (retry later, fix configuration, show the merchant a message)
  * instead of on SDK exceptions or raw API texts, which may contain personal data. Each category
  * has a translation key for a safe, localized admin message (docs/api-contracts.md, section 4).
+ *
+ * @internal
  */
 enum ApiErrorCategory: string
 {

@@ -1,0 +1,2 @@
+{# Weight stored in grams, shown in kilograms. #}
+{% if data is not null %}{{ (data / 1000)|format_number({max_fraction_digit: 3}) }} kg{% endif %}

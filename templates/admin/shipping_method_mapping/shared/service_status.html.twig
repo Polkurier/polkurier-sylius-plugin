@@ -1,0 +1,17 @@
+{# Per-account status badges of a mapped service (ADR-0008, decision 9); stored snapshots only. Courier mappings never get the no_provider flag. Expects "status" (MappingServiceStatus or null). #}
+{% if status is not null %}
+    {% for account in status.accounts %}
+        {% set color = {ok: 'green', service_unavailable: 'red', no_recipient_point: 'orange', recipient_point_required: 'red', unverified: 'secondary'}[account.availability.value] %}
+        <span class="badge bg-{{ color }}-lt"
+              data-account-status="{{ account.environment.value }}:{{ account.availability.value }}"
+              {% if account.fetchedAt is not null %}title="{{ 'polkurier_sylius.ui.snapshot_fetched_at'|trans({'%date%': account.fetchedAt|date('Y-m-d H:i')}) }}"{% endif %}>
+            {{ ('polkurier_sylius.ui.environment_short.' ~ account.environment.value)|trans }}:
+            {{ account.availability.translationKey|trans }}
+            {% if account.stale %}({{ 'polkurier_sylius.ui.snapshot_stale'|trans }}){% endif %}
+            {% if account.simulated %}({{ 'polkurier_sylius.ui.snapshot_simulated'|trans }}){% endif %}
+        </span>
+    {% endfor %}
+    {% if status.requiresPoint and status.provider is null %}
+        <span class="badge bg-red-lt" data-mapping-flag="no_provider">{{ 'polkurier_sylius.ui.mapping_flag.no_provider'|trans }}</span>
+    {% endif %}
+{% endif %}

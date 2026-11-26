@@ -1,0 +1,47 @@
+{# Label address section of the draft page (ADR-0011 P11a, ADR-0014 W2a): the address printed instead of the sender's, its source, the paid-service note and, on an editable draft, the choice field of the main draft form. Reads no API. #}
+{% set ct = 'polkurier_sylius.ui.shipment_draft.cover_address' %}
+{% set cover_override = draft.stored is null ? null : draft.stored.overrides.coverAddress %}
+
+<div class="col-12">
+    <div class="card" id="polkurier-draft-cover-address" data-polkurier-draft-section="cover_address">
+        <div class="card-header">
+            <h3 class="card-title">{{ (ct ~ '.title')|trans }}</h3>
+            <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'cover_address'} %}</div>
+        </div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-3 text-secondary">{{ (ct ~ '.source')|trans }}</dt>
+                <dd class="col-sm-9" data-polkurier-cover-address-source="{{ draft.coverAddressSource.value }}">{{ (ct ~ '.source_' ~ draft.coverAddressSource.value)|trans }}</dd>
+                <dt class="col-sm-3 text-secondary">{{ (ct ~ '.address')|trans }}</dt>
+                <dd class="col-sm-9" data-polkurier-cover-address="{{ draft.coverAddress is null ? '' : 'active' }}">
+                    {% if draft.coverAddress is not null %}
+                        <div class="mb-2"><strong data-polkurier-cover-address-name>{{ draft.coverAddressName }}</strong></div>
+                        {% set cover = draft.coverAddress %}
+                        <div data-polkurier-cover-address-lines>
+                            {% if cover.company is not empty %}<div>{{ cover.company }}</div>{% endif %}
+                            <div>{{ cover.person }}</div>
+                            <div>{{ cover.address.joined }}</div>
+                            <div>{{ cover.postcode }} {{ cover.city }}</div>
+                            <div class="text-secondary">{{ cover.email }}, {{ cover.phone }}</div>
+                        </div>
+                    {% elseif draft.coverAddressSource.value != 'none' %}
+                        <span class="text-danger" data-polkurier-cover-address-missing>{{ (ct ~ '.missing')|trans }}</span>
+                    {% else %}
+                        {{ (ct ~ '.none')|trans }}
+                    {% endif %}
+                </dd>
+            </dl>
+            {% if draft.coverAddress is not null %}
+                <div class="text-warning mt-2" data-polkurier-cover-address-paid>{{ (ct ~ '.paid_notice')|trans }}</div>
+                <div class="text-secondary" data-polkurier-cover-address-valuation>{{ (ct ~ '.valuation_note')|trans }}</div>
+            {% elseif cover_override is not null and not cover_override.enabled %}
+                <div class="text-secondary mt-2" data-polkurier-cover-address-explicit-none>{{ (ct ~ '.explicit_none')|trans }}</div>
+            {% endif %}
+            {% if form is defined and editable is defined and editable %}
+                <div class="row mt-3 pt-3 border-top">
+                    <div class="col-12 col-md-6">{{ form_row(form.coverAddress) }}</div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>

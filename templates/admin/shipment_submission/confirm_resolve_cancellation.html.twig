@@ -1,0 +1,107 @@
+{# Manual resolution of an unknown cancellation (R6b, ADR-0013 D4, G7): the admin declares the outcome after checking the Polkurier panel. Calls no API. #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set t = 'polkurier_sylius.ui.shipment_submission.cancel_resolve' %}
+{% set st = 'polkurier_sylius.ui.shipment_submission' %}
+
+{% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}</h1>
+                        <div class="text-secondary">
+                            <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}">{{ order.number }}</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-shipment-cancel-resolve-page>
+                <div class="row row-cards">
+                    <div class="col-12">
+                        {% if production %}
+                            <div class="alert alert-danger mb-0" role="alert" data-polkurier-cancel-resolve-production>{{ (t ~ '.production_warning')|trans }}</div>
+                        {% endif %}
+                        <div class="alert alert-warning {{ production ? 'mt-3 ' : '' }}mb-0" role="alert" data-polkurier-cancel-resolve-explanation>{{ (t ~ '.explanation')|trans }}</div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-cancel-resolve-section="order">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.order')|trans }}</h3></div>
+                            <div class="card-body">
+                                <dl class="row mb-0">
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.order_number')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-cancel-order-number>{{ record.orderNumber }}</dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.waybills')|trans }}</dt>
+                                    <dd class="col-sm-9">
+                                        {% if record.waybills is empty %}
+                                            <span class="text-secondary">{{ (t ~ '.none')|trans }}</span>
+                                        {% else %}
+                                            {{ record.waybills|join(', ') }}
+                                        {% endif %}
+                                    </dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.environment')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-cancel-environment="{{ environment.value }}">
+                                        <span class="badge {{ production ? 'bg-red-lt' : 'bg-azure-lt' }}">{{ (st ~ '.environment.' ~ environment.value)|trans }}</span>
+                                        {% if simulated %}<span class="badge bg-yellow-lt ms-1">{{ (st ~ '.simulated')|trans }}</span>{% endif %}
+                                    </dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.last_check')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-cancel-resolve-last-check="{{ last_check is null ? 'none' : last_check.result.value }}">
+                                        {% if last_check is null %}
+                                            {{ (t ~ '.no_check')|trans }}
+                                        {% else %}
+                                            {{ (st ~ '.attempt_result.' ~ last_check.result.value)|trans }},
+                                            {{ (last_check.finishedAt ?? last_check.startedAt)|date('Y-m-d H:i:s') }}
+                                        {% endif %}
+                                    </dd>
+                                </dl>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-cancel-resolve-section="confirm">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.confirm')|trans }}</h3></div>
+                            <form method="post" action="{{ path('polkurier_sylius_admin_shipment_cancel_resolve', {id: shipment.id}) }}" data-polkurier-cancel-resolve-form>
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_token_id) }}">
+                                <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <div class="form-label">{{ (t ~ '.resolution_label')|trans }}</div>
+                                        <label class="form-check">
+                                            <input type="radio" class="form-check-input" name="resolution" value="cancelled" required data-polkurier-cancel-resolution="cancelled">
+                                            <span class="form-check-label">{{ (t ~ '.resolution.cancelled')|trans }}</span>
+                                        </label>
+                                        <label class="form-check">
+                                            <input type="radio" class="form-check-input" name="resolution" value="still_active" required data-polkurier-cancel-resolution="still_active">
+                                            <span class="form-check-label">{{ (t ~ '.resolution.still_active')|trans }}</span>
+                                        </label>
+                                    </div>
+                                    <label class="form-check mb-0">
+                                        <input type="checkbox" class="form-check-input" name="acknowledged" value="1" required data-polkurier-cancel-acknowledged>
+                                        <span class="form-check-label">{{ (t ~ '.acknowledge')|trans }}</span>
+                                    </label>
+                                </div>
+                                <div class="card-footer">
+                                    <button type="submit" class="btn {{ production ? 'btn-danger' : 'btn-warning' }}" data-polkurier-cancel-resolve-submit>{{ (t ~ '.submit')|trans }}</button>
+                                    <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: shipment.id}) }}" class="btn btn-outline-secondary ms-2" data-polkurier-cancel-resolve-back>{{ (t ~ '.back')|trans }}</a>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

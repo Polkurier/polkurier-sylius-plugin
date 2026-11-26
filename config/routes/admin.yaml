@@ -1,1 +1,397 @@
-# Define your own admin routes here
+# Admin routes of the plugin; import this file in the application's routing (see README).
+
+polkurier_sylius_admin_channel_settings:
+    resource: |
+        alias: polkurier_sylius.channel_settings
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'update']
+        redirect: update
+        grid: polkurier_sylius_admin_channel_settings
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\ChannelSettingsType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.channel_settings'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+polkurier_sylius_admin_channel_settings_test_connection:
+    path: /%sylius_admin.path_name%/polkurier/channel-settings/{id}/test-connection/{environment}
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\TestConnectionAction
+    requirements:
+        id: '\d+'
+        environment: 'sandbox|production'
+
+polkurier_sylius_admin_channel_settings_refresh_carriers:
+    path: /%sylius_admin.path_name%/polkurier/channel-settings/{id}/refresh-carriers/{environment}
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\RefreshCarrierCatalogAction
+    requirements:
+        id: '\d+'
+        environment: 'sandbox|production'
+
+# Integration health dashboard (R9 S5, ADR-0018): read-only GET page.
+polkurier_sylius_admin_integration_health:
+    path: /%sylius_admin.path_name%/polkurier/integration-health
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\IntegrationHealthAction
+
+# Operation log (R9 S3, ADR-0018 V1): read-only grid of the recorded Polkurier attempts; index only, no actions.
+polkurier_sylius_admin_shipment_attempt:
+    resource: |
+        alias: polkurier_sylius.shipment_attempt
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index']
+        grid: polkurier_sylius_admin_shipment_attempt
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.shipment_attempt'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# Zlecenia list (R9 S9, ADR-0018 D2): read-only grid of the Polkurier shipments; index only, no actions.
+polkurier_sylius_admin_polkurier_shipment:
+    resource: |
+        alias: polkurier_sylius.polkurier_shipment
+        path: shipments
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index']
+        grid: polkurier_sylius_admin_polkurier_shipment
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.polkurier_shipment'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# Shipment draft (ADR-0011, decision 8): read-only page and the POST "quote" action.
+polkurier_sylius_admin_shipment_draft_show:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentDraftPageAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_create_confirm:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/create
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmCreateShipmentAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_create:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/create
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\CreateShipmentAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_draft_quote:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/quote
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\QuoteShipmentDraftAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_draft_compare:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/compare
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\CompareDraftServicesAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_draft_update:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/edit
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\UpdateShipmentDraftAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_draft_reset:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/reset
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ResetShipmentDraftAction
+    requirements:
+        id: '\d+'
+
+# Restore one section of the stored draft (ADR-0014 W2b); the section comes from the clicked card button.
+polkurier_sylius_admin_shipment_draft_restore_section:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/restore-section
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\RestoreDraftSectionAction
+    requirements:
+        id: '\d+'
+
+# Courier pickup of the draft (slice P10): fetch the offered windows (explicit API call) and store the choice.
+polkurier_sylius_admin_shipment_draft_pickup_windows:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/pickup-windows
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\FetchPickupWindowsAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_draft_pickup_choice:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/pickup
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChoosePickupWindowAction
+    requirements:
+        id: '\d+'
+
+# Recipient pickup point of the draft (slice P11): confirm a point typed by the admin (explicit API call)
+# or restore the customer's choice.
+polkurier_sylius_admin_shipment_draft_recipient_point:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/recipient-point
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChangeRecipientPointAction
+    requirements:
+        id: '\d+'
+
+# Shipping method mappings (ADR-0008, ADR-0010): the live create form picks the channel and follows it
+# with that channel's methods and services.
+polkurier_sylius_admin_shipping_method_mapping:
+    resource: |
+        alias: polkurier_sylius.shipping_method_mapping
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'update', 'delete']
+        redirect: index
+        grid: polkurier_sylius_admin_shipping_method_mapping
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\ShippingMethodMappingType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.shipping_method_mapping'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# Create with the channel preselected (link from the channel's Polkurier settings); same form as "create" (ADR-0010, decision 2).
+polkurier_sylius_admin_shipping_method_mapping_create_for_channel:
+    path: /%sylius_admin.path_name%/polkurier/shipping-method-mappings/new/{channelCode}
+    methods: [GET, POST]
+    defaults:
+        _controller: polkurier_sylius.controller.shipping_method_mapping::createAction
+        _sylius:
+            section: admin
+            template: '@SyliusAdmin/shared/crud/create.html.twig'
+            redirect: polkurier_sylius_admin_shipping_method_mapping_index
+            permission: true
+            form:
+                type: Polkurier\SyliusPlugin\Sylius\Admin\Form\ShippingMethodMappingType
+            factory:
+                method: createForChannel
+                arguments:
+                    - "expr:notFoundOnNull(service('sylius.repository.channel').findOneByCode($channelCode))"
+            vars:
+                hook_prefix: 'polkurier_sylius_admin.shipping_method_mapping'
+    requirements:
+        channelCode: '[A-Za-z0-9_.-]{1,255}'
+
+# Sender addresses per channel (slice P3): plain CRUD, no bulk actions.
+polkurier_sylius_admin_sender:
+    resource: |
+        alias: polkurier_sylius.sender
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'update', 'delete']
+        redirect: index
+        grid: polkurier_sylius_admin_sender
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\SenderType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.sender'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# Confirms the sender's drop-off point in Polkurier (slice P10); explicit POST action.
+polkurier_sylius_admin_sender_confirm_point:
+    path: /%sylius_admin.path_name%/polkurier/senders/{id}/confirm-point
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmSenderPointAction
+    requirements:
+        id: '\d+'
+
+# Parcel templates per channel (slice P3): plain CRUD, no bulk actions.
+polkurier_sylius_admin_parcel_template:
+    resource: |
+        alias: polkurier_sylius.parcel_template
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'update', 'delete']
+        redirect: index
+        grid: polkurier_sylius_admin_parcel_template
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\ParcelTemplateType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.parcel_template'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# Label address templates per channel (P11a): plain CRUD, no bulk actions. Deleting the channel default is refused
+# by CoverAddressDeleteGuard.
+polkurier_sylius_admin_cover_address:
+    resource: |
+        alias: polkurier_sylius.cover_address
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'update', 'delete']
+        redirect: index
+        grid: polkurier_sylius_admin_cover_address
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\CoverAddressType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.cover_address'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# COD payout bank accounts per channel (slice P7, ADR-0011 D7): plain CRUD, no bulk actions.
+polkurier_sylius_admin_bank_account:
+    resource: |
+        alias: polkurier_sylius.bank_account
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'update', 'delete']
+        redirect: index
+        grid: polkurier_sylius_admin_bank_account
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\BankAccountType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.bank_account'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# Channel shipping defaults (slice P9): weight unit, description template and default insurance; one row per
+# channel, plain CRUD, no bulk actions.
+polkurier_sylius_admin_shipping_defaults:
+    resource: |
+        alias: polkurier_sylius.shipping_defaults
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'update', 'delete']
+        redirect: index
+        grid: polkurier_sylius_admin_shipping_defaults
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\ShippingDefaultsType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.shipping_defaults'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+# Cash on delivery payment methods per channel (slice P7, ADR-0011 D6): a mapping has nothing to
+# edit, so only create and delete.
+polkurier_sylius_admin_cod_payment_method:
+    resource: |
+        alias: polkurier_sylius.cod_payment_method
+        section: admin
+        templates: "@SyliusAdmin\\shared\\crud"
+        only: ['index', 'create', 'delete']
+        redirect: index
+        grid: polkurier_sylius_admin_cod_payment_method
+        form:
+            type: Polkurier\SyliusPlugin\Sylius\Admin\Form\CodPaymentMethodType
+        vars:
+            all:
+                hook_prefix: 'polkurier_sylius_admin.cod_payment_method'
+        permission: true
+    type: sylius.resource
+    prefix: /%sylius_admin.path_name%/polkurier
+
+polkurier_sylius_admin_shipment_reconcile:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/reconcile
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ReconcileShipmentAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_tracking_sync:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/tracking
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\SyncShipmentTrackingAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_release_confirm:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/release
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmReleaseShipmentAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_release:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/release
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ReleaseShipmentAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_cancel_confirm:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/cancel
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmCancelShipmentAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_cancel:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/cancel
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\CancelShipmentAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_cancel_check:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/cancel/check
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\CheckCancellationAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_status_refresh:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/status/refresh
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\RefreshShipmentStatusAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_label:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/label
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadShipmentLabelAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_cancel_resolve_confirm:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/cancel/resolve
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmResolveCancellationAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_cancel_resolve:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/cancel/resolve
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ResolveCancellationAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_remote_cancellation_acknowledge:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/status/acknowledge-cancellation
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\AcknowledgeRemoteCancellationAction
+    requirements:
+        id: '\d+'

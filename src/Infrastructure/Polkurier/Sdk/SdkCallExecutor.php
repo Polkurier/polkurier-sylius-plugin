@@ -34,6 +34,8 @@ use Psr\Log\NullLogger;
  *
  * Adapters for individual ports (connection tester, orders, labels...) build on this class and keep
  * SDK DTOs inside the infrastructure layer.
+ *
+ * @internal
  */
 final class SdkCallExecutor
 {
@@ -90,7 +92,7 @@ final class SdkCallExecutor
         } catch (\Throwable $error) {
             $requestSent = $connection->client->getDispatchCount() > $dispatchedBefore;
             $mapped = $this->exceptionMapper->map($error, $operation, $requestSent, $correlationId);
-            $this->settle($permit, self::outcomeOf($mapped), $context);
+            $this->settle($permit, self::outcomeOf($mapped), $context, self::retryAfterOf($mapped));
             $this->logFailure('Polkurier API call failed.', $mapped, $context + [
                 'duration_ms' => self::elapsedMs($started),
                 'sdk_exception' => $error::class,
@@ -103,6 +105,12 @@ final class SdkCallExecutor
         $this->logger->info('Polkurier API call succeeded.', $context + ['duration_ms' => self::elapsedMs($started)]);
 
         return $result;
+    }
+
+    /** Wait the server asked for in a 429 answer; a local refusal says nothing about the server. */
+    private static function retryAfterOf(PolkurierApiException $failure): ?int
+    {
+        return $failure instanceof RateLimitedException && !$failure->isRefusedLocally() ? $failure->getRetryAfterSeconds() : null;
     }
 
     private static function outcomeOf(PolkurierApiException $failure): GuardOutcome
@@ -118,10 +126,10 @@ final class SdkCallExecutor
     /**
      * @param array<string, string> $context
      */
-    private function settle(GuardPermit $permit, GuardOutcome $outcome, array $context): void
+    private function settle(GuardPermit $permit, GuardOutcome $outcome, array $context, ?int $retryAfterSeconds = null): void
     {
         try {
-            $this->guard->settle($permit, $outcome);
+            $this->guard->settle($permit, $outcome, $retryAfterSeconds);
         } catch (\Throwable $error) {
             // The call's own result stays authoritative; a lost settle at worst delays a probe or block.
             $this->logger->error('Could not record the Polkurier API call outcome in the host guard.', $context + [

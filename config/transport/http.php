@@ -4,14 +4,32 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use Polkurier\SyliusPlugin\Application\Port\CarrierCatalog;
 use Polkurier\SyliusPlugin\Application\Port\ConnectionTester;
+use Polkurier\SyliusPlugin\Application\Port\LabelProvider;
+use Polkurier\SyliusPlugin\Application\Port\MapTokenIssuer;
+use Polkurier\SyliusPlugin\Application\Port\OrderCancellation;
+use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
+use Polkurier\SyliusPlugin\Application\Port\OrderSubmission;
+use Polkurier\SyliusPlugin\Application\Port\PickupPointDirectory;
+use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
+use Polkurier\SyliusPlugin\Application\Port\Valuation;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Guard\ApiHostGuard;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Guard\CacheApiHostGuard;
-use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Http\ApiUrlPolicy;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Http\ProfileClientFactory;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkCallExecutor;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkCarrierCatalog;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkConnectionTester;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkExceptionMapper;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkMapTokenIssuer;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkLabelProvider;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderCancellation;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderQuery;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderSubmission;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkPickupPointDirectory;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkPickupWindows;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkShipmentMessageFactory;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkValuation;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkWebserviceFactory;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -43,13 +61,6 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set('polkurier_sylius.sdk_webservice_factory', SdkWebserviceFactory::class)
         ->args([service('polkurier_sylius.profile_client_factory')]);
 
-    $services->set('polkurier_sylius.api_url_policy', ApiUrlPolicy::class)
-        ->args([
-            param('polkurier_sylius.default_urls'),
-            param('polkurier_sylius.additional_allowed_hosts'),
-            param('polkurier_sylius.allow_insecure_http'),
-        ]);
-
     $services->set('polkurier_sylius.api_guard.budget_storage', CacheStorage::class)
         ->args([service($builder->getParameter('polkurier_sylius.rate_limit.cache_pool'))]);
 
@@ -71,7 +82,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service('polkurier_sylius.api_guard.budget'),
             service(ClockInterface::class),
-        ]);
+        ])
+        ->arg('$logger', service('logger'))
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(ApiHostGuard::class, 'polkurier_sylius.api_guard');
 
     $services->set('polkurier_sylius.sdk_exception_mapper', SdkExceptionMapper::class);
@@ -90,4 +103,89 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([service('polkurier_sylius.sdk_call_executor')]);
 
     $services->alias(ConnectionTester::class, 'polkurier_sylius.connection_tester.http');
+
+    $services->set('polkurier_sylius.carrier_catalog.http', SdkCarrierCatalog::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(CarrierCatalog::class, 'polkurier_sylius.carrier_catalog.http');
+
+    $services->set('polkurier_sylius.shipment_message_factory', SdkShipmentMessageFactory::class);
+
+    $services->set('polkurier_sylius.valuation.http', SdkValuation::class)
+        ->args([
+            service('polkurier_sylius.sdk_call_executor'),
+            service('polkurier_sylius.shipment_message_factory'),
+            service('logger'),
+        ])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(Valuation::class, 'polkurier_sylius.valuation.http');
+
+    // create_order (R6). The use case refuses to call it unless polkurier_sylius.order_submission.enabled is true.
+    $services->set('polkurier_sylius.order_submission.http', SdkOrderSubmission::class)
+        ->args([
+            service('polkurier_sylius.sdk_call_executor'),
+            service('polkurier_sylius.shipment_message_factory'),
+            service('logger'),
+        ])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(OrderSubmission::class, 'polkurier_sylius.order_submission.http');
+
+    // get_orders (R6 S3, R8): reconciliation and status sync; read-only, one page, no retry.
+    $services->set('polkurier_sylius.order_query.http', SdkOrderQuery::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger'), service(ClockInterface::class)])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(OrderQuery::class, 'polkurier_sylius.order_query.http');
+
+    // cancel_order (R6b): one call, no retry; the use case records its intent first.
+    $services->set('polkurier_sylius.order_cancellation.http', SdkOrderCancellation::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(OrderCancellation::class, 'polkurier_sylius.order_cancellation.http');
+
+    $services->set('polkurier_sylius.label_provider.http', SdkLabelProvider::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(LabelProvider::class, 'polkurier_sylius.label_provider.http');
+
+    $services->set('polkurier_sylius.pickup_windows.http', SdkPickupWindows::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(PickupWindows::class, 'polkurier_sylius.pickup_windows.http');
+
+    // Admin-side directory (sender point confirmation): an admin waits, not a customer, so it uses the admin executor.
+    $services->set('polkurier_sylius.pickup_point_directory.admin', SdkPickupPointDirectory::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+
+    // Checkout calls: a customer waits and holds the session lock, so they get their own short time
+    // limits (ADR-0009, decision 14) but share the host allowlist and the rate-limit guard.
+    $services->set('polkurier_sylius.checkout_profile_client_factory', ProfileClientFactory::class)
+        ->args([
+            service('polkurier_sylius.http_client'),
+            param('polkurier_sylius.checkout.timeouts.connect'),
+            param('polkurier_sylius.checkout.timeouts.total'),
+        ]);
+
+    $services->set('polkurier_sylius.checkout_sdk_webservice_factory', SdkWebserviceFactory::class)
+        ->args([service('polkurier_sylius.checkout_profile_client_factory')]);
+
+    $services->set('polkurier_sylius.checkout_sdk_call_executor', SdkCallExecutor::class)
+        ->args([
+            service('polkurier_sylius.checkout_sdk_webservice_factory'),
+            service('polkurier_sylius.api_url_policy'),
+            service('polkurier_sylius.api_guard'),
+            service('polkurier_sylius.sdk_exception_mapper'),
+            service('logger'),
+        ])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+
+    $services->set('polkurier_sylius.pickup_point_directory.http', SdkPickupPointDirectory::class)
+        ->args([service('polkurier_sylius.checkout_sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(PickupPointDirectory::class, 'polkurier_sylius.pickup_point_directory.http');
+
+    $services->set('polkurier_sylius.map_token_issuer.http', SdkMapTokenIssuer::class)
+        ->args([service('polkurier_sylius.checkout_sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(MapTokenIssuer::class, 'polkurier_sylius.map_token_issuer.http');
 };

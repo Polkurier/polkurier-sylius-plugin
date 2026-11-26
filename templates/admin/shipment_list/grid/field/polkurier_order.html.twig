@@ -1,0 +1,4 @@
+{# Polkurier order number of the row (the number Polkurier assigned, empty while a draft); a technical identifier. #}
+{% if data is not null and data is not same as('') %}
+    <code data-polkurier-shipment-number="{{ data }}">{{ data }}</code>
+{% endif %}

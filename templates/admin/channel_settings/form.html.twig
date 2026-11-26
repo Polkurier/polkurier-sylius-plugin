@@ -1,0 +1,60 @@
+{# Channel settings form rendered by the live component "polkurier_sylius_admin:channel_settings:form" (ADR-0010, decision 5).
+   Live models: the active environment and the production confirmation only. The channel and the profiles are not models
+   and are never re-rendered (data-live-ignore): typed values, the token above all, stay in the browser until "Save". #}
+{% form_theme form '@SyliusAdmin/shared/form_theme.html.twig' %}
+{% set model = form.vars.full_name|replace({'[': '.', ']': ''}) %}
+{% set selected = form.activeEnvironment.vars.value %}
+{% set switching = form.confirmProduction is defined %}
+
+<div class="container-xl" {{ attributes }}>
+    {{ form_start(form, {'attr': {'novalidate': 'novalidate', 'id': form.vars.id}}) }}
+    <div class="card">
+        <div class="card-body">
+            {% if hookable_metadata.configuration.method is defined %}
+                <input type="hidden" name="_method" value="{{ hookable_metadata.configuration.method }}"/>
+            {% endif %}
+            {{ form_errors(form) }}
+
+            <div id="polkurier-channel-settings-channel" data-live-ignore>
+                {{ form_row(form.channel) }}
+            </div>
+
+            <div class="mb-3" data-active-environment>
+                {{ form_label(form.activeEnvironment) }}
+                {% for choice in form.activeEnvironment %}
+                    {{ form_row(choice, {attr: {'data-model': 'on(change)|' ~ model ~ '.activeEnvironment'}}) }}
+                {% endfor %}
+                {{ form_help(form.activeEnvironment) }}
+                {{ form_errors(form.activeEnvironment) }}
+            </div>
+
+            {% if selected == 'production' and switching %}
+                <div class="alert alert-warning" role="alert" data-production-warning>
+                    {{ 'polkurier_sylius.ui.production_switch_warning'|trans }}
+                </div>
+                {# Soft hint only (ADR-0007, decision 4): never blocks saving. #}
+                {% if not polkurier_sylius_production_connection_proven(form.vars.data.channel.code ?? null) %}
+                    <div class="alert alert-warning" role="alert" data-production-untested-warning>
+                        {{ 'polkurier_sylius.ui.connection_check.production_untested_warning'|trans }}
+                    </div>
+                {% endif %}
+            {% elseif selected == 'sandbox' and not switching and form.vars.data.id is not null %}
+                <div class="alert alert-info" role="status" data-sandbox-switch-info>
+                    {{ 'polkurier_sylius.ui.sandbox_switch_info'|trans }}
+                </div>
+            {% endif %}
+
+            {% if switching %}
+                <div data-confirm-production>
+                    {{ form_row(form.confirmProduction, {attr: {'data-model': 'on(change)|' ~ model ~ '.confirmProduction'}}) }}
+                </div>
+            {% endif %}
+
+            <div id="polkurier-channel-settings-profiles" data-live-ignore>
+                {{ form_row(form.sandboxProfile) }}
+                {{ form_row(form.productionProfile) }}
+            </div>
+        </div>
+    </div>
+    {{ form_end(form, {render_rest: true}) }}
+</div>

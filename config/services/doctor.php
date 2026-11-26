@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Symfony\Component\DependencyInjection\Loader\Configurator;
+
+use Polkurier\SyliusPlugin\Application\Doctor\ChannelSettingsOverview;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\ApiUrlPolicyCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\ChannelSettingsCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\EncryptionKeyCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\StatusSyncCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\StoreCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\TokenReadabilityCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\TransportModeCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\TrustedProxiesCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\RunDiagnostics;
+use Polkurier\SyliusPlugin\Application\Doctor\StoreClassifier;
+use Polkurier\SyliusPlugin\Application\Port\CredentialGaps;
+use Polkurier\SyliusPlugin\Application\Port\StoredTokenStore;
+use Polkurier\SyliusPlugin\Application\Port\TokenCipher;
+use Polkurier\SyliusPlugin\Application\Status\StatusSyncHealthCheck;
+use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineChannelSettingsOverview;
+use Polkurier\SyliusPlugin\Sylius\Console\DiagnoseCommand;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+
+/*
+ * Offline configuration check `polkurier:diagnose` (R9 S6, ADR-0018 D7): the checks, the use case and the command.
+ * Loaded by services.php through its `services/**` import, after the services it refers to are defined there.
+ */
+return static function (ContainerConfigurator $container, ContainerBuilder $builder): void {
+    $services = $container->services();
+
+    $services->set('polkurier_sylius.channel_settings_overview', DoctrineChannelSettingsOverview::class)
+        ->args([
+            service('doctrine.orm.entity_manager'),
+            param('polkurier_sylius.model.channel_settings.class'),
+        ]);
+    $services->alias(ChannelSettingsOverview::class, 'polkurier_sylius.channel_settings_overview');
+
+    $services->set(StoreClassifier::class);
+
+    $services->set('polkurier_sylius.doctor.transport_mode', TransportModeCheck::class)
+        ->args([
+            param('polkurier_sylius.transport'),
+            param('polkurier_sylius.order_submission.enabled'),
+        ]);
+    $services->set('polkurier_sylius.doctor.api_url_policy', ApiUrlPolicyCheck::class)
+        ->args([
+            param('polkurier_sylius.default_urls'),
+            param('polkurier_sylius.additional_allowed_hosts'),
+            param('polkurier_sylius.allow_insecure_http'),
+        ]);
+    $services->set('polkurier_sylius.doctor.encryption_key', EncryptionKeyCheck::class)
+        ->args([
+            service(TokenCipher::class),
+            param('polkurier_sylius.encryption.key_path'),
+        ]);
+    $services->set('polkurier_sylius.doctor.token_readability', TokenReadabilityCheck::class)
+        ->args([
+            service(StoredTokenStore::class),
+            service(TokenCipher::class),
+        ]);
+    $services->set('polkurier_sylius.doctor.channel_settings', ChannelSettingsCheck::class)
+        ->args([
+            service(ChannelSettingsOverview::class),
+            service(CredentialGaps::class),
+        ]);
+    $services->set('polkurier_sylius.doctor.status_sync', StatusSyncCheck::class)
+        ->args([
+            service(StatusSyncHealthCheck::class),
+            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+        ]);
+    $services->set('polkurier_sylius.doctor.trusted_proxies', TrustedProxiesCheck::class);
+
+    $serviceIdOf = static function (string $parameter) use ($builder): string {
+        $value = $builder->getParameter($parameter);
+        \assert(\is_string($value));
+
+        return $value;
+    };
+
+    // Stores judged by the plugin's own configuration: the lock factory and the three cache pools it uses.
+    $stores = [
+        'lock_factory' => ['store.lock', 'Lock store', $serviceIdOf('polkurier_sylius.rate_limit.lock_factory')],
+        'rate_limit_pool' => ['store.rate_limit_cache', 'Rate-limit cache pool', $serviceIdOf('polkurier_sylius.rate_limit.cache_pool')],
+        'checkout_pool' => ['store.checkout_cache', 'Checkout cache pool', $serviceIdOf('polkurier_sylius.checkout.cache_pool')],
+        'carrier_catalog_pool' => ['store.carrier_catalog_cache', 'Carrier catalogue cache pool', $serviceIdOf('polkurier_sylius.carrier_catalog.cache_pool')],
+    ];
+    $storeChecks = [];
+    foreach ($stores as $name => [$id, $label, $serviceId]) {
+        $storeChecks[$name] = service('polkurier_sylius.doctor.' . $name);
+        $services->set('polkurier_sylius.doctor.' . $name, StoreCheck::class)
+            ->args([$id, $label, service($serviceId), service(StoreClassifier::class)]);
+    }
+
+    $services->set(RunDiagnostics::class)
+        ->args([[
+            'transport' => service('polkurier_sylius.doctor.transport_mode'),
+            'api_url_policy' => service('polkurier_sylius.doctor.api_url_policy'),
+            'encryption_key' => service('polkurier_sylius.doctor.encryption_key'),
+            'token_readability' => service('polkurier_sylius.doctor.token_readability'),
+            'channel_settings' => service('polkurier_sylius.doctor.channel_settings'),
+            'status_sync' => service('polkurier_sylius.doctor.status_sync'),
+            'trusted_proxies' => service('polkurier_sylius.doctor.trusted_proxies'),
+            ...$storeChecks,
+        ]]);
+
+    $services->set(DiagnoseCommand::class)
+        ->args([service(RunDiagnostics::class)])
+        ->tag('console.command');
+};

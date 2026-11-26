@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
+                                      http://doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+
+    <!-- Audit trail of Polkurier operations on a shipment (ADR-0013 R6); written through DBAL by DoctrineShipmentSubmissionStore.
+         read-only: the ORM never writes it; the resource "polkurier_sylius.shipment_attempt" only lists it (ADR-0018 R9). -->
+    <entity name="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentAttempt"
+            table="polkurier_shipment_attempt"
+            repository-class="Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ShipmentAttemptRepository"
+            read-only="true">
+        <unique-constraints>
+            <!-- unique_marker is 1 for create_order and NULL otherwise: one create_order per attempt id, any number of checks and releases. -->
+            <unique-constraint name="polkurier_shipment_attempt_operation_order_marker" columns="operation,external_order_id,unique_marker" />
+        </unique-constraints>
+        <indexes>
+            <index name="polkurier_shipment_attempt_shipment_started" columns="shipment_id,started_at" />
+            <!-- The operation log grid (ADR-0018 R9): newest first, correlation id lookup, category filter. -->
+            <index name="polkurier_shipment_attempt_started" columns="started_at" />
+            <index name="polkurier_shipment_attempt_correlation" columns="correlation_id" />
+            <index name="polkurier_shipment_attempt_error_category_started" columns="error_category,started_at" />
+        </indexes>
+
+        <id name="id" column="id" type="integer">
+            <generator strategy="AUTO" />
+        </id>
+
+        <field name="operation" column="operation" type="string" length="32" />
+        <field name="environment" column="environment" type="string" length="16" />
+        <field name="host" column="host" type="string" length="255" />
+        <field name="externalApplicationId" column="external_application_id" type="string" length="50" />
+        <field name="externalOrderId" column="external_order_id" type="string" length="50" />
+        <field name="correlationId" column="correlation_id" type="string" length="32" />
+        <field name="result" column="result" type="string" length="16" />
+        <field name="errorCategory" column="error_category" type="string" length="32" nullable="true" />
+        <field name="apiErrorCode" column="api_error_code" type="string" length="64" nullable="true" />
+        <field name="apiStatusCode" column="api_status_code" type="integer" nullable="true" />
+        <field name="fieldPaths" column="field_paths" type="json" nullable="true" />
+        <field name="requestSent" column="request_sent" type="boolean" nullable="true" />
+        <field name="mayHaveBeenApplied" column="may_have_been_applied" type="boolean" nullable="true" />
+        <field name="simulated" column="simulated" type="boolean" />
+        <field name="uniqueMarker" column="unique_marker" type="boolean" nullable="true" />
+        <field name="accountKey" column="account_key" type="string" length="64" nullable="true" />
+        <field name="startedAt" column="started_at" type="datetime_immutable" />
+        <field name="finishedAt" column="finished_at" type="datetime_immutable" nullable="true" />
+
+        <many-to-one field="shipment" target-entity="Sylius\Component\Core\Model\ShipmentInterface">
+            <join-column name="shipment_id" referenced-column-name="id" nullable="false" on-delete="RESTRICT" />
+        </many-to-one>
+
+        <!-- SET NULL: "restore defaults" deletes draft rows, the attempts must survive. -->
+        <many-to-one field="polkurierShipment" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentInterface">
+            <join-column name="polkurier_shipment_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />
+        </many-to-one>
+
+        <many-to-one field="adminUser" target-entity="Sylius\Component\Core\Model\AdminUserInterface">
+            <join-column name="admin_user_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

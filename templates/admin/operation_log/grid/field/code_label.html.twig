@@ -1,0 +1,7 @@
+{# Stored code of an attempt column (environment, operation, result, error category) shown through its translation;
+   a code without one (e.g. written by a newer plugin version) is shown as stored instead of failing the page. #}
+{% if data is not null and data is not same as('') %}
+    {% set key = options.vars.prefix ~ data %}
+    {% set label = key|trans %}
+    <span data-polkurier-log-code="{{ data }}">{{ label == key ? data : label }}</span>
+{% endif %}

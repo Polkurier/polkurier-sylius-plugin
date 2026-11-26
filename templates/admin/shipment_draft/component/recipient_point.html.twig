@@ -1,0 +1,13 @@
+{# Rendered by the live component "polkurier_sylius_admin:shipment_draft:recipient_point" (ADR-0014 W7c). #}
+<div {{ attributes.defaults({class: 'col-12'}) }}>
+    {% if draft is not null %}
+        {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_recipient_point_card.html.twig' with {
+            draft: draft,
+            is_editable: editable,
+            live: editable,
+            token: editable ? csrf_token(this.tokenId) : '',
+            point_id: pointId,
+            result: result,
+        } only %}
+    {% endif %}
+</div>

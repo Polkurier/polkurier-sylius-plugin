@@ -1,0 +1,153 @@
+{# Confirmation page before releasing a submission of unknown outcome for a new attempt (R6 S3, ADR-0013). Calls no API. #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set request = view.request %}
+{% set production = view.production %}
+{% set verdict_value = verdict.value %}
+{% set t = 'polkurier_sylius.ui.shipment_release' %}
+
+{% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}</h1>
+                        <div class="text-secondary">
+                            <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}">{{ order.number }}</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-shipment-release-page>
+                <div class="row row-cards">
+                    <div class="col-12">
+                        {% if production %}
+                            <div class="alert alert-danger mb-0" role="alert" data-polkurier-release-production>{{ (t ~ '.production_warning')|trans }}</div>
+                        {% elseif record.simulated %}
+                            <div class="alert alert-warning mb-0" role="alert" data-polkurier-release-simulated>{{ (t ~ '.simulated_note')|trans }}</div>
+                        {% else %}
+                            <div class="alert alert-info mb-0" role="alert" data-polkurier-release-sandbox>{{ (t ~ '.sandbox_note')|trans }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="col-12">
+                        <div class="alert {{ verdict_value == 'blocked' ? 'alert-danger' : (verdict_value == 'verified' ? 'alert-success' : 'alert-warning') }} mb-0" role="alert" data-polkurier-release-verdict="{{ verdict_value }}">
+                            {{ (t ~ '.verdict.' ~ verdict_value)|trans }}
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <div class="card h-100" data-polkurier-release-section="lookup">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.lookup')|trans }}</h3></div>
+                            <div class="card-body">
+                                <p class="text-secondary">{{ (t ~ '.lookup_hint')|trans }}</p>
+                                <dl class="row mb-0">
+                                    <dt class="col-sm-5 text-secondary">{{ (t ~ '.external_order_id')|trans }}</dt>
+                                    <dd class="col-sm-7"><code data-polkurier-external-order-id>{{ record.externalOrderId }}</code></dd>
+                                    <dt class="col-sm-5 text-secondary">{{ (t ~ '.environment')|trans }}</dt>
+                                    <dd class="col-sm-7" data-polkurier-release-environment="{{ record.environment.value }}">
+                                        <span class="badge {{ production ? 'bg-red-lt' : 'bg-azure-lt' }}">{{ (t ~ '.environment_value.' ~ record.environment.value)|trans }}</span>
+                                    </dd>
+                                    <dt class="col-sm-5 text-secondary">{{ (t ~ '.service')|trans }}</dt>
+                                    <dd class="col-sm-7">{{ record.serviceCode }}</dd>
+                                    <dt class="col-sm-5 text-secondary">{{ (t ~ '.submitted_at')|trans }}</dt>
+                                    <dd class="col-sm-7">{{ record.submittedAt|date('Y-m-d H:i:s') }}</dd>
+                                    <dt class="col-sm-5 text-secondary">{{ (t ~ '.last_check')|trans }}</dt>
+                                    <dd class="col-sm-7" data-polkurier-release-last-check="{{ last_check is null ? 'none' : last_check.result.value }}">
+                                        {% if last_check is null %}
+                                            {{ (t ~ '.last_check_none')|trans }}
+                                        {% else %}
+                                            {{ ('polkurier_sylius.ui.shipment_submission.attempt_result.' ~ last_check.result.value)|trans }},
+                                            {{ (last_check.finishedAt ?? last_check.startedAt)|date('Y-m-d H:i:s') }}
+                                        {% endif %}
+                                    </dd>
+                                </dl>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <div class="card h-100" data-polkurier-release-section="request">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.request')|trans }}</h3></div>
+                            <div class="card-body">
+                                <dl class="row mb-0">
+                                    <dt class="col-sm-4 text-secondary">{{ (t ~ '.recipient')|trans }}</dt>
+                                    <dd class="col-sm-8" data-polkurier-release-recipient>
+                                        {{ request.recipient.person }}{% if request.recipient.company is not empty %}, {{ request.recipient.company }}{% endif %}<br>
+                                        {{ request.recipient.postcode }} {{ request.recipient.city }}
+                                    </dd>
+                                    {% if request.recipient.pointId is not null %}
+                                        <dt class="col-sm-4 text-secondary">{{ (t ~ '.point')|trans }}</dt>
+                                        <dd class="col-sm-8">{{ request.recipient.pointId }}</dd>
+                                    {% endif %}
+                                    <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcels')|trans }}</dt>
+                                    <dd class="col-sm-8" data-polkurier-release-parcels>
+                                        {% for parcel in request.parcels %}
+                                            <div>
+                                                {{ parcel.amount }} ×
+                                                {% if parcel.lengthCm is not null %}{{ parcel.lengthCm }} × {{ parcel.widthCm }} × {{ parcel.heightCm }} cm, {% endif %}
+                                                {% if parcel.weightGrams is not null %}{{ (parcel.weightGrams / 1000)|number_format(3, '.', '')|trim('0', 'right')|trim('.', 'right') }} kg{% endif %}
+                                            </div>
+                                        {% endfor %}
+                                    </dd>
+                                    <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod')|trans }}</dt>
+                                    <dd class="col-sm-8" data-polkurier-release-cod>
+                                        {% if request.cod is null %}
+                                            {{ (t ~ '.none')|trans }}
+                                        {% else %}
+                                            {{ (request.cod.amountMinor / 100)|number_format(2, '.', '') }} {{ request.cod.currency }}
+                                        {% endif %}
+                                    </dd>
+                                </dl>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-release-section="confirm">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.confirm')|trans }}</h3></div>
+                            <div class="card-body">
+                                {% if verdict_value == 'blocked' %}
+                                    <p class="mb-0 text-danger" data-polkurier-release-blocked>{{ (t ~ '.blocked_explanation')|trans }}</p>
+                                {% else %}
+                                    <p class="mb-0 {{ production ? 'text-danger fw-bold' : 'text-secondary' }}" data-polkurier-release-duplicate-risk>{{ (t ~ '.duplicate_risk')|trans }}</p>
+                                {% endif %}
+                            </div>
+                            <div class="card-footer">
+                                {% if verdict_value != 'blocked' %}
+                                    <form method="post" class="d-inline" action="{{ path('polkurier_sylius_admin_shipment_release', {id: shipment.id}) }}" data-polkurier-release-form>
+                                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_token_id) }}">
+                                        <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
+                                        {% if verdict_value == 'declaration_required' %}
+                                            <label class="form-check mb-2">
+                                                <input type="checkbox" class="form-check-input" name="declared" value="1" required data-polkurier-release-declared>
+                                                <span class="form-check-label">{{ (t ~ '.declaration')|trans }}</span>
+                                            </label>
+                                        {% endif %}
+                                        <label class="form-check mb-3">
+                                            <input type="checkbox" class="form-check-input" name="acknowledged" value="1" required data-polkurier-release-acknowledged>
+                                            <span class="form-check-label">{{ (t ~ '.acknowledge')|trans }}</span>
+                                        </label>
+                                        <button type="submit" class="btn {{ production ? 'btn-danger' : 'btn-warning' }}" data-polkurier-release-submit>{{ (t ~ '.submit')|trans }}</button>
+                                    </form>
+                                {% endif %}
+                                <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: shipment.id}) }}" class="btn btn-outline-secondary ms-2" data-polkurier-release-back>{{ (t ~ '.back')|trans }}</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

@@ -1,0 +1,692 @@
+# Polkurier Sylius Plugin
+
+**Polski:** [README.md](README.md)
+
+[Polkurier.pl](https://www.polkurier.pl) integration for [Sylius](https://sylius.com) shops: creating shipments
+from orders, mapping shipping methods to carrier services, labels and shipment tracking.
+
+> **Pre-release version 0.2.0.** This is a release candidate and a dress rehearsal before version 1.0.0: it checks the whole
+> distribution chain and the installation in a fresh shop. The plugin has pre-release
+> status: version 1.0.0 will be created only after 0.2.x has been verified. Changes between versions: [`CHANGELOG.md`](CHANGELOG.md).
+
+## Requirements
+
+| Component | Version |
+|---|---|
+| PHP | ^8.4 (PHP 8.3 is no longer supported) |
+| Sylius | ^2.3 |
+| Database | MySQL / MariaDB (on any other platform the plugin migrations abort with a message) |
+| Sylius state machine adapter | `symfony_workflow` (the Sylius default) — required by the safeguard that guards order completion with a pickup point method (the checkout listener listens to Symfony Workflow events). With the winzou adapter the plugin works, but the `complete` safeguard and the clean-up of shipment points are not active; validation of the shipping step and of order completion works (details: [Pickup point at checkout](#pickup-point-at-checkout)) |
+| Polkurier.pl account | active, with an API token |
+
+PHP extensions (source: the plugin's `composer.lock` and its dependencies — Sylius 2.3, Symfony, the Polkurier SDK,
+Halite; the list was verified for the lockfile versions, not for every future version of a dependency):
+
+- **required** (Composer refuses to install without them): `ctype`, `dom`, `exif`, `fileinfo`, `filter`, `gd`, `hash`,
+  `intl`, `json`, `mbstring`, `simplexml`, `sodium` (encryption of API tokens through Halite), `xml`, and for the
+  database connection `pdo_mysql`;
+- **recommended**: `curl` (a faster and more reliable HTTP client for Symfony and Guzzle than PHP streams), `openssl`
+  (TLS, JWT), `opcache` (production performance), `apcu` (application cache) and `iconv`.
+
+Without `sodium` a token cannot be saved (see [Troubleshooting](#troubleshooting)).
+
+## Installation
+
+```bash
+composer require polkurier/sylius-plugin
+```
+
+The plugin has no Symfony Flex recipe of its own, so perform steps 2–3 by hand (the plugin's test application does the same
+in `tests/TestApplication/config`):
+
+1. Check the bundle registration in the shop application's `config/bundles.php`. In a shop with Symfony Flex (as in
+   Sylius-Standard) `composer require` adds this entry itself (an auto-generated recipe); without Flex add
+   it by hand. The entry must appear exactly once:
+
+   ```php
+   Polkurier\SyliusPlugin\PolkurierSyliusPlugin::class => ['all' => true],
+   ```
+
+2. Import the plugin configuration (including the admin panel elements and the migrations), e.g. in
+   `config/packages/polkurier_sylius.yaml`:
+
+   ```yaml
+   imports:
+       - { resource: "@PolkurierSyliusPlugin/config/config.yaml" }
+   ```
+
+   Keep the installation settings (`polkurier_sylius:`, [below](#installation-settings)) in the same file; all of them
+   have default values, so the import alone is enough to start.
+
+3. Import the admin panel routes, e.g. in `config/routes/polkurier_sylius.yaml`:
+
+   ```yaml
+   polkurier_sylius_admin:
+       resource: "@PolkurierSyliusPlugin/config/routes/admin.yaml"
+   ```
+
+   The routes must lie within the admin firewall (`sylius.security.admin_regex`) so that a user who is not logged in is sent
+   to the login page. Regardless of the prefix and the firewall, the plugin itself requires the `ROLE_ADMINISTRATION_ACCESS` role on
+   every `polkurier_sylius_admin_*` route — outside the firewall the request gets 403. The plugin defines no shop routes;
+   the file `@PolkurierSyliusPlugin/config/routes/shop.yaml` may be imported (the test application does so), but
+   it changes nothing.
+
+4. The API token encryption key. The plugin encrypts tokens in the database with the key from the file pointed to by
+   `polkurier_sylius.encryption.key_path`, by default the same one Sylius uses to encrypt payment data
+   (`SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`). Sylius-Standard sets this variable in the `.env` file to
+   `config/encryption/test.key` — a key published in its repository. Outside a development environment point to
+   your own file (a server environment variable or `.env.local`, e.g.
+   `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH=/path/outside/the/repository/payment.key`) and, if it does not exist yet,
+   generate it:
+
+   ```bash
+   bin/console sylius:payment:generate-key
+   ```
+
+   The command creates the file with permissions derived from the umask (with a typical `022` readable by everyone) — restrict it to the application user (e.g. `chmod 600`;
+   `polkurier:diagnose` warns about permissions that are too broad).
+   Keep the key file outside the repository and outside the database, but in the backup: without it the stored tokens
+   cannot be read. Replacing the key without re-encrypting the tokens (and the payment data, with a shared
+   key) disables the integration. A missing or wrong key blocks saving a token in the panel; the plugin never saves
+   a token as plain text.
+
+5. Run the database migrations (the plugin registers its own migrations in the namespace
+   `Polkurier\SyliusPlugin\Migrations`; they create tables with the `polkurier_` prefix):
+
+   ```bash
+   bin/console doctrine:migrations:migrate
+   ```
+
+   The plugin migrations are prepared for MySQL/MariaDB.
+
+6. Install the plugin's public assets (the checkout script in `public/bundles/polkuriersyliusplugin/`). Composer usually does
+   this after installation; by hand:
+
+   ```bash
+   bin/console assets:install
+   ```
+
+   Without this step the shipping step of the shop shows the pickup point block for every method with a point at once, instead of
+   only for the selected method.
+
+7. Interactive admin panel components. The plugin requires `symfony/ux-live-component` (and `symfony/ux-icons`) in version
+   at least 2.36.3 or 3.8.1 — older releases also served the admin panel components through the default
+   `/_components` route, outside the admin panel access rule. Composer refuses to install with an older version. If the shop
+   imports the default `/_components` route (`@LiveComponentBundle/config/routes.php`) and does not use live components
+   outside the Sylius admin panel and shop, you can remove that import — Sylius has its own component routes
+   for the admin panel and the shop. After every update of `symfony/ux-live-component` rebuild the shop's frontend assets
+   (e.g. `yarn build`), otherwise the script in the browser does not match the server version.
+
+The package is published on [Packagist](https://packagist.org) from the repository
+[`Polkurier/polkurier-sylius-plugin`](https://github.com/Polkurier/polkurier-sylius-plugin) (versions are `X.Y.Z` tags,
+changes: `CHANGELOG.md`).
+
+## Configuration
+
+By default the plugin runs in `mock` mode: it does not connect to Polkurier, and results (e.g. the connection test) are marked
+as simulated.
+
+### Polkurier account per channel (admin panel)
+
+**Polkurier → Polkurier API accounts** in the Sylius panel. Each channel has its own settings with two independent profiles,
+**sandbox** and **production**, each with an API address, a login and a token:
+
+- new settings always start in the sandbox environment; switching to production requires ticking the confirmation
+  at every switch and a complete production profile; the plugin never switches the environment by itself;
+- the token is a write-only field: an empty field keeps the stored token, a typed token replaces it, and a separate
+  checkbox deletes it; the token is neither displayed nor returned by the form;
+- the API address must have exactly the scheme, host and port of one of the `default_urls` or point to an entry
+  of `additional_allowed_hosts` (`host` or `host:port`) and use https; http only for additional hosts
+  with `allow_insecure_http: true`;
+- **Connection test** checks the saved profile of the selected environment (`heartbeat`, then `test_auth_api`) —
+  read-only methods only; in `mock` mode the result is clearly marked as a simulation;
+- deleting a channel deletes its Polkurier settings together with the tokens;
+- changes of the environment and of the credentials go to the log on the `polkurier` channel (without the values).
+
+The panel is interactive (Symfony UX Live Components from the Sylius admin panel build; the panel does not use the plugin's own
+JavaScript, and the plugin requires no rebuild of the admin panel or shop frontend):
+
+- choosing production immediately shows a warning and the confirmation field, and going back to sandbox shows a notice; nothing
+  is saved before you click "Save", and the typed login, address and token are neither sent when the form is
+  refreshed nor overwritten by it;
+- **Connection test** and **Fetch services** work without reloading the page: the result and the summary of the fetched lists
+  appear in the card; Polkurier is called only after a click, never when the page is displayed;
+- **Map a shipping method** opens the mapping form with the channel preselected;
+- without JavaScript every action works as a plain form (the result is shown in a message after the page reloads).
+
+A "sandbox" profile pointing to the production Polkurier server is allowed: whether orders are test orders is decided by the
+mode of the Polkurier account, and the connection test does not check that mode.
+
+### Mapping shipping methods to Polkurier services
+
+**Polkurier → Shipping method mapping**. Shipping methods are created with Sylius tools; the plugin assigns a Polkurier
+service to an existing channel method: one delivered to a pickup point (e.g. `INPOST_PACZKOMAT`) or
+a courier one, to the recipient's address (e.g. `DPD`). The kind of mapping follows from the service; it is not chosen by hand.
+A mapping to a pickup point service tells which methods require a point in the shop: the shipping step shows a point selection
+block for such a method, and without a valid point (the right network, the country of the shipping address, the active environment of the channel) it
+does not let the step, the order completion in the shop or through the API pass (a 422 response). On the `http` transport the point is
+chosen on the Polkurier points map; on the `mock` transport the block offers simulated points (details:
+[Pickup point at checkout](#pickup-point-at-checkout)).
+
+The chosen point is visible read-only on the order summary step in the shop and next to the shipment on the order page
+in the admin panel (with the "simulation" and "Sandbox" markers). Both blocks are the `polkurier_pickup_point` hookable
+under the hooks `sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list`
+and `sylius_admin.order.show.content.sections.shipments.item.general`; a shop can turn them off with `enabled: false`.
+
+1. In the channel's Polkurier settings click **Fetch services** for the sandbox and/or production account. Only this button
+   fetches the service list (a read-only request); displaying the panel never connects to Polkurier.
+   The fetched list is stored in a cache pool (`carrier_catalog`) separately for each account and marked as
+   stale after `stale_after`.
+2. Click **Map a shipping method** (or "Create" on the mapping list) and choose a channel — the list of shipping methods
+   and services immediately narrows to that channel. The list has two groups. **Pickup point services** — on the list
+   of at least one account of the channel and with a points map known to the plugin (the built-in table or
+   `additional_point_services`). **Courier services** — every channel account that lists them describes them
+   as delivered to an address, without a recipient and sender point. Services that require a drop-off point (e.g. `POCZTEX_PUNKT`)
+   are not available yet. Courier services appear only on a list fetched by a plugin version with
+   service options (COD, insurance) — an older list has to be fetched again. The service code is not typed
+   by hand.
+3. Save. One method has at most one mapping in a given channel; after saving you can change the service, but not the
+   channel or the method.
+
+A mapping concerns the channel, not the environment — switching to production does not change it. The mapping list shows the
+status of the service separately for each account: **available**, **not offered on the account**, **no pickup point**,
+**not verified** (the account's list was not fetched or has expired in the cache), and for a courier mapping also
+**courier mapping, but the service now requires a pickup point** (the account changed the service — change the mapping; until then a Polkurier order draft
+without a point shows an error). The markers **method disabled**,
+**method archived** and **method removed from channel** warn that the mapping stayed although the method is no
+longer offered; **unknown point map** marks a service whose map provider the plugin does not know (e.g. after removing
+an entry from `additional_point_services`). Deleting a channel or a shipping method deletes its mapping.
+
+### Pickup point at checkout
+
+The flow on the `http` transport:
+
+1. In the shipping step the customer selects a method with a mapping and clicks **Choose a point on the map**. Only this click
+   fetches the map token from Polkurier and loads the map widget from the map host of the channel's environment; merely displaying the step
+   does not connect to Polkurier.
+2. After a point is indicated on the map, the shop server confirms it with Polkurier (network, country) and saves it with the
+   cart's shipment. Confirmed points and map tokens are stored in `checkout.cache_pool`.
+3. The shipping step, order completion and completion through the API check the point again under the current rules:
+   a change of the shipping address country, a change of the service in the mapping to a service of another point network, switching the channel's environment
+   or going from the `mock` transport to `http` (a simulated point) makes a point
+   saved in an open cart no longer valid, and the customer has to choose it again. After the order is placed the point
+   is frozen with the shipment.
+
+Requirements:
+
+- JavaScript enabled in the customer's browser — without it the point cannot be chosen, so an order with a pickup point
+  method cannot be placed;
+- the plugin's public assets (`assets:install`, installation step 6);
+- a shop theme rendering the hooks `sylius_shop.checkout.select_shipping.content.form.shipments.shipment`
+  and `sylius_shop.checkout#javascripts` (like the default Sylius theme).
+
+> **The `mock` transport on a production shop:** on `mock` customers choose simulated points and can place an
+> order with them. Do not create mappings on a shop available to customers while the plugin runs on the `mock` transport.
+
+Limitations:
+
+- there is no separate API endpoint for choosing a point — a headless shop cannot choose a point, and completing through the API
+  an order with a pickup point method ends with a 422 response;
+- the chosen point is not shown in e-mails or on the order page in the customer account;
+- the completion safeguard (refusing the `complete` transition for an order with a pickup point method without a valid point)
+  and the removal of shipment points that the final method does not require work only with the
+  `symfony_workflow` state machine adapter (the Sylius default); with the winzou adapter the validation of the shipping step
+  and of completion works;
+- code that completes an order bypassing checkout (e.g. an import or Sylius fixtures with orders
+  loaded after the mappings were created) gets a refusal of the `complete` transition for a pickup point method without a valid point.
+
+### Automatic order status checks
+
+The status of created orders (and the waybill number, if Polkurier assigns it later) is checked by the command
+`polkurier:shipments:sync-statuses`. Run it from cron every 15 minutes as the application user:
+
+```cron
+*/15 * * * * www-data cd /var/www/shop && php bin/console polkurier:shipments:sync-statuses --no-interaction --env=prod
+```
+
+- One order is checked at most once an hour (less often when it is older), until it is delivered,
+  cancelled or reaches 45 days. The manual "Refresh status" in the panel works independently of the command.
+- A run lasts at most `status_sync.time_limit` seconds, checks at most `status_sync.batch_limit` orders
+  and sends at most `status_sync.requests_per_minute` requests per minute. A second run started while the
+  first is in progress ends immediately. On the `mock` transport the command checks only simulated orders, with no network traffic.
+- A 429 response or five consecutive connection errors pause calls to the given API host until the end of the run;
+  an authentication error pauses the given channel and environment (check the account credentials in the panel).
+- Options: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=CODE`, `--environment=sandbox|production`,
+  `--dry-run` (only counts the orders to check per channel and environment; no API calls and no writes).
+- Exit code: `0` for every ordinary finish (also a time limit, disabled synchronisation, a run in progress),
+  `1` when the result could not be saved in the database (details on the `polkurier` log channel), `2` for invalid options.
+- Every run is saved in the `polkurier_status_sync_run` table (time, reason for ending, counters,
+  paused hosts; rows older than 30 days are deleted on the next write). The order status card in the panel
+  shows the last run and warns when no run has finished for 3 hours — this usually means there is no cron.
+- An order that Polkurier reports as cancelled (status `A`, e.g. cancelled in the Polkurier panel) is only marked by the plugin
+  as "needs attention" and no longer checked. The "Move to history and return to draft" button in the status
+  card moves it to the history of cancelled orders and restores the shipment draft (without an API call).
+- Instead of cron you can use the Symfony Scheduler: the task `RecurringMessage::every('15 minutes', new RunCommandMessage('polkurier:shipments:sync-statuses --no-interaction'))`
+  in the shop application's schedule (requires `symfony/scheduler` and a running `messenger:consume`). The plugin does not
+  register a schedule of its own.
+
+### Installation settings
+
+The settings below apply to the whole installation.
+
+<!-- polkurier-config-reference:start -->
+```yaml
+# config/packages/polkurier_sylius.yaml
+polkurier_sylius:
+    transport: mock               # mock (default) | http — http connects to the real API
+    order_submission:             # creating orders (create_order) in the real API
+        enabled: false            # the http transport creates orders only when enabled; mock always simulates
+        application_id: 'ea51f8ec-e0e6-4681-8a6d-ca4e98907b9d' # external_application_id sent with every create_order: 1–50 letters, digits or hyphens, constant per installation
+    timeouts:
+        connect: 5                # s, 0.1–30, not more than total
+        total: 30                 # s, 1–55
+    rate_limit:
+        limit: 250                # requests per host in the window, 1–500; the API limit is 500 / 60 s per IP address, so limit × 60 ≤ 500 × interval (with interval 1 at most 8)
+        interval: 60              # s, 1–3600, sliding window
+        cache_pool: cache.app     # PSR-6 pool for the lock state after a 429
+        lock_factory: lock.factory
+    status_sync:                  # the polkurier:shipments:sync-statuses command (cron)
+        enabled: true             # false: the command does nothing; manual refresh in the panel keeps working
+        requests_per_minute: 60   # 1–250; together with rate_limit at most half of the limit: rpm × interval ≤ 30 × limit
+        batch_limit: 100          # orders per run, 1–1000 (default --limit)
+        time_limit: 240           # s, 10–3600 (default --time-limit); shorter than the cron interval
+    checkout:                     # API calls from the shop checkout (pickup point, map token)
+        timeouts:
+            connect: 2            # s, 0.1–10, not more than total
+            total: 8              # s, 1–15; the customer waits and the session is locked meanwhile
+        cache_pool: cache.app     # PSR-6 pool for confirmed points (15 min) and map tokens (3 h)
+        shop_budget: 100          # calls from the shop in the rate_limit.interval window, 1–500, strictly less than rate_limit.limit (the rest stays for the panel)
+        account_budget: 60        # calls of a single Polkurier account in the same window, ≤ shop_budget; when omitted: 60 % of shop_budget (min. 1), so that one account does not starve the others; 0 disables the account limit
+        client_lookups:           # API calls (cache misses) triggered by one client IP address
+            limit: 20             # 1–1000; per IPv4 address or IPv6 /64 prefix
+            network_limit: 100    # 1–5000, not less than limit; aggregated per IPv6 /56 prefix (256 /64 prefixes); IPv4 has no aggregate limit
+            interval: 600         # s, 60–86400
+        negative_cache_ttl: 120   # s, 0–900; how long to remember "the point does not exist"; 0 disables
+        cart_attempts:
+            limit: 30             # point actions (map, selection) of one cart in the window
+            interval: 600         # s, 60–86400
+    carrier_catalog:
+        cache_pool: cache.app     # PSR-6 pool for fetched carrier lists (per account, 30 days)
+        stale_after: 86400        # s, 60–2592000; after this time the panel asks to refresh the list
+    pickup_windows:
+        auto_fetch: true          # the shipment draft fetches courier pickup hours itself when opened (cache 30 min, 300 s pause after a failure); false: only the "Fetch pickup windows" button
+    additional_point_services: {} # recipient point services outside the built-in table: {SERVICE_CODE: MAP_PROVIDER}
+    default_urls:                 # proposed profile URLs; allowed only with the same scheme and port
+        sandbox: 'https://api-sandbox.polkurier.pl'
+        production: 'https://api.polkurier.pl'
+    additional_allowed_hosts: []  # additional API hosts: 'host' or 'host:port' (1–65535), without scheme and path; without a port only 443/80
+    allow_insecure_http: false    # http:// only for additional_allowed_hosts (a local development server)
+    encryption:
+        key_path: '%env(resolve:SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH)%' # key file encrypting the API tokens
+    points_map:                   # points map widget in checkout, per API environment
+        sandbox:
+            script: 'https://maps-sandbox.polkurier.pl/assets/dist/points-map.bundle.js'
+            stylesheet: 'https://maps-sandbox.polkurier.pl/assets/dist/points-map.css'
+            base_url: 'https://maps-sandbox.polkurier.pl'
+        production:
+            script: 'https://maps.polkurier.pl/assets/dist/points-map.bundle.js'
+            stylesheet: 'https://maps.polkurier.pl/assets/dist/points-map.css'
+            base_url: 'https://maps.polkurier.pl'
+```
+<!-- polkurier-config-reference:end -->
+
+The block between the markers is guarded by a test (`tests/Unit/Documentation/ReadmeConfigurationDriftTest.php`):
+the key tree and the default values must match `src/DependencyInjection/Configuration.php`. When you change the
+configuration, fix both places.
+
+- **A shop behind a reverse proxy or load balancer:** the `checkout.client_lookups` limit recognises the client by
+  `Request::getClientIp()`. Configure `framework.trusted_proxies` (and `trusted_headers`), otherwise all clients
+  share the proxy address and its limit (`php bin/console polkurier:diagnose` warns when `trusted_proxies` is empty). IPv6 addresses are
+  counted per /64 and in aggregate per /56 (`client_lookups.network_limit`); the `mock` transport is not limited.
+  After a connection timeout to the API, point lookups of the given account pause for 30 seconds without calls.
+- **Default account budget (changed in 1.0):** `checkout.account_budget` when omitted is 60 % of `shop_budget`. A shop with a single
+  Polkurier account can therefore use only that much in checkout; set `account_budget` explicitly or `0` to disable the account limit.
+- **Several application servers:** the `cache_pool` options (also `checkout.cache_pool`) and `lock_factory` must point to a store shared by all
+  servers (e.g. Redis). The default `cache.app` and `lock.factory` are local — each server would count the limit separately,
+  and the lock after a 429 response would not cover the others.
+- **After a 429 response** the plugin pauses traffic to the given API host for at least 60 s; every following refusal
+  doubles the pause, up to 900 s at most, and a random delay of up to a few seconds is added to the pause so that several installations
+  behind one IP address do not come back at the same time. The `Retry-After` header of the response can only lengthen the pause:
+  the longer of the values (the growing pause and `Retry-After`) applies, and `Retry-After` itself is capped at 3600 s.
+  After the pause one trial request passes: its response closes the circuit breaker, and the next refusal opens it
+  for longer. When the state store is unavailable, the call is rejected before it is sent. This applies to all
+  shop channels, because Polkurier counts the limit per IP address.
+- **The `carrier_catalog.cache_pool` pool** stores two things: fetched carrier service lists (separately for each
+  account, 30 days; after `stale_after` the panel asks for a refresh, but the older list is still used) and fetched
+  courier pickup hours (30 minutes, and after a failed fetch a 300 s pause without automatic retries).
+  It is not a durable database: after the pool is cleared the service list has to be fetched again with the **Fetch services** button
+  (the service status in mappings then shows "not verified"). On production point to a durable, shared pool.
+- **Points map:** the map token works only on the map host of its environment, which is why `points_map` has separate
+  addresses for sandbox and production (`script` and `stylesheet` can also be a path on the shop host, e.g. a copy of the files;
+  http only with `allow_insecure_http`). The widget files have no version in the name and send no CORS headers,
+  so the plugin loads them without `integrity` (SRI). The widget appears only on the `http` transport; the `mock` transport
+  shows simulated points instead.
+- **Content Security Policy:** if the shop sends a CSP header, allow for the checkout page (the map host is
+  `maps.polkurier.pl` or `maps-sandbox.polkurier.pl`, depending on the environment):
+
+  | Directive | Sources |
+  |---|---|
+  | `script-src` | map host |
+  | `style-src` | map host, `https://fonts.googleapis.com` (the widget adds the Roboto font); possibly also `'unsafe-inline'` |
+  | `font-src` | `https://fonts.gstatic.com` |
+  | `connect-src` | map host (the points query with cookies, preceded by a CORS preflight) |
+  | `img-src` | `https://tile.openstreetmap.org`, `https://www.polkurier.pl` (icons), `data:` |
+
+  `'unsafe-inline'` in `style-src` and `data:` in `img-src` are not yet confirmed by Polkurier — check the
+  browser console after enabling the policy. The plugin's checkout script uses no inline code.
+- **Privacy:** after the **Choose a point on the map** click the customer's browser connects directly to the Polkurier
+  map host (which sees the client's IP address and the typed search phrase) and to the OpenStreetMap servers
+  (map tiles), Google Fonts (the font) and `www.polkurier.pl` (icons). Take this into account in the shop's privacy
+  policy. The host list describes the map widget as of November 2026 and may change on the Polkurier side.
+  Before the click the checkout page connects to none of these hosts.
+- **Logs** go to the Monolog channel `polkurier` and contain no logins, tokens or recipient data.
+  An error shown in the panel has a correlation ID that finds the entry in the log.
+- **Symfony profiler:** in an environment with the profiler enabled (`dev`, sometimes staging) form data, including the typed
+  API token, goes in plain text to `var/cache/<env>/profiler`. Do not type production tokens in such an
+  environment; production (`APP_ENV=prod`) does not collect this data.
+- **Outgoing proxy:** the plugin's HTTP client does not inherit the `framework.http_client` options but — like every Symfony
+  client — uses the environment variables `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY`. If the server sets them,
+  requests to the Polkurier API (with the token in the body) go through that proxy; TLS is established end-to-end (CONNECT),
+  but the proxy sees the destination host and the request times. Add the API hosts to `NO_PROXY` if the traffic should not go through it.
+- **Admin panel pages:** the plugin sends no CSP header of its own on admin panel pages (except `sandbox` for the downloaded
+  PDF label). The templates use no `|raw` or inline scripts, so the CSP policy of the shop's admin panel, if you use one,
+  needs no exceptions for the plugin.
+
+## Working with shipments
+
+The administrator performs all actions on the Sylius order page, in the shipment card. Every Sylius shipment has its
+own draft and its own Polkurier order; an order with several shipments therefore has several independent drafts,
+and every created shipment has its own label button. Creating, cancelling, downloading a label and refreshing the
+status are separate, explicit actions (POST forms with a CSRF token); an order is not created by itself after the order is placed.
+Displaying the draft page or the order page creates or changes nothing in Polkurier — the exception is the
+automatic fetching of courier pickup hours when a draft is opened (`pickup_windows.auto_fetch`, read-only).
+
+1. **Draft.** In the shipment card click **Open the Polkurier draft** (for a shipment already marked as shipped:
+   **Prepare the Polkurier order**). The draft is computed from the order: the service from the shipping method mapping, the sender,
+   the recipient, parcels, cash on delivery from the payment method, the pickup point chosen by the customer. The plugin allows creating an order
+   only for an order in the "new" or "fulfilled" state and a shipment in the "ready" or "shipped" state; in other states
+   the draft is read-only. The **Problems** section lists missing data and errors; an order can be created only when
+   there are no errors (warnings, e.g. an unpaid order, do not block).
+2. **Editing.** The draft form lets you change, among others, the service, sender, recipient street, parcels (**Add parcel**),
+   cash on delivery, insurance, additional services and carrier fields, the label address and courier pickup
+   (**Fetch pickup windows**, **Save pickup**) and the recipient's pickup point (**Check and save point**; the point is
+   checked with Polkurier). **Save draft** saves the changes; **Restore** (next to a section) and **Reset to order values**
+   go back to the order data. Changed sections are marked "Edited". When an order with cash on delivery has several
+   shipments, the COD amount has to be entered by hand for each of them (otherwise the draft has the error "The order has several
+   shipments; each would get the full order total. Enter the amount of this shipment…").
+3. **Quote.** **Save and quote** (or **Quote** on a read-only draft) asks Polkurier for the price of the saved
+   draft; **Compare prices** quotes it with every service of the account (indicative prices), and **Pick** next to a service
+   puts it into the draft. A quote is available when the draft has complete data.
+4. **Creating an order.** **Save and create order…** (the button appears only when the draft has no errors and creation
+   is enabled: the `mock` transport or `http` with `order_submission.enabled: true`) opens a confirmation page
+   with a summary of what will be sent and an environment warning ("PRODUCTION: this creates a real, paid order in Polkurier.").
+   The **Create order** button sends the request once; the plugin never retries it
+   automatically. For a shipment already marked as shipped in Sylius you additionally have to tick a confirmation that the
+   parcel was not sent another way. After creation the **Polkurier shipment** page shows the order number, waybills,
+   price, tracking link and attempts (with the correlation ID). The plugin does not change the state of the shipment or the
+   order in Sylius; it saves the waybill in the Sylius shipment's tracking field only when it is empty and never
+   overwrites it (with a different number the Sylius number stays, and the **Save number in Sylius** button saves the number
+   from Polkurier when the field is empty).
+5. **Label.** **Download label (PDF)** on the order page or in the order's shipment card downloads the file on
+   demand. The plugin stores nothing: every click is a separate Polkurier call, and the file goes to the
+   browser with the headers `Cache-Control: private, no-store` and `Content-Disposition: attachment`. Only PDF is
+   supported — when the carrier returns another format (e.g. ZPL), the plugin refuses and PDF has to be set for the carrier
+   in the Polkurier panel. The button is available only for an order in the "Created" state. A label that Polkurier does not
+   return (a cancelled order, an order of another account, a label not ready yet) ends with an "unavailable"
+   message.
+6. **Status.** The **Status in Polkurier** card shows the last known status (`O`, `P`, `OC`, `WP`, `D`, `Z`, `W`, `A`
+   with descriptions). **Refresh status** checks it immediately (at most once per 60 s for one order); otherwise
+   the cron refreshes statuses ([Automatic order status checks](#automatic-order-status-checks)).
+7. **Cancelling.** **Cancel order** opens a confirmation page: tick "I confirm that I want to cancel this Polkurier
+   order." and click **Cancel the Polkurier order**. A cancellation in Polkurier may not reach the carrier
+   (e.g. the parcel has already been collected), and the funds may not be refunded — check the result in the Polkurier panel. After a
+   confirmed cancellation the order goes to the history ("Cancelled Polkurier orders"), and the shipment returns to
+   a draft and can be sent again. Cancelling does not change the shipment state in Sylius.
+8. **Uncertain result (order).** After a timeout or an error after the request was sent the plugin does not know whether the order was created:
+   the shipment gets the state **Unknown**, and creating it again is blocked. Use **Check in Polkurier**
+   (it checks `get_orders`; a found order stays attached to the shipment, the next check is possible after
+   30 s). If the order is not in Polkurier, **Release the order** opens the page **Release shipment for a new attempt**:
+   after a recent (up to 15 min) unambiguous check it is enough to click **Release shipment**; without it you have to
+   tick the declaration "I checked the Polkurier panel and the order with this external id is not there." and
+   "I understand that this may create a duplicate order.". A **Sending** state older than 120 s is treated like "Unknown".
+9. **Uncertain result (cancellation).** The state **Cancellation unknown** requires **Check the cancellation** or, when
+   that does not settle it, **Resolve manually**: find the order in the Polkurier panel and record whether it is cancelled or
+   still active ("Save the decision"). A wrong choice will make the shipment diverge from Polkurier.
+10. **Order cancelled in Polkurier.** Status `A` detected on refresh is moved to the history with the button
+    **Move to history and return to draft** (without an API call); details in the section on automatic status checks.
+
+The list of API call attempts per shipment: **Polkurier → Operation log** ([Diagnostics](#diagnostics)). Actions on a
+shipment require the administrator role; the scope of permissions: [Compatibility policy](#compatibility-policy).
+
+## Going to production
+
+By default the plugin does not connect to Polkurier (`transport: mock`) and creates no real orders. Before going live
+on production check, in order:
+
+1. **Transport and order creation.** `polkurier_sylius.transport: http`, and for creating real orders also
+   `order_submission.enabled: true`. After switching from `mock` to `http` the simulated points saved in open
+   carts are no longer valid ([Pickup point at checkout](#pickup-point-at-checkout)).
+2. **The channel's production profile and token.** In **Polkurier → Polkurier API accounts** fill in for every channel the production
+   profile (API address, login, token), and check it with the **Connection test** button or with the command
+   `bin/console polkurier:connection:test --channel=CODE --environment=production`.
+3. **Switching the environment.** The plugin never switches the environment by itself: choose production in the channel settings
+   and tick the confirmation when saving. From that moment actions on shipments create and cancel real, paid orders.
+4. **The encryption key.** The key file lies outside the repository and the database, but is covered by the backup (without it the tokens
+   cannot be read); a separate plugin key is recommended instead of the Sylius payment key
+   ([Encryption key and rotation](#encryption-key-and-rotation)). Changing the key after tokens have been saved requires the command
+   `polkurier:encryption:rotate-key`. The file permissions (e.g. `chmod 600`) are checked by `polkurier:diagnose`.
+5. **Several application servers.** `rate_limit.cache_pool`, `rate_limit.lock_factory`, `checkout.cache_pool`
+   and `carrier_catalog.cache_pool` must point to shared stores (e.g. Redis). Check
+   `bin/console polkurier:diagnose --require-shared-stores`: a local store is then an error (exit code `1`).
+   Also on a single server point to a durable catalog pool so that clearing the application cache does not wipe the service lists.
+6. **Trusted proxies.** Behind a reverse proxy or load balancer set `framework.trusted_proxies` (and `trusted_headers`);
+   otherwise the per-client checkout limits see only the proxy address. The default checkout limits: `shop_budget: 100`,
+   `account_budget` 60 % (that is 60), `client_lookups` 20 per IPv4 address or IPv6 /64 prefix and 100 in aggregate per /56 prefix
+   in a 600 s window, `cart_attempts` 30 in 600 s ([Installation settings](#installation-settings)); adjust to the shop's traffic.
+7. **Crons.** Statuses: `polkurier:shipments:sync-statuses` every 15 minutes and retention: `polkurier:retention:purge` once a
+   day ([Automatic order status checks](#automatic-order-status-checks),
+   [Data retention](#data-retention)). Without cron statuses are not refreshed (the status card warns after 3 hours),
+   and recipient data is not deleted.
+8. **Logs.** The Monolog channel `polkurier` with file rotation ([Logs and rotation](#logs-and-rotation)).
+9. **Points map.** The map widget files are loaded without `integrity` (SRI), because they have no version in the name and send no
+   CORS headers, so the widget code comes from the Polkurier map host (a TLS connection) without hash verification. If the
+   shop sends a CSP header, allow the map host and the other sources from the table in the "Content Security Policy" item
+   of the section [Installation settings](#installation-settings). You can also host the widget files on your own server
+   (`points_map.*.script` and `stylesheet` as a path on the shop host), remembering to update them.
+10. **Final check.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=CODE`
+    for every channel, and a first order on the sandbox account before switching to production.
+
+## Diagnostics
+
+### Admin panel
+
+In the **Polkurier** section of the Sylius panel:
+
+- **Operation log** — a read-only list of API call attempts per shipment (operation, result, error category,
+  codes, `correlation_id`), without personal data and without free text from the API response;
+- **Integration health** — a summary view: transport (`mock` / `http`), environment and account per channel, the last
+  status synchronisation run, paused API hosts.
+
+### Console commands
+
+Run the commands as the application user (like `www-data`); messages and logs are in English.
+
+| Command | Purpose |
+|---|---|
+| `polkurier:shipments:sync-statuses` | checking order statuses from cron (options and exit codes: [Automatic order status checks](#automatic-order-status-checks)) |
+| `polkurier:diagnose [--require-shared-stores]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors |
+| `polkurier:connection:test --channel=CODE [--environment=sandbox\|production]` | a connection test of the channel's saved profile (`heartbeat`, `test_auth_api` — read-only); without `--environment` the channel's active environment. On the `mock` transport the result is marked as a simulation. Exit code `0` (success), `1` (test failed), `2` (invalid options, unknown channel or a channel without Polkurier settings) |
+| `polkurier:retention:purge [--days=N] [--dry-run]` | retention of recipient data and read attempts (see [Data retention](#data-retention)) |
+| `polkurier:encryption:rotate-key --new-key=PATH [--dry-run]` | re-encrypting the tokens with a new key (see [Encryption key and rotation](#encryption-key-and-rotation)) |
+
+The full list of options and exit codes: `bin/console <command> --help`.
+
+### Logs and rotation
+
+The plugin logs to the Monolog channel `polkurier` (without logins, tokens and recipient data). An example of a separate file
+with rotation in the shop application's `config/packages/prod/monolog.yaml`:
+
+```yaml
+monolog:
+    handlers:
+        polkurier:
+            type: rotating_file
+            path: '%kernel.logs_dir%/polkurier.log'
+            level: info
+            max_files: 14
+            channels: ['polkurier']
+```
+
+The ordinary `main` handler in the shop may still write this channel; if you do not want duplicates, add
+`channels: ['!polkurier']` to it. The log does not rotate itself — without `rotating_file` (or `logrotate`) the file grows without end.
+
+### Working with `correlation_id`
+
+An error shown in the panel (e.g. "The order could not be created") has a correlation ID. The same ID
+is in the `correlation_id` field of the log entry and in the Operation log. You find the entry like this:
+
+```bash
+grep 'IDENTYFIKATOR' var/log/polkurier-*.log
+```
+
+A log entry contains the operation, channel, environment and error category, but no recipient data or token.
+
+### Data retention
+
+Orders remember recipient data (the request snapshot, an overridden address, the recipient fingerprint), and every API operation leaves
+a row in `polkurier_shipment_attempt`. `polkurier:retention:purge` removes them after the retention period:
+
+- **anonymises** orders finished more than N days ago — cancelled ones (counted from the cancellation) and created ones with a
+  final status whose statuses are no longer checked (counted from the last status change); the link to the shipment,
+  the order number and the status stay; an order cancelled in Polkurier (status `A`) that awaits acknowledgement in the
+  panel loses only the request snapshot, the overridden address stays for re-shipping;
+- **deletes** read attempts (`status_sync`, `get_orders`, `get_label`) older than N days, except attempts of orders
+  that are still open;
+- **never touches** the attempts `create`, `cancel`, `release` and `resolve`, drafts, or shipments in the sending,
+  uncertain, cancelling or uncertain-cancelling state.
+
+The history of cancelled orders keeps neither the snapshot nor the overridden address from the moment of cancellation.
+The overridden address of a draft (also a draft restored after a cancellation) is working data of the order — it stays
+together with the Sylius order.
+
+N is `--days` (90 by default, range 30–3650); the work goes in batches of 500 rows. `--dry-run` only counts.
+Exit code `0` (success), `1` (the database rejected a step — the counters include batches committed earlier, details
+in the `polkurier` channel log), `2` (invalid `--days`). An example of a once-a-day cron:
+
+```cron
+30 3 * * * www-data cd /var/www/shop && php bin/console polkurier:retention:purge --no-interaction --env=prod
+```
+
+A Sylius shipment that has a Polkurier row (also a draft) cannot be deleted (the `RESTRICT` foreign key) — this is a deliberate
+protection of the order history.
+
+### Encryption key and rotation
+
+API tokens are encrypted with the Halite key file pointed to by `polkurier_sylius.encryption.key_path` — by default the same
+file Sylius uses to encrypt payment data. Keep the file outside the database and copy it together with database
+backups: without it the tokens cannot be read.
+
+Changing the key (`polkurier:encryption:rotate-key`):
+
+1. Generate a new key **in a separate file** (`sylius:payment:generate-key` always writes to the payment key file,
+   so do not use it here):
+
+   ```bash
+   php -r 'require "vendor/autoload.php"; ParagonIE\Halite\KeyFactory::save(ParagonIE\Halite\KeyFactory::generateEncryptionKey(), "config/encryption/polkurier.key");'
+   ```
+
+2. Check: `bin/console polkurier:encryption:rotate-key --new-key=config/encryption/polkurier.key --dry-run`.
+3. In a maintenance window (with no editing of API accounts in the panel) run the same command without `--dry-run`. All tokens are
+   encrypted again in one transaction — either all or none.
+4. Set `polkurier_sylius.encryption.key_path` to the new file and run `bin/console cache:clear`. Until then
+   the application will not read the tokens (there is no decryption with two keys).
+5. If the old key was the Sylius payment key — **do not delete it**; Sylius still needs it.
+
+The command changes neither the configuration nor the key files, and refuses when the new path is the current key, the file contains the same
+key or is not a key, or when any token cannot be decrypted with the current key (then first
+`polkurier:diagnose` and typing the token again). It prints only counters. Exit code `0`, `1` (refusal or an error
+rolled back entirely), `2` (missing `--new-key`).
+
+## Compatibility policy
+
+The plugin follows [Semantic Versioning](https://semver.org/): incompatible changes only in a new major
+version, new features in minor versions, fixes in patch releases. Steps after an upgrade and incompatible changes:
+[`UPGRADE.md`](UPGRADE.md).
+
+**Supported environment (1.x):** PHP ^8.4, Sylius ^2.3, a MySQL or MariaDB database. PostgreSQL and other platforms are not
+supported — the plugin migrations abort with a message instead of being silently skipped.
+
+**The plugin's public API in 1.x**, covered by the SemVer guarantee:
+
+- the `polkurier_sylius` configuration keys and their default values ([Installation settings](#installation-settings));
+- console commands (`polkurier:*`), their options and exit codes;
+- admin panel route names (`polkurier_sylius_admin_*`);
+- the plugin's Twig hooks (including the `polkurier_pickup_point` hookable);
+- the database schema, changed only by the plugin migrations (tables with the `polkurier_` prefix).
+
+**Outside the guarantee:** the plugin's PHP classes are internal and may change even in a patch or minor version. The ports
+of the application layer (`Polkurier\SyliusPlugin\Application\Port`) are experimental extension points: you can
+implement them, but their signatures may change in a minor version, which will be described in `CHANGELOG.md`.
+The text of messages in the panel, in logs and in command output is not part of the API.
+
+**Admin panel permissions.** The plugin requires the `ROLE_ADMINISTRATION_ACCESS` role (access to the Sylius panel) and stops its
+checks there: every panel administrator can perform all plugin actions — change Polkurier accounts and tokens, create
+and cancel orders, download labels — for any channel. Sylius has no per-channel permissions, and the plugin does not
+add them (this is the "full administrator" assumption). If the shop has administrators limited to selected channels,
+treat access to the plugin as access to all channels.
+
+## Upgrading
+
+Steps after `composer update polkurier/sylius-plugin` (and incompatible versions): [`UPGRADE.md`](UPGRADE.md).
+Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Update only this package (`composer update polkurier/sylius-plugin
+--with-dependencies` if needed), not the whole project.
+
+## Uninstalling
+
+> **Warning: irreversible data loss.** Dropping the tables deletes the channels' Polkurier accounts (encrypted tokens),
+> shipping method mappings, senders, parcel templates, the links between shipments and Polkurier orders, the history of attempts
+> and of synchronisation runs. Back up the database before you start. This does not cancel the orders in Polkurier themselves.
+
+1. Disable the crons with `polkurier:shipments:sync-statuses` and `polkurier:retention:purge` and any Scheduler task.
+2. Roll back the plugin migrations, from the newest to the oldest. The versions are listed by
+   `bin/console doctrine:migrations:list` (namespace `Polkurier\SyliusPlugin\Migrations`); for each:
+
+   ```bash
+   bin/console doctrine:migrations:execute --down 'Polkurier\SyliusPlugin\Migrations\VersionRRRRMMDDGGMMSS'
+   ```
+
+   The plugin migrations have `down` methods, but the rollback aborts when a `polkurier_*` table contains data. After a database
+   backup run them with the variable `POLKURIER_ALLOW_DESTRUCTIVE_DOWN=1` (only the value `1`). The migrations work only on
+   MySQL/MariaDB. Do not use `doctrine:migrations:migrate first` — it would also roll back the Sylius migrations.
+3. Remove the configuration import (`config/packages/polkurier_sylius.yaml`), the routes import
+   (`config/routes/polkurier_sylius.yaml`) and the entry in `config/bundles.php`.
+4. `composer remove polkurier/sylius-plugin`, then `bin/console cache:clear`.
+5. If any `polkurier_*` table remains (e.g. after a manually rolled back migration), drop it only after
+   checking `SHOW TABLES LIKE 'polkurier\_%'`. The encryption key file is shared with Sylius payments —
+   do not delete it.
+
+## Troubleshooting
+
+| Symptom | Cause and action |
+|---|---|
+| The order status card warns that no run has finished for 3 hours; statuses do not change | The cron is not running (or runs as the wrong user / in the wrong environment). Run `bin/console polkurier:shipments:sync-statuses --dry-run` by hand, check the cron entry and `status_sync.enabled` |
+| Statuses stop refreshing, the log shows a 429 response or a paused host | The API limit circuit breaker pauses the host for at least 60 s (up to 15 min on consecutive refusals) for all channels of the shop; the Polkurier limit is counted per IP address. Wait; reduce `status_sync.requests_per_minute` if the same IP address serves other systems |
+| The service list in the mapping is empty or "not verified" after clearing the cache | The fetched carrier lists live in the `carrier_catalog.cache_pool` pool (`cache.app` by default), which disappears with the application cache. Click **Fetch services** again; on production point to a durable, shared pool (e.g. Redis) |
+| The connection test is always "success", but nothing reaches Polkurier | The `mock` transport (the default) — results are simulated. Set `polkurier_sylius.transport: http` and clear the cache; on `http` creating an order additionally requires `order_submission.enabled: true` |
+| Saving a token in the panel ends with an encryption error | The key file is missing or unreadable (`polkurier_sylius.encryption.key_path`, by default `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`) or the `sodium` extension is missing. Generate a key: `bin/console sylius:payment:generate-key`; check the read permissions for the application user |
+| Saved tokens cannot be read after a server or key change | A different key was used than the one used when saving. Restore the original key file from the backup or type the tokens again |
+| A 429 limit and diverging limits with several application servers | `cache_pool` and `lock_factory` must point to a shared store; check `polkurier:diagnose --require-shared-stores` |
+| The shipping step shows the pickup point block for every method | The plugin assets are missing: `bin/console assets:install` |
+| After updating `symfony/ux-live-component` the panel does not react to clicks | Rebuild the shop frontend (e.g. `yarn build`) |
+
+When reporting a problem, include the error's `correlation_id` and the plugin version; do not paste tokens or recipient data.
+
+## Development
+
+The plugin is developed and tested in Polkurier's private development repository. The repository
+`Polkurier/polkurier-sylius-plugin` contains releases only; issues and changes are not made in it
+directly.
+
+## License
+
+MIT — `LICENSE`. Parts derived from the Sylius Plugin Skeleton: copyright Sylius Sp. z o.o. (MIT).

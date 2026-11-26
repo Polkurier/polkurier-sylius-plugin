@@ -1,0 +1,33 @@
+{# Mapping form rendered by the live component "polkurier_sylius_admin:shipping_method_mapping:form" (ADR-0010, decision 2).
+   Each change re-renders it: the shipping methods and services follow the chosen channel, and the status preview
+   reads the stored snapshots of the channel's accounts. Nothing is saved before the form is submitted. #}
+{% form_theme form '@SyliusAdmin/shared/form_theme.html.twig' %}
+
+<div class="container-xl" {{ attributes }}>
+    {{ form_start(form, {'attr': {'novalidate': 'novalidate', 'id': form.vars.id}}) }}
+    <div class="card">
+        <div class="card-body">
+            {% if hookable_metadata.configuration.method is defined %}
+                <input type="hidden" name="_method" value="{{ hookable_metadata.configuration.method }}"/>
+            {% endif %}
+            {{ form_errors(form) }}
+
+            <div class="row">
+                <div class="col-12 col-md-4">{{ form_row(form.channel) }}</div>
+                <div class="col-12 col-md-4">{{ form_row(form.shippingMethod) }}</div>
+                <div class="col-12 col-md-4">{{ form_row(form.serviceCode) }}</div>
+            </div>
+
+            {% set status = polkurier_sylius_mapping_status(form.vars.data) %}
+            {% if status is not null %}
+                <div class="mt-2" data-mapping-status-preview>
+                    <div class="form-label">{{ 'polkurier_sylius.ui.mapping_status'|trans }}</div>
+                    <div class="d-flex flex-wrap gap-1">
+                        {{ include('@PolkurierSyliusPlugin/admin/shipping_method_mapping/shared/service_status.html.twig', {status}) }}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+    {{ form_end(form, {render_rest: true}) }}
+</div>

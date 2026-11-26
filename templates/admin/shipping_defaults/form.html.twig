@@ -1,0 +1,37 @@
+{# Channel shipping defaults form rendered by the live component "polkurier_sylius_admin:shipping_defaults:form" (slice P9). Nothing is saved before the form is submitted. #}
+{% form_theme form '@SyliusAdmin/shared/form_theme.html.twig' %}
+
+<div class="container-xl" {{ attributes }}>
+    {{ form_start(form, {'attr': {'novalidate': 'novalidate', 'id': form.vars.id}}) }}
+    <div class="card">
+        <div class="card-body">
+            {% if hookable_metadata.configuration.method is defined %}
+                <input type="hidden" name="_method" value="{{ hookable_metadata.configuration.method }}"/>
+            {% endif %}
+            {{ form_errors(form) }}
+
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(form.channel) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(form.weightUnit) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-12">{{ form_row(form.descriptionTemplate) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(form.insuranceMode) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(form.insuranceAmount) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(form.coverAddress) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(form.codSettlement) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(form.codReturn) }}</div>
+            </div>
+            <div class="row" data-polkurier-default-services>
+                <div class="col-12">{{ form_row(form.defaultServices) }}</div>
+            </div>
+        </div>
+    </div>
+    {{ form_end(form, {render_rest: true}) }}
+</div>

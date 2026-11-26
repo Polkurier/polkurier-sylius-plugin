@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sanitizer;
 
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
+
 /**
  * Lets through only values of a known, harmless shape from Polkurier responses.
  *
@@ -11,6 +14,8 @@ namespace Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sanitizer;
  * addresses or phone numbers, so nothing free-form ever leaves the transport adapter. What may
  * pass is restricted by shape (an allowlist), not by trying to detect personal data: symbolic
  * error codes, small integers, field paths and a numeric Retry-After. Anything else becomes null.
+ *
+ * @internal
  */
 final class WireValueSanitizer
 {
@@ -23,6 +28,10 @@ final class WireValueSanitizer
     private const MAX_STATUS_CODE = 999999;
 
     private const MAX_RETRY_AFTER_SECONDS = 3600;
+
+    public function __construct(private readonly ClockInterface $clock = new NativeClock())
+    {
+    }
 
     /** Symbolic API error code such as "VALIDATION_ERROR", or null for anything else. */
     public function errorCode(?string $value): ?string
@@ -60,14 +69,25 @@ final class WireValueSanitizer
     }
 
     /**
-     * Retry-After given in seconds, capped; HTTP-date values and garbage are ignored.
+     * Retry-After as a wait in seconds, capped; accepts delta-seconds and the HTTP-date form (a date
+     * that is not in the future is ignored). Garbage is ignored.
      */
     public function retryAfterSeconds(?string $header): ?int
     {
-        if (null === $header || 1 !== preg_match('/^\s*(\d{1,6})\s*$/', $header, $match)) {
+        if (null === $header) {
+            return null;
+        }
+        if (1 === preg_match('/^\s*(\d{1,6})\s*$/', $header, $match)) {
+            return min((int) $match[1], self::MAX_RETRY_AFTER_SECONDS);
+        }
+
+        $date = \DateTimeImmutable::createFromFormat('D, d M Y H:i:s \G\M\T', trim($header), new \DateTimeZone('UTC'));
+        if (false === $date || strlen($header) > 40) {
             return null;
         }
 
-        return min((int) $match[1], self::MAX_RETRY_AFTER_SECONDS);
+        $wait = $date->getTimestamp() - $this->clock->now()->getTimestamp();
+
+        return $wait > 0 ? min($wait, self::MAX_RETRY_AFTER_SECONDS) : null;
     }
 }

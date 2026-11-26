@@ -21,6 +21,8 @@ use Psr\Log\NullLogger;
  * request with another channel's account. The SDK always gets an explicit URL (its built-in
  * production default is never used), its own logging disabled and a NullLogger: SDK log records
  * contain response texts with personal data, so logging is done by the plugin from sanitized data.
+ *
+ * @internal
  */
 final class SdkWebserviceFactory
 {

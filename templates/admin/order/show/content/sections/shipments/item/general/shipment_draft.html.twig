@@ -1,0 +1,88 @@
+{# Compact status of the Polkurier shipment (ADR-0011, decision 8; R6): the submission once an order was sent, else the draft. Nothing for shipments that are neither. #}
+{% set submission = polkurier_sylius_shipment_submission(hookable_metadata.context.shipment) %}
+{% set blocked = submission is null and polkurier_sylius_shipment_submission_blocked(hookable_metadata.context.shipment) %}
+{% set draft = submission is null and not blocked ? polkurier_sylius_shipment_draft(hookable_metadata.context.shipment) : null %}
+{% set preparable = submission is null and not blocked and draft is null and polkurier_sylius_shipment_draft_preparable(hookable_metadata.context.shipment) %}
+
+{% if submission is not null %}
+    <div class="py-2" data-polkurier-shipment-submission>
+        <div class="text-secondary">{{ 'polkurier_sylius.ui.shipment_submission.label'|trans }}</div>
+        <span class="badge {{ submission.created ? 'bg-green-lt' : (submission.unknown or submission.cancelling or submission.cancelUnknown ? 'bg-orange-lt' : 'bg-azure-lt') }}" data-polkurier-submission-state="{{ submission.state }}">{{ ('polkurier_sylius.ui.shipment_submission.state.' ~ submission.state)|trans }}</span>
+        {% if submission.production %}
+            <span class="badge bg-red-lt" data-polkurier-submission-environment="production">{{ 'polkurier_sylius.ui.shipment_submission.environment.production'|trans }}</span>
+        {% endif %}
+        {% if submission.record.simulated %}
+            <span class="badge bg-yellow-lt" data-polkurier-submission-simulated>{{ 'polkurier_sylius.ui.shipment_submission.simulated'|trans }}</span>
+        {% endif %}
+        {% if submission.created or submission.cancelling or submission.cancelUnknown %}
+            <div data-polkurier-submission-order-number>{{ submission.record.orderNumber }}</div>
+            {% if submission.firstWaybill is not null %}
+                <div class="text-secondary" data-polkurier-submission-waybill>{{ submission.firstWaybill }}</div>
+            {% endif %}
+            {% if submission.trackingUrl is not null and submission.trackingHost is not null %}
+                <div><a href="{{ submission.trackingUrl }}" target="_blank" rel="noopener noreferrer" data-polkurier-submission-tracking>{{ 'polkurier_sylius.ui.shipment_submission.tracking_open'|trans }} ({{ submission.trackingHost }})</a></div>
+            {% endif %}
+            {# R8 S3 (ADR-0016 Q5): the last known status only; refreshing is on the Polkurier shipment page. #}
+            {% if submission.created %}
+                <div data-polkurier-shipment-status>
+                    {% include '@PolkurierSyliusPlugin/admin/shipment_submission/_status_badge.html.twig' with {view: submission} only %}
+                    {% if submission.record.status.deliveredAt is not null %}
+                        <div class="text-secondary" data-polkurier-status-delivered-at>{{ 'polkurier_sylius.ui.shipment_submission.status.delivered_at'|trans }}: {{ submission.record.status.deliveredAt|date('Y-m-d') }}</div>
+                    {% endif %}
+                </div>
+            {% endif %}
+            {% set tracking_state = submission.trackingState(hookable_metadata.context.shipment.tracking) %}
+            {% if submission.created and tracking_state in ['empty', 'different', 'simulated'] %}
+                <div><small class="text-warning" data-polkurier-sylius-tracking="{{ tracking_state }}">{{ ('polkurier_sylius.ui.shipment_submission.tracking_sync.marker.' ~ tracking_state)|trans }}</small></div>
+            {% endif %}
+        {% endif %}
+        <div>
+            <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: submission.record.shipmentId}) }}" data-polkurier-draft-link>{{ 'polkurier_sylius.ui.shipment_submission.open'|trans }}</a>
+        </div>
+        {% if submission.created %}
+            {# ADR-0015 Q3/Q9 (R7 L4): the same POST form as on the page of the order, one per shipment with its own token. #}
+            <form class="mt-2" method="post" action="{{ path('polkurier_sylius_admin_shipment_label', {id: submission.record.shipmentId}) }}" data-turbo="false" data-polkurier-label-form>
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Controller\\DownloadShipmentLabelAction::CSRF_TOKEN_PREFIX') ~ submission.record.shipmentId) }}">
+                <input type="hidden" name="external_order_id" value="{{ submission.record.externalOrderId }}">
+                <button type="submit" class="btn btn-sm btn-outline-primary" data-polkurier-label-download>{{ 'polkurier_sylius.ui.shipment_submission.download_label'|trans }}</button>
+            </form>
+        {% endif %}
+    </div>
+{% elseif blocked %}
+    <div class="py-2" data-polkurier-shipment-submission>
+        <div class="text-secondary">{{ 'polkurier_sylius.ui.shipment_submission.label'|trans }}</div>
+        <span class="badge bg-red-lt" data-polkurier-submission-state="blocked">{{ 'polkurier_sylius.ui.shipment_submission.state.blocked'|trans }}</span>
+        <div>
+            <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: hookable_metadata.context.shipment.id}) }}" data-polkurier-draft-link>{{ 'polkurier_sylius.ui.shipment_submission.open'|trans }}</a>
+        </div>
+    </div>
+{% elseif draft is not null %}
+    {% set errors = draft.report.errors|length %}
+    {% set warnings = draft.report.warnings|length %}
+    <div class="py-2" data-polkurier-shipment-draft>
+        <div class="text-secondary">{{ 'polkurier_sylius.ui.shipment_draft.label'|trans }}</div>
+        {% if draft.sendable %}
+            <span class="badge bg-green-lt" data-polkurier-draft-status="ready">{{ 'polkurier_sylius.ui.shipment_draft.status.ready'|trans }}</span>
+        {% else %}
+            <span class="badge bg-red-lt" data-polkurier-draft-status="problems">{{ 'polkurier_sylius.ui.shipment_draft.status.problems'|trans({'%number%': errors}) }}</span>
+        {% endif %}
+        {% if draft.request.cashOnDelivery is not null %}
+            <span class="badge bg-azure-lt" data-polkurier-draft-cod>{{ 'polkurier_sylius.ui.shipment_draft.cod.badge'|trans }}</span>
+        {% endif %}
+        {% if warnings > 0 %}
+            <small class="text-warning">{{ 'polkurier_sylius.ui.shipment_draft.status.warnings'|trans({'%number%': warnings}) }}</small>
+        {% endif %}
+        {% if draft.serviceName is not null %}
+            <div class="text-secondary text-wrap">{{ draft.serviceName }}</div>
+        {% endif %}
+        <div>
+            <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: draft.shipmentId}) }}" data-polkurier-draft-link>{{ 'polkurier_sylius.ui.shipment_draft.open'|trans }}</a>
+        </div>
+    </div>
+{% elseif preparable %}
+    {# ADR-0014 D12: the shipment is already marked as shipped; the draft is computed only on its own page. #}
+    <div class="py-2" data-polkurier-shipment-draft-preparable>
+        <div class="text-secondary">{{ 'polkurier_sylius.ui.shipment_draft.label'|trans }}</div>
+        <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: hookable_metadata.context.shipment.id}) }}" data-polkurier-draft-link>{{ 'polkurier_sylius.ui.shipment_draft.prepare'|trans }}</a>
+    </div>
+{% endif %}

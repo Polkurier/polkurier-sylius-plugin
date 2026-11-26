@@ -1,0 +1,6 @@
+{# Channel of the attempt's order; the list query joins it, so no query per row. #}
+{% set order = data.shipment is not null ? data.shipment.order : null %}
+{% set channel = order is not null ? order.channel : null %}
+{% if channel is not null %}
+    <span data-polkurier-log-channel="{{ channel.code }}">{{ channel.name }} <span class="text-secondary">({{ channel.code }})</span></span>
+{% endif %}

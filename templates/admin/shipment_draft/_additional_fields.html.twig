@@ -1,0 +1,43 @@
+{# Carrier fields section of the draft page (ADR-0011 P13 S3, ADR-0014 W2a): the fields the service asks for, what the draft sends and, on an editable draft, the inputs of the main draft form. Labels come from the carrier list (untrusted API text): autoescaped, never |raw. Reads no API. #}
+{% set st = 'polkurier_sylius.ui.shipment_draft.additional_fields' %}
+{% set definitions = draft.serviceOptions.fields %}
+{% set sent = draft.request.additionalFields %}
+
+{% if definitions is not empty %}
+<div class="col-12">
+    <div class="card" id="polkurier-draft-additional-fields" data-polkurier-draft-section="additional_fields">
+        <div class="card-header">
+            <h3 class="card-title">{{ (st ~ '.title')|trans }}</h3>
+            <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'additional_fields'} %}</div>
+        </div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                {% for definition in definitions %}
+                    {% set value = sent[definition.name] ?? null %}
+                    <dt class="col-sm-3 text-secondary">
+                        {{ definition.label }}
+                        {% if definition.required %}<span class="text-danger" data-polkurier-additional-field-required title="{{ (st ~ '.required')|trans }}">*</span>{% endif %}
+                    </dt>
+                    <dd class="col-sm-9" data-polkurier-additional-field="{{ definition.name }}" data-polkurier-additional-field-value="{{ value }}">
+                        {% if value is null %}
+                            <span class="{{ definition.required ? 'text-danger' : 'text-secondary' }}">{{ (st ~ (definition.required ? '.missing_required' : '.missing'))|trans }}</span>
+                        {% elseif definition.options[value] is defined %}
+                            {{ definition.options[value] }}
+                        {% else %}
+                            {{ value }}
+                        {% endif %}
+                    </dd>
+                {% endfor %}
+            </dl>
+            {% if form is defined and editable is defined and editable and form.additionalFields is defined %}
+                <div class="row mt-3 pt-3 border-top" data-polkurier-draft-fields-form>
+                    {% for field in form.additionalFields %}
+                        <div class="col-12 col-md-6">{{ form_row(field) }}</div>
+                    {% endfor %}
+                    {{ form_errors(form.additionalFields) }}
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}

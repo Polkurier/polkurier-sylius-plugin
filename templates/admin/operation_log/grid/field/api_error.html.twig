@@ -1,0 +1,7 @@
+{# API error code and HTTP status code of the attempt, both technical values without API texts. #}
+{% if data.apiErrorCode is not null %}
+    <code data-polkurier-log-api-code>{{ data.apiErrorCode }}</code>
+{% endif %}
+{% if data.apiStatusCode is not null %}
+    <span class="text-secondary" data-polkurier-log-status-code>HTTP {{ data.apiStatusCode }}</span>
+{% endif %}

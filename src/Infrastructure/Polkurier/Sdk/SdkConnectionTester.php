@@ -19,6 +19,8 @@ use Polkurier\Webservice\PolkurierWebservice;
  *
  * Both checks are read-only (`heartbeat`, `test_auth_api`) and run through SdkCallExecutor, so they
  * obey the host allowlist and the shared rate-limit guard like any other call.
+ *
+ * @internal
  */
 final class SdkConnectionTester implements ConnectionTester
 {

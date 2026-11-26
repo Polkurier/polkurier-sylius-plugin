@@ -9,6 +9,8 @@ namespace Polkurier\SyliusPlugin\Application\Api;
  *
  * Used by the error taxonomy to decide whether a failed call may have changed state on the
  * Polkurier side, and by logs and diagnostics to name the call without exposing its payload.
+ *
+ * @internal
  */
 enum ApiOperation: string
 {
@@ -22,6 +24,8 @@ enum ApiOperation: string
     case GetStatus = 'get_status';
     case CancelOrder = 'cancel_order';
     case GetCourierPoint = 'get_courier_point';
+    case GetMapToken = 'get_map_token';
+    case GetCourierPickupTime = 'get_courier_pickup_time';
 
     /**
      * Whether a successful call changes state on the Polkurier side.

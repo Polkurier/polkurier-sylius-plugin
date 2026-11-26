@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xmlns:gedmo="http://gediminasm.org/schemas/orm/doctrine-extensions-mapping"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
+                                      http://doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+
+    <entity name="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\Sender"
+            table="polkurier_sender"
+            repository-class="Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\SenderRepository">
+        <unique-constraints>
+            <unique-constraint name="polkurier_sender_channel_default" columns="channel_id,default_marker" />
+            <unique-constraint name="polkurier_sender_channel_name" columns="channel_id,name" />
+        </unique-constraints>
+
+        <id name="id" column="id" type="integer">
+            <generator strategy="AUTO" />
+        </id>
+
+        <field name="name" column="name" type="string" length="64" />
+        <field name="company" column="company" type="string" length="64" nullable="true" />
+        <field name="person" column="person" type="string" length="64" />
+        <field name="street" column="street" type="string" length="64" />
+        <field name="houseNumber" column="house_number" type="string" length="16" />
+        <field name="flatNumber" column="flat_number" type="string" length="16" nullable="true" />
+        <field name="postcode" column="postcode" type="string" length="16" />
+        <field name="city" column="city" type="string" length="64" />
+        <field name="countryCode" column="country_code" type="string" length="2" />
+        <field name="email" column="email" type="string" length="128" />
+        <field name="phone" column="phone" type="string" length="32" />
+        <field name="pointId" column="point_id" type="string" length="30" nullable="true" />
+        <field name="pointProvider" column="point_provider" type="string" length="64" nullable="true" />
+        <field name="pointLabel" column="point_label" type="string" length="255" nullable="true" />
+        <field name="pointConfirmedAt" column="point_confirmed_at" type="datetime_immutable" nullable="true" />
+        <field name="pointConfirmedScope" column="point_confirmed_scope" type="string" length="32" nullable="true" />
+
+        <field name="defaultMarker" column="default_marker" type="boolean" nullable="true" />
+
+        <field name="createdAt" column="created_at" type="datetime">
+            <gedmo:timestampable on="create" />
+        </field>
+        <field name="updatedAt" column="updated_at" type="datetime" nullable="true">
+            <gedmo:timestampable on="update" />
+        </field>
+
+        <many-to-one field="channel" target-entity="Sylius\Component\Channel\Model\ChannelInterface">
+            <join-column name="channel_id" referenced-column-name="id" nullable="false" on-delete="CASCADE" />
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

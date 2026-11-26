@@ -1,0 +1,11 @@
+{# Badge of the last known Polkurier status (R8 S3): the label of a known code, "unknown (CODE)" otherwise, "not checked yet" before the first check. Needs `view` (ShipmentSubmissionView). The code is shown as escaped text only. #}
+{% set status_t = 'polkurier_sylius.ui.shipment_submission.status' %}
+<span class="badge {{ view.statusTone }}" data-polkurier-status-code="{{ view.statusCode }}">
+    {%- if view.statusKnown -%}
+        {{ (status_t ~ '.code.' ~ view.statusCode)|trans }}
+    {%- elseif view.statusCode is not null -%}
+        {{ (status_t ~ '.code.unknown')|trans({'%code%': view.statusCode}) }}
+    {%- else -%}
+        {{ (status_t ~ '.not_checked')|trans }}
+    {%- endif -%}
+</span>

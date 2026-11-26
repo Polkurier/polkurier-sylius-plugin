@@ -31,6 +31,8 @@ use Psr\Http\Message\ResponseInterface;
  * docs/api-contracts.md, section 4: error code first, then status code, then the absence of both
  * (a business rejection). An HTTP status other than 200 wins over the body because the API itself
  * always answers 200; 429 at the HTTP level is treated as a rate limit.
+ *
+ * @internal
  */
 final class SdkExceptionMapper
 {

@@ -1,0 +1,59 @@
+{# Rendered by the live component "polkurier_sylius_admin:channel_settings:carrier_catalog" (ADR-0010, decision 3).
+   With JavaScript the buttons run the live action and the summary below is re-rendered; without it they post
+   the form to RefreshCarrierCatalogAction. #}
+<div {{ attributes }}>
+    {% set settings = this.settings %}
+    {% if settings is not null %}
+        {% set token = csrf_token('polkurier_refresh_carriers_' ~ settings.id) %}
+        <div class="container-xl">
+            <div class="card mt-3" id="polkurier-carrier-catalog">
+                <div class="card-header">
+                    <h3 class="card-title">{{ 'polkurier_sylius.ui.carrier_catalog'|trans }}</h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-secondary">{{ 'polkurier_sylius.ui.carrier_catalog_help'|trans }}</p>
+                    {{ include('@PolkurierSyliusPlugin/admin/shared/action_result.html.twig', {result}) }}
+                    <ul class="list-unstyled mb-3" data-carrier-catalog-summary>
+                        {% for summary in polkurier_sylius_carrier_catalog_summaries(settings.channel) %}
+                            <li data-carrier-catalog-summary-environment="{{ summary.environment.value }}">
+                                <strong>{{ ('polkurier_sylius.ui.environment.' ~ summary.environment.value)|trans }}:</strong>
+                                {% if summary.hasSnapshot %}
+                                    {{ 'polkurier_sylius.ui.snapshot_summary'|trans({
+                                        '%date%': summary.fetchedAt|date('Y-m-d H:i'),
+                                        '%count%': summary.serviceCount,
+                                        '%points%': summary.pointServices,
+                                    }) }}
+                                    <span data-snapshot-courier-services>{{ 'polkurier_sylius.ui.snapshot_courier_services'|trans({'%courier%': summary.courierServices}) }}</span>
+                                    {% if summary.capabilitiesMissing %}<span class="badge bg-orange-lt" data-snapshot-capabilities-missing title="{{ 'polkurier_sylius.ui.snapshot_capabilities_missing_hint'|trans }}">{{ 'polkurier_sylius.ui.snapshot_capabilities_missing'|trans }}</span>{% endif %}
+                                    {% if summary.stale %}<span class="badge bg-orange-lt" data-snapshot-stale>{{ 'polkurier_sylius.ui.snapshot_stale'|trans }}</span>{% endif %}
+                                    {% if summary.simulated %}<span class="badge bg-secondary-lt" data-snapshot-simulated>{{ 'polkurier_sylius.ui.snapshot_simulated'|trans }}</span>{% endif %}
+                                {% else %}
+                                    <span class="text-secondary" data-snapshot-missing>{{ 'polkurier_sylius.ui.snapshot_missing'|trans }}</span>
+                                {% endif %}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    {% for environment in ['sandbox', 'production'] %}
+                        <form method="post" class="d-inline-block me-2"
+                              action="{{ path('polkurier_sylius_admin_channel_settings_refresh_carriers', {id: settings.id, environment: environment}) }}">
+                            <input type="hidden" name="_csrf_token" value="{{ token }}">
+                            <button type="submit" class="btn" data-refresh-carriers="{{ environment }}"
+                                    data-action="live#action:prevent"
+                                    data-live-action-param="refresh"
+                                    data-live-environment-param="{{ environment }}"
+                                    data-live-token-param="{{ token }}"
+                                    data-loading="addAttribute(disabled)">
+                                {{ ('polkurier_sylius.ui.refresh_carriers.' ~ environment)|trans }}
+                            </button>
+                        </form>
+                    {% endfor %}
+                    <a href="{{ path('polkurier_sylius_admin_shipping_method_mapping_create_for_channel', {channelCode: settings.channel.code}) }}"
+                       class="btn btn-primary" data-mapping-create-for-channel>
+                        {{ ux_icon('tabler:map-pin') }}
+                        {{ 'polkurier_sylius.ui.map_shipping_method'|trans }}
+                    </a>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+</div>

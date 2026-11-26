@@ -1,0 +1,11 @@
+{# Grid cell: the sender's drop-off point id with a confirmed mark. "data" is the sender. #}
+{% if data.pointId is null %}
+    <span class="text-secondary">-</span>
+{% else %}
+    <code>{{ data.pointId }}</code>
+    {% if data.pointConfirmed %}
+        <span class="badge bg-green-lt" title="{{ 'polkurier_sylius.ui.sender_point.confirmed'|trans }}">&#10003;</span>
+    {% else %}
+        <span class="badge bg-orange-lt">{{ 'polkurier_sylius.ui.sender_point.unconfirmed'|trans }}</span>
+    {% endif %}
+{% endif %}

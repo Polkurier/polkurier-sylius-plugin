@@ -1,0 +1,2 @@
+{# Length x width x height of a parcel template in centimetres; "data" is the template. #}
+{% if data.lengthCm is not null and data.widthCm is not null and data.heightCm is not null %}{{ data.lengthCm }} × {{ data.widthCm }} × {{ data.heightCm }} cm{% endif %}

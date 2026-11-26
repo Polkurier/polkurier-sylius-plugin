@@ -15,6 +15,8 @@ use Psr\Clock\ClockInterface;
  *
  * Every result is flagged `simulated`, so the admin UI can say plainly that no Polkurier server was
  * contacted. It accepts any well-formed profile; the profile itself is already validated by ApiProfile.
+ *
+ * @internal
  */
 final class MockConnectionTester implements ConnectionTester
 {

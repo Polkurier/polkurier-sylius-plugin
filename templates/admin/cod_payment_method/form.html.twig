@@ -1,0 +1,21 @@
+{# Cash on delivery mapping form rendered by the live component "polkurier_sylius_admin:cod_payment_method:form" (slice P7).
+   A channel change re-renders it: the payment methods follow the chosen channel. Nothing is saved before the form is submitted. #}
+{% form_theme form '@SyliusAdmin/shared/form_theme.html.twig' %}
+
+<div class="container-xl" {{ attributes }}>
+    {{ form_start(form, {'attr': {'novalidate': 'novalidate', 'id': form.vars.id}}) }}
+    <div class="card">
+        <div class="card-body">
+            {% if hookable_metadata.configuration.method is defined %}
+                <input type="hidden" name="_method" value="{{ hookable_metadata.configuration.method }}"/>
+            {% endif %}
+            {{ form_errors(form) }}
+
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(form.channel) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(form.paymentMethod) }}</div>
+            </div>
+        </div>
+    </div>
+    {{ form_end(form, {render_rest: true}) }}
+</div>

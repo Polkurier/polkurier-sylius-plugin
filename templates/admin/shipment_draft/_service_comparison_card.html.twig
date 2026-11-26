@@ -1,0 +1,84 @@
+{#
+ # Price comparison of all services of the Polkurier account (ADR-0014 W6c, W6d) and the quote of the saved draft with
+ # its current service (W7b), a card under the summary in the narrow right column of the draft page: three compact
+ # columns (service with its remarks, gross price with the net price under it, the Pick button).
+ # Rendered by the live component polkurier_sylius_admin:shipment_draft:service_comparison, only on an editable draft page.
+ # Expects `t`, `form_ids` (main, compare, quote), `service_comparison` (view or null), `quote_result` (ActionResult or
+ # null), `is_quotable`, `is_editable`, `token` and `quote_token` (CSRF tokens of the compare and quote actions).
+ # "Quote the saved draft" works like "Compare prices": without JavaScript it submits the empty quote form (flash after
+ # the redirect), with it the live `quote` action shows the result in this card. Without JavaScript "Compare prices" submits the empty compare form at the bottom of the page
+ # (the `form` attribute) and the answer is the page rendered with `service_comparison`; with it, the button runs the
+ # live `compare` action and only this card is re-rendered. "Pick" is a submit button of the main draft form that saves
+ # the draft with the row's service (field pick_service). Reason texts come from the API: printed escaped, never as HTML.
+ #}
+{% set ct = t ~ '.comparison' %}
+<div class="card" id="polkurier-draft-service-comparison" data-polkurier-service-comparison-card>
+    <div class="card-header flex-wrap gap-2">
+        <h3 class="card-title">{{ (ct ~ '.title')|trans }}</h3>
+        <div class="card-actions d-flex flex-wrap gap-2">
+            {% if is_editable and is_quotable %}
+                <button type="submit" form="{{ form_ids.quote }}" class="btn btn-sm btn-outline-secondary" data-polkurier-draft-quote-saved data-action="live#action:prevent" data-live-action-param="quote" data-live-token-param="{{ quote_token }}" data-loading="addAttribute(disabled)">{{ (ct ~ '.quote')|trans }}</button>
+            {% endif %}
+            {% if is_editable %}
+                <button type="submit" form="{{ form_ids.compare }}" class="btn btn-sm btn-outline-primary" data-polkurier-draft-compare data-action="live#action:prevent" data-live-action-param="compare" data-live-token-param="{{ token }}" data-loading="addAttribute(disabled)">{{ (ct ~ '.compare')|trans }}</button>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card-body">
+        {% if not is_editable %}
+            <div class="alert alert-warning" role="alert" data-polkurier-service-comparison-locked>{{ 'polkurier_sylius.shipment_draft.edit.not_editable'|trans({}, 'flashes') }}</div>
+        {% elseif quote_result is not null %}
+            <div data-polkurier-draft-quote-result>
+                {% include '@PolkurierSyliusPlugin/admin/shared/action_result.html.twig' with {result: quote_result} only %}
+            </div>
+        {% elseif service_comparison is null %}
+            <div class="form-hint">{{ (ct ~ '.hint')|trans }}</div>
+        {% else %}
+            <div class="alert alert-{{ service_comparison.alert.alertClass }}" role="alert" data-polkurier-service-comparison data-polkurier-service-comparison-status="{{ service_comparison.alert.type }}">{{ service_comparison.alert.message }}</div>
+            {% for note in service_comparison.notes %}
+                <div class="form-hint mb-2" data-polkurier-service-comparison-note>{{ note }}</div>
+            {% endfor %}
+            {% if service_comparison.rows is not empty %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-vcenter card-table small mb-0">
+                        <thead>
+                            <tr>
+                                <th>{{ (ct ~ '.column.service')|trans }}</th>
+                                <th class="text-end text-wrap">{{ (ct ~ '.column.gross')|trans }} / {{ (ct ~ '.column.net')|trans }} (PLN)</th>
+                                <th class="w-1"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in service_comparison.rows %}
+                                <tr data-polkurier-service-comparison-row="{{ row.code }}" data-polkurier-service-comparison-state="{{ row.state }}">
+                                    <td class="text-break">
+                                        <strong title="{{ row.code }}">{{ row.name }}</strong>
+                                        {% if row.codeShown %}<span class="text-secondary">({{ row.code }})</span>{% endif %}
+                                        {% if row.pointService %}<span class="badge bg-azure-lt ms-1">{{ (ct ~ '.badge.point')|trans }}</span>{% endif %}
+                                        {% if row.current %}<span class="badge bg-green-lt ms-1" data-polkurier-service-comparison-badge="current">{{ (ct ~ '.badge.current')|trans }}</span>{% endif %}
+                                        {% if row.default %}<span class="badge bg-blue-lt ms-1" data-polkurier-service-comparison-badge="default">{{ (ct ~ '.badge.default')|trans }}</span>{% endif %}
+                                        {% if row.state == 'unavailable' %}
+                                            <div class="text-secondary" data-polkurier-service-comparison-remark>{{ row.reason is not null and row.reason != '' ? row.reason : (ct ~ '.state.unavailable')|trans }}</div>
+                                        {% elseif row.state == 'not_quoted' %}
+                                            <div class="text-secondary" data-polkurier-service-comparison-remark>{{ (ct ~ '.state.not_quoted')|trans }}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        {% if row.gross is not null %}<strong>{{ row.gross }}</strong>{% else %}—{% endif %}
+                                        {% if row.net is not null %}<div class="text-secondary">{{ row.net }}</div>{% endif %}
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        {% if row.pickable %}
+                                            <button type="submit" form="{{ form_ids.main }}" name="pick_service" value="{{ row.code }}" class="btn btn-sm btn-primary px-2" data-polkurier-pick-service="{{ row.code }}">{{ (ct ~ '.pick')|trans }}</button>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="form-hint mt-2" data-polkurier-service-comparison-indicative>{{ (ct ~ '.indicative')|trans }}</div>
+            {% endif %}
+        {% endif %}
+    </div>
+</div>

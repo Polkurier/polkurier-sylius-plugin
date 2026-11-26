@@ -1,0 +1,18 @@
+{# Pickup point stored for the shipment, read-only (ADR-0009, decision 15). One query per order: OrderPickupPointRuntime. #}
+{% set view = polkurier_sylius_order_pickup_point(hookable_metadata.context.shipment) %}
+
+{% if view is not null %}
+    {% set point = view.point %}
+    <div class="py-2" data-polkurier-order-pickup-point="{{ point is null ? '' : point.id }}">
+        <div class="text-secondary">{{ 'polkurier_sylius.ui.pickup_point.label'|trans }}</div>
+        {% if point is null %}
+            <div class="text-warning text-wrap">{{ 'polkurier_sylius.ui.pickup_point.unreadable'|trans }}</div>
+        {% else %}
+            <strong>{{ point.displayName }}</strong>
+            {% if point.name is not empty %}<span class="text-secondary">({{ point.id }})</span>{% endif %}
+            {% if view.simulated %}<span class="badge bg-orange-lt">{{ 'polkurier_sylius.ui.pickup_point.simulated'|trans }}</span>{% endif %}
+            {% if view.sandbox %}<span class="badge bg-azure-lt">{{ 'polkurier_sylius.ui.environment_short.sandbox'|trans }}</span>{% endif %}
+            <div class="text-secondary text-wrap">{{ point.addressParts|join(', ') }}</div>
+        {% endif %}
+    </div>
+{% endif %}

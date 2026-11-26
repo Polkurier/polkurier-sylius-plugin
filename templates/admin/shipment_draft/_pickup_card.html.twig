@@ -1,0 +1,110 @@
+{#
+ # Body of the "Courier pickup" card (ADR-0011 P10, ADR-0014 W7a). Rendered by the live component
+ # polkurier_sylius_admin:shipment_draft:pickup on an editable draft and by _pickup.html.twig on a locked one.
+ # Expects `draft`, `windows` (cached windows or null), `is_editable`, and optionally `live` (true inside the component),
+ # `auto_fetch`, `token` (CSRF token of the fetch actions) and `result` (outcome of a live action).
+ # Its controls name the page's helper forms (`polkurier-pickup-form`, `polkurier-pickup-windows-form`) with the `form`
+ # attribute, so the buttons work without JavaScript; with it, the fetch button runs the live action instead.
+ #}
+{% set pt = 'polkurier_sylius.ui.shipment_draft.pickup' %}
+{% set rules = draft.pickupRules %}
+{% set pickup = draft.request.pickup %}
+{% set stored_pickup = draft.stored is not null ? draft.stored.overrides.pickup : null %}
+{% set may_pick = rules.needsPickup or not rules.reported %}
+{% set is_live = live|default(false) %}
+{% set choice_state = pickup is null ? 'none' : (pickup.noCourierOrder ? 'no_courier' : 'window') %}
+{% set choice_form_id = 'polkurier-pickup-form' %}
+{% set fetch_form_id = 'polkurier-pickup-windows-form' %}
+{% set shows_choice = is_editable and (windows is not null or rules.noCourierOrderAvailable) %}
+{% set shows_fetch = is_editable and may_pick %}
+{% set is_stale = false %}
+{% for problem in draft.report.problems %}{% if problem.path == 'pickup' and problem.code == 'stale' %}{% set is_stale = true %}{% endif %}{% endfor %}
+<div class="card" id="polkurier-draft-pickup" data-polkurier-draft-section="pickup">
+    <div class="card-header"><h3 class="card-title">{{ (pt ~ '.title')|trans }}</h3></div>
+    <div class="card-body">
+        {% if not rules.reported %}
+            <div class="text-warning mb-2" data-polkurier-pickup-unknown>{{ (pt ~ '.unknown')|trans }}</div>
+        {% endif %}
+        <dl class="row mb-0">
+            <dt class="col-sm-3 text-secondary">{{ (pt ~ '.current')|trans }}</dt>
+            <dd class="col-sm-9" data-polkurier-pickup-choice="{{ choice_state }}">
+                {% if choice_state == 'none' %}
+                    {{ (pt ~ '.current_none')|trans }}
+                {% elseif choice_state == 'no_courier' %}
+                    {{ (pt ~ '.current_no_courier')|trans }}
+                {% elseif pickup.hasHours %}
+                    {{ pickup.date }}, {{ pickup.timeFrom }}–{{ pickup.timeTo }}
+                {% else %}
+                    {{ pickup.date }}
+                {% endif %}
+            </dd>
+        </dl>
+
+        {% if is_live %}
+            {{ include('@PolkurierSyliusPlugin/admin/shared/action_result.html.twig', {result: result|default(null)}) }}
+            <div class="text-secondary mt-2" hidden data-loading="removeAttribute(hidden)" data-polkurier-pickup-loading>
+                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>{{ (pt ~ '.loading')|trans }}
+            </div>
+        {% endif %}
+        {% if is_editable and is_stale and windows is not null %}
+            <div class="text-warning mt-2" data-polkurier-pickup-stale>{{ (pt ~ '.stale_hint')|trans }}</div>
+        {% endif %}
+        {% if is_editable and may_pick and windows is null %}
+            {% if auto_fetch|default(false) %}
+                <div class="text-secondary mt-2" data-polkurier-pickup-no-windows="auto">{{ (pt ~ '.auto_fetch')|trans }}</div>
+            {% else %}
+                <div class="text-secondary mt-2" data-polkurier-pickup-no-windows>{{ (pt ~ '.no_windows')|trans }}</div>
+            {% endif %}
+        {% endif %}
+
+        {% if shows_choice %}
+            <div class="mt-3 pt-3 border-top" data-polkurier-pickup-controls>
+                {% if windows is not null and windows.simulated %}
+                    <div class="text-warning mb-2" data-polkurier-pickup-simulated>{{ (pt ~ '.simulated')|trans }}</div>
+                {% endif %}
+                {% if may_pick and windows is not null %}
+                    {% if windows.days is empty %}
+                        <div class="text-secondary" data-polkurier-pickup-empty>{{ (pt ~ '.empty')|trans }}</div>
+                    {% endif %}
+                    {% set chosen_slot = pickup is not null and not pickup.noCourierOrder and pickup.date is not null ? (pickup.hasHours ? pickup.date ~ '|' ~ pickup.timeFrom ~ '|' ~ pickup.timeTo : pickup.date) : '' %}
+                    <div class="mb-3">
+                        <label class="form-label" for="polkurier-pickup-slot">{{ (pt ~ '.slot_label')|trans }}</label>
+                        <select class="form-select" id="polkurier-pickup-slot" name="slot" form="{{ choice_form_id }}" data-polkurier-pickup-slot>
+                            <option value="" {{ chosen_slot == '' ? 'selected' : '' }} data-polkurier-pickup-option="">{{ (pt ~ '.option_none')|trans }}</option>
+                            {% for day in windows.days %}
+                                <optgroup label="{{ day.date }}" data-polkurier-pickup-day="{{ day.date }}">
+                                    {% if day.windows is empty %}
+                                        {% set slot_value = day.date %}
+                                        <option value="{{ slot_value }}" {{ chosen_slot == slot_value ? 'selected' : '' }} {{ rules.hoursRequired ? 'disabled' : '' }} data-polkurier-pickup-option="{{ slot_value }}">{{ (pt ~ '.whole_day')|trans({'%date%': day.date}) }}</option>
+                                    {% else %}
+                                        {% for window in day.windows %}
+                                            {% set slot_value = day.date ~ '|' ~ window.from ~ '|' ~ window.to %}
+                                            <option value="{{ slot_value }}" {{ chosen_slot == slot_value ? 'selected' : '' }} data-polkurier-pickup-option="{{ slot_value }}">{{ day.date }}, {{ window.from }}–{{ window.to }}</option>
+                                        {% endfor %}
+                                    {% endif %}
+                                </optgroup>
+                            {% endfor %}
+                        </select>
+                    </div>
+                {% endif %}
+                {% if rules.noCourierOrderAvailable %}
+                    {% set stored_flag = stored_pickup is not null ? stored_pickup.noCourierOrder : null %}
+                    <div class="mb-3">
+                        <label class="form-label" for="polkurier-pickup-no-courier">{{ (pt ~ '.no_courier_label')|trans }}</label>
+                        <select class="form-select" id="polkurier-pickup-no-courier" name="no_courier_order" form="{{ choice_form_id }}" data-polkurier-pickup-nocourier>
+                            <option value="" {{ stored_flag is null ? 'selected' : '' }}>{{ (pt ~ (rules.noCourierOrderDefault ? '.no_courier_default_yes' : '.no_courier_default_no'))|trans }}</option>
+                            <option value="1" {{ stored_flag is same as(true) ? 'selected' : '' }}>{{ (pt ~ '.no_courier_yes')|trans }}</option>
+                            <option value="0" {{ stored_flag is same as(false) ? 'selected' : '' }}>{{ (pt ~ '.no_courier_no')|trans }}</option>
+                        </select>
+                    </div>
+                {% endif %}
+                <button type="submit" form="{{ choice_form_id }}" class="btn btn-outline-primary" data-polkurier-pickup-save>{{ (pt ~ '.save')|trans }}</button>
+            </div>
+        {% endif %}
+    </div>
+    {% if shows_fetch %}
+        <div class="card-footer">
+            <button type="submit" form="{{ fetch_form_id }}" class="btn btn-outline-primary" data-polkurier-pickup-fetch{% if windows is not null %} name="refresh" value="1"{% endif %}{% if is_live %} data-action="live#action:prevent" data-live-action-param="{{ windows is null ? 'fetch' : 'refresh' }}" data-live-token-param="{{ token }}" data-loading="addAttribute(disabled)"{% endif %}>{{ (pt ~ (windows is null ? '.fetch' : '.refetch'))|trans }}</button>
+        </div>
+    {% endif %}
+</div>

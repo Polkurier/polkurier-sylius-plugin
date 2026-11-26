@@ -1,0 +1,24 @@
+{# COD payout bank account form rendered by the live component "polkurier_sylius_admin:bank_account:form" (slice P7). Nothing is saved before the form is submitted. #}
+{% form_theme form '@SyliusAdmin/shared/form_theme.html.twig' %}
+
+<div class="container-xl" {{ attributes }}>
+    {{ form_start(form, {'attr': {'novalidate': 'novalidate', 'id': form.vars.id}}) }}
+    <div class="card">
+        <div class="card-body">
+            {% if hookable_metadata.configuration.method is defined %}
+                <input type="hidden" name="_method" value="{{ hookable_metadata.configuration.method }}"/>
+            {% endif %}
+            {{ form_errors(form) }}
+
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(form.channel) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(form.name) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-8">{{ form_row(form.number) }}</div>
+                <div class="col-12 col-md-4">{{ form_row(form.default) }}</div>
+            </div>
+        </div>
+    </div>
+    {{ form_end(form, {render_rest: true}) }}
+</div>

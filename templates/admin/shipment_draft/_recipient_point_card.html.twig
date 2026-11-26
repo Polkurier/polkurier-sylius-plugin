@@ -1,0 +1,56 @@
+{#
+ # Recipient pickup point card of the draft page (ADR-0011 P11, ADR-0014 W2a, W7c): the point sent, its source and the change controls.
+ # Expects `draft`, `is_editable`; on an editable draft it is rendered by the live component
+ # polkurier_sylius_admin:shipment_draft:recipient_point, which also passes `live`, `token` (CSRF token of the change action),
+ # `point_id` (the typed id) and `result` (ActionResult of a change that saved nothing, or null).
+ # Without JavaScript the save and restore buttons submit the empty forms rendered after the main form (the `form` attribute);
+ # with it the save button runs the live `change` action and restore stays a plain POST. Reads no API.
+ #}
+{% set rt = 'polkurier_sylius.ui.shipment_draft.recipient_point' %}
+{% set point_form_id = constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Twig\\Component\\ShipmentDraftRecipientPointComponent::POINT_FORM_ID') %}
+{% set restore_form_id = constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Twig\\Component\\ShipmentDraftRecipientPointComponent::RESTORE_FORM_ID') %}
+{% set is_live = live|default(false) %}
+{% set can_restore = draft.recipientPointSource.value == 'admin' or (draft.stored is not null and draft.stored.overrides.recipientPoint is not null) %}
+<div class="card" id="polkurier-draft-recipient-point" data-polkurier-draft-section="recipient_point">
+    <div class="card-header"><h3 class="card-title">{{ (rt ~ '.title')|trans }}</h3></div>
+    <div class="card-body">
+        {% if result|default(null) is not null %}
+            <div data-polkurier-recipient-point-result>
+                {% include '@PolkurierSyliusPlugin/admin/shared/action_result.html.twig' with {result: result} only %}
+            </div>
+        {% endif %}
+        <dl class="row mb-0">
+            <dt class="col-sm-4 text-secondary">{{ (rt ~ '.point')|trans }}</dt>
+            <dd class="col-sm-8" data-polkurier-recipient-point="{{ draft.recipientPoint is null ? '' : draft.recipientPoint.id }}">
+                {% if draft.recipientPoint is null %}
+                    <span class="text-danger">{{ (rt ~ '.none')|trans }}</span>
+                {% else %}
+                    <strong>{{ draft.recipientPoint.displayName }}</strong>
+                    {% if draft.recipientPoint.name is not empty %}<span class="text-secondary">({{ draft.recipientPoint.id }})</span>{% endif %}
+                    <div class="text-secondary">{{ draft.recipientPoint.addressParts|join(', ') }}</div>
+                {% endif %}
+            </dd>
+            <dt class="col-sm-4 text-secondary">{{ (rt ~ '.source')|trans }}</dt>
+            <dd class="col-sm-8" data-polkurier-recipient-point-source="{{ draft.recipientPointSource.value }}">{{ (rt ~ '.source_' ~ draft.recipientPointSource.value)|trans }}</dd>
+        </dl>
+        {% if draft.recipientPointSource.value == 'admin' %}
+            <div class="text-warning mt-2" data-polkurier-recipient-point-customer-hint>{{ (rt ~ '.customer_hint')|trans }}</div>
+        {% endif %}
+
+        {% if is_editable %}
+            <div class="row g-2 align-items-end mt-3 pt-3 border-top">
+                <div class="col-sm-6">
+                    <label class="form-label" for="polkurier-recipient-point-id">{{ (rt ~ '.point_id')|trans }}</label>
+                    <input class="form-control" type="text" id="polkurier-recipient-point-id" name="point_id" form="{{ point_form_id }}" value="{{ point_id|default('') }}" required maxlength="30" pattern="[A-Za-z0-9_\-]{1,30}" autocomplete="off" data-polkurier-recipient-point-input{% if is_live %} data-model="norender|pointId"{% endif %}>
+                    <div class="form-hint">{{ (rt ~ '.point_id_help')|trans }}</div>
+                </div>
+                <div class="col-sm-6 d-flex flex-wrap gap-2">
+                    <button type="submit" form="{{ point_form_id }}" class="btn btn-outline-primary" data-polkurier-recipient-point-save{% if is_live %} data-action="live#action:prevent" data-live-action-param="change" data-live-token-param="{{ token }}" data-loading="addAttribute(disabled)"{% endif %}>{{ (rt ~ '.save')|trans }}</button>
+                    {% if can_restore %}
+                        <button type="submit" form="{{ restore_form_id }}" class="btn btn-ghost-secondary" data-polkurier-recipient-point-restore>{{ (rt ~ '.restore')|trans }}</button>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xmlns:gedmo="http://gediminasm.org/schemas/orm/doctrine-extensions-mapping"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
+                                      http://doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+
+    <entity name="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelShippingDefaults"
+            table="polkurier_channel_shipping_defaults"
+            repository-class="Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ChannelShippingDefaultsRepository">
+        <id name="id" column="id" type="integer">
+            <generator strategy="AUTO" />
+        </id>
+
+        <field name="weightUnit" column="weight_unit" type="string" length="8"
+               enum-type="Polkurier\SyliusPlugin\Domain\Shipment\WeightUnit" />
+        <field name="descriptionTemplate" column="description_template" type="string" length="64" />
+        <field name="insuranceMode" column="insurance_mode" type="string" length="16"
+               enum-type="Polkurier\SyliusPlugin\Domain\Shipment\InsuranceDefaultMode" />
+        <field name="insuranceAmountMinor" column="insurance_amount_minor" type="integer" nullable="true" />
+
+        <!-- Cash on delivery defaults of the channel's drafts (ADR-0014 W4c): NULL = the built-in S / BA. -->
+        <field name="codSettlement" column="cod_settlement" type="string" length="3" nullable="true"
+               enum-type="Polkurier\SyliusPlugin\Domain\Shipment\CodSettlement" />
+        <field name="codReturn" column="cod_return" type="string" length="2" nullable="true"
+               enum-type="Polkurier\SyliusPlugin\Domain\Shipment\CodReturn" />
+
+        <field name="createdAt" column="created_at" type="datetime">
+            <gedmo:timestampable on="create" />
+        </field>
+        <field name="updatedAt" column="updated_at" type="datetime" nullable="true">
+            <gedmo:timestampable on="update" />
+        </field>
+
+        <!-- Additional services the channel's drafts inherit (ADR-0011 P13 S2): NULL = none. -->
+        <field name="defaultServices" column="default_services" type="json" nullable="true" />
+
+        <!-- SET NULL: deleting the template stops the channel default; the admin panel refuses it first (P11a). -->
+        <many-to-one field="coverAddress" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\CoverAddressInterface">
+            <join-column name="default_cover_address_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />
+        </many-to-one>
+
+        <one-to-one field="channel" target-entity="Sylius\Component\Channel\Model\ChannelInterface">
+            <join-column name="channel_id" referenced-column-name="id" nullable="false" unique="true" on-delete="CASCADE" />
+        </one-to-one>
+    </entity>
+</doctrine-mapping>

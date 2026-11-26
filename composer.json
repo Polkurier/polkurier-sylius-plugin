@@ -10,14 +10,23 @@
     ],
     "license": "MIT",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4",
         "composer-runtime-api": "^2.0",
         "guzzlehttp/psr7": "^2.7",
         "polkurier/polkurier-sdk": "^2.0.1",
         "sylius/sylius": "^2.3",
+        "symfony/clock": "^7.4",
         "symfony/http-client": "^7.4",
         "symfony/lock": "^7.4",
+        "symfony/polyfill-php84": "^1.31",
         "symfony/rate-limiter": "^7.4"
+    },
+    "conflict": {
+        "symfony/http-client": "<7.4.24",
+        "symfony/ux-icons": "<2.36.3 || >=3.0,<3.8.1",
+        "symfony/ux-live-component": "<2.36.3 || >=3.0,<3.8.1",
+        "twig/html-extra": "<3.31.1",
+        "twig/twig": "<3.31.1"
     },
     "require-dev": {
         "behat/behat": "^3.16",

@@ -8,12 +8,14 @@ namespace Polkurier\SyliusPlugin\Domain\Api;
  * Connection data of one Polkurier account in one environment: endpoint URL, login and token.
  *
  * Value object passed to every transport port, so adapters stay stateless and a call can never
- * pick up another channel's account. It validates only the structure of the URL (absolute
+ * pick up another channel's account. It validates only the structure of the URL (ApiUrl: absolute
  * http(s), host present, no userinfo, query or fragment); whether a host or plain http is allowed
  * is a deployment policy enforced by the HTTP layer right before a client is built.
  *
  * The token is kept out of debug output and the object refuses to be serialized, so it cannot
  * leak through var_dump(), profiler dumps, stack traces or queued messages.
+ *
+ * @internal
  */
 final class ApiProfile
 {
@@ -106,27 +108,6 @@ final class ApiProfile
 
     private static function assertUrl(string $url): string
     {
-        $parts = parse_url($url);
-        if (false === $parts) {
-            throw InvalidApiProfileException::forField('apiUrl');
-        }
-
-        $scheme = strtolower($parts['scheme'] ?? '');
-        $host = strtolower($parts['host'] ?? '');
-        $path = $parts['path'] ?? '';
-
-        if (
-            !in_array($scheme, ['http', 'https'], true) ||
-            '' === $host ||
-            isset($parts['user']) ||
-            isset($parts['pass']) ||
-            isset($parts['query']) ||
-            isset($parts['fragment']) ||
-            ('' !== $path && '/' !== $path)
-        ) {
-            throw InvalidApiProfileException::forField('apiUrl');
-        }
-
-        return $host;
+        return ApiUrl::hostOf($url) ?? throw InvalidApiProfileException::forField('apiUrl');
     }
 }

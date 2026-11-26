@@ -1,0 +1,5 @@
+{# Gateway factory of the marked payment method (e.g. "offline"), so the admin can tell cash from bank transfer. #}
+{% set factory = data.paymentMethod.gatewayConfig.factoryName|default(null) %}
+{% if factory is not null %}
+    <span class="badge bg-secondary-lt">{{ factory }}</span>
+{% endif %}

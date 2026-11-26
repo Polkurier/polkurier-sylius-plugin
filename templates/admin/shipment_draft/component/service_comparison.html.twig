@@ -1,0 +1,13 @@
+{# Rendered by the live component "polkurier_sylius_admin:shipment_draft:service_comparison" (ADR-0014 W6d, W7b). #}
+<div {{ attributes.defaults({class: 'col-12'}) }}>
+    {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_service_comparison_card.html.twig' with {
+        t: 'polkurier_sylius.ui.shipment_draft',
+        form_ids: {main: mainFormId, compare: compareFormId, quote: quoteFormId},
+        service_comparison: comparison,
+        quote_result: quote,
+        is_quotable: quotable,
+        is_editable: editable,
+        token: editable ? csrf_token(this.tokenId) : '',
+        quote_token: editable and quotable ? csrf_token(this.quoteTokenId) : '',
+    } only %}
+</div>

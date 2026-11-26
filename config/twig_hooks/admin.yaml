@@ -1,0 +1,196 @@
+sylius_twig_hooks:
+    hooks:
+        # Channel settings (ADR-0007). The resource routes set hook_prefix "polkurier_sylius_admin.channel_settings",
+        # so these hooks extend the shared Sylius CRUD pages ("sylius_admin.common.*") for this resource only.
+        'polkurier_sylius_admin.channel_settings.create.content':
+            form:
+                component: 'polkurier_sylius_admin:channel_settings:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/channel_settings/form.html.twig'
+                priority: 100
+
+        'polkurier_sylius_admin.channel_settings.update.content':
+            # Live form (ADR-0010, decision 5): the environment choice updates the warnings in place.
+            form:
+                component: 'polkurier_sylius_admin:channel_settings:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/channel_settings/form.html.twig'
+                configuration:
+                    method: PUT
+                priority: 100
+            # Live cards (ADR-0010, decision 3): results appear in place; plain POST forms without JavaScript.
+            connection_test:
+                component: 'polkurier_sylius_admin:channel_settings:connection_test'
+                props:
+                    settingsId: '@=_context.resource.getId()'
+                priority: 50
+            carrier_catalog:
+                component: 'polkurier_sylius_admin:channel_settings:carrier_catalog'
+                props:
+                    settingsId: '@=_context.resource.getId()'
+                priority: 40
+
+        # Shipping method mappings (ADR-0008, ADR-0010): the form is a Live Component re-rendered on every
+        # change, so the shipping methods and services follow the chosen channel without a page reload.
+        'polkurier_sylius_admin.shipping_method_mapping.create.content':
+            form:
+                component: 'polkurier_sylius_admin:shipping_method_mapping:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/shipping_method_mapping/form.html.twig'
+                priority: 100
+
+        'polkurier_sylius_admin.shipping_method_mapping.update.content':
+            form:
+                component: 'polkurier_sylius_admin:shipping_method_mapping:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/shipping_method_mapping/form.html.twig'
+                configuration:
+                    method: PUT
+                priority: 100
+
+        # Sender addresses (slice P3): live form, same wiring as the shipping method mapping.
+        'polkurier_sylius_admin.sender.create.content':
+            form:
+                component: 'polkurier_sylius_admin:sender:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/sender/form.html.twig'
+                priority: 100
+
+        'polkurier_sylius_admin.sender.update.content':
+            form:
+                component: 'polkurier_sylius_admin:sender:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/sender/form.html.twig'
+                configuration:
+                    method: PUT
+                priority: 100
+
+        # Parcel templates (slice P3): live form, same wiring as the shipping method mapping.
+        'polkurier_sylius_admin.parcel_template.create.content':
+            form:
+                component: 'polkurier_sylius_admin:parcel_template:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/parcel_template/form.html.twig'
+                priority: 100
+
+        'polkurier_sylius_admin.parcel_template.update.content':
+            form:
+                component: 'polkurier_sylius_admin:parcel_template:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/parcel_template/form.html.twig'
+                configuration:
+                    method: PUT
+                priority: 100
+
+        # COD payout bank accounts (slice P7): live form, same wiring as the senders.
+        'polkurier_sylius_admin.bank_account.create.content':
+            form:
+                component: 'polkurier_sylius_admin:bank_account:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/bank_account/form.html.twig'
+                priority: 100
+
+        'polkurier_sylius_admin.bank_account.update.content':
+            form:
+                component: 'polkurier_sylius_admin:bank_account:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/bank_account/form.html.twig'
+                configuration:
+                    method: PUT
+                priority: 100
+
+        # Label address templates (P11a): live form, same wiring as the bank accounts.
+        'polkurier_sylius_admin.cover_address.create.content':
+            form:
+                component: 'polkurier_sylius_admin:cover_address:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/cover_address/form.html.twig'
+                priority: 100
+
+        'polkurier_sylius_admin.cover_address.update.content':
+            form:
+                component: 'polkurier_sylius_admin:cover_address:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/cover_address/form.html.twig'
+                configuration:
+                    method: PUT
+                priority: 100
+
+        # Channel shipping defaults (slice P9): live form, same wiring as the bank accounts.
+        'polkurier_sylius_admin.shipping_defaults.create.content':
+            form:
+                component: 'polkurier_sylius_admin:shipping_defaults:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/shipping_defaults/form.html.twig'
+                priority: 100
+
+        'polkurier_sylius_admin.shipping_defaults.update.content':
+            form:
+                component: 'polkurier_sylius_admin:shipping_defaults:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/shipping_defaults/form.html.twig'
+                configuration:
+                    method: PUT
+                priority: 100
+
+        # Cash on delivery payment methods (slice P7): live form, the payment method list follows the channel.
+        'polkurier_sylius_admin.cod_payment_method.create.content':
+            form:
+                component: 'polkurier_sylius_admin:cod_payment_method:form'
+                props:
+                    resource: '@=_context.resource'
+                    form: '@=_context.form'
+                    template: '@PolkurierSyliusPlugin/admin/cod_payment_method/form.html.twig'
+                priority: 100
+
+        # Credentials warning on the Sylius shipping method pages (ADR-0008, change before R6), read-only:
+        # on the index between the header (200) and the grid (100); on the update page below the
+        # form error alert (200) and above the form (100). Renders nothing when every channel is complete.
+        'sylius_admin.shipping_method.index.content':
+            polkurier_credentials_warning:
+                template: '@PolkurierSyliusPlugin/admin/shipping_method/index/content/credentials_warning.html.twig'
+                priority: 150
+
+        'sylius_admin.shipping_method.update.content':
+            polkurier_credentials_warning:
+                template: '@PolkurierSyliusPlugin/admin/shipping_method/update/content/credentials_warning.html.twig'
+                priority: 150
+
+        # Pickup point of each shipment on the order page, read-only (ADR-0009, decision 15):
+        # between the shipping method (200) and the shipping date (100).
+        'sylius_admin.order.show.content.sections.shipments.item.general':
+            polkurier_pickup_point:
+                template: '@PolkurierSyliusPlugin/admin/order/show/content/sections/shipments/item/general/pickup_point.html.twig'
+                priority: 150
+            # Compact status of the Polkurier shipment draft (ADR-0011, decision 8), just after the pickup point.
+            polkurier_shipment_draft:
+                template: '@PolkurierSyliusPlugin/admin/order/show/content/sections/shipments/item/general/shipment_draft.html.twig'
+                priority: 140

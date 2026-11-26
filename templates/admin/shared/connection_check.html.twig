@@ -1,0 +1,23 @@
+{# One stored connection test result (R9 S8, ADR-0018 D4). Parameters: `check` (StoredConnectionCheck or null).
+   Shows structured data only: no API texts, login or token. Dates are `Y-m-d H:i:s`. #}
+{% set cc = 'polkurier_sylius.ui.connection_check' %}
+{% if check is null %}
+    <span data-polkurier-connection-check="none">
+        <span class="badge bg-secondary-lt">{{ (cc ~ '.none')|trans }}</span>
+        <span class="text-secondary small d-block">{{ (cc ~ '.none_hint')|trans }}</span>
+    </span>
+{% else %}
+    <span data-polkurier-connection-check="{{ check.successful ? 'success' : 'failure' }}"{% if check.simulated %} data-polkurier-connection-check-simulated{% endif %}>
+        <span class="badge {{ check.successful ? 'bg-green-lt' : 'bg-red-lt' }}">{{ (cc ~ (check.successful ? '.success' : '.failure'))|trans }}</span>
+        {% if check.simulated %}<span class="badge bg-yellow-lt">{{ (cc ~ '.simulated')|trans }}</span>{% endif %}
+        <span class="text-secondary small d-block">{{ (cc ~ '.checked_at')|trans({'%time%': check.checkedAt|date('Y-m-d H:i:s')}) }}{% if check.host is not null %} &middot; {{ (cc ~ '.host')|trans({'%host%': check.host}) }}{% endif %}</span>
+        {% if not check.successful %}
+            <span class="small d-block">
+                {% set message_key = check.configurationProblem is not null ? check.configurationProblem.translationKey : (check.errorCategory is not null ? check.errorCategory.translationKey : 'polkurier_sylius.api_error.unknown') %}
+                {{ message_key|trans }}
+                {% if check.failedStep is not null %}<span class="text-secondary">({{ (cc ~ '.failed_step')|trans({'%step%': (cc ~ '.step.' ~ check.failedStep.value)|trans}) }})</span>{% endif %}
+            </span>
+        {% endif %}
+        <span class="text-secondary small d-block">{{ (cc ~ '.correlation_id')|trans({'%correlation_id%': check.correlationId}) }}</span>
+    </span>
+{% endif %}

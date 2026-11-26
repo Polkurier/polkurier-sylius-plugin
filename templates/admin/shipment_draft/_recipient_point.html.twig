@@ -1,0 +1,36 @@
+{#
+ # Recipient pickup point of the draft page (ADR-0011 P11, ADR-0014 W2a, W7c). Included twice: `part: 'card'` renders the card
+ # inside the main draft form, `part: 'forms'` renders the empty change and restore forms after it (forms cannot be nested); the
+ # card's controls name them with the `form` attribute. On an editable draft the card is the live component
+ # polkurier_sylius_admin:shipment_draft:recipient_point (the change confirmed in place, a saved point reloads the page). Reads no API.
+ #}
+{% set is_editable = editable is defined and editable %}
+{% set can_restore = draft.recipientPointSource.value == 'admin' or (draft.stored is not null and draft.stored.overrides.recipientPoint is not null) %}
+
+{% if draft.pointService %}
+    {% if part|default('card') == 'card' %}
+        {% if is_editable %}
+            {{ component('polkurier_sylius_admin:shipment_draft:recipient_point', {
+                shipmentId: draft.shipmentId,
+                version: draft.stored is null ? null : draft.stored.version,
+                draft: draft,
+            }) }}
+        {% else %}
+            <div class="col-12">
+                {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_recipient_point_card.html.twig' with {draft: draft, is_editable: false} only %}
+            </div>
+        {% endif %}
+    {% elseif is_editable %}
+        <form method="post" id="{{ constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Twig\\Component\\ShipmentDraftRecipientPointComponent::POINT_FORM_ID') }}" action="{{ path('polkurier_sylius_admin_shipment_draft_recipient_point', {id: draft.shipmentId}) }}" data-polkurier-recipient-point-form>
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token(recipient_point_csrf_token_id) }}">
+            <input type="hidden" name="version" value="{{ draft.stored is null ? '' : draft.stored.version }}">
+        </form>
+        {% if can_restore %}
+            <form method="post" id="{{ constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Twig\\Component\\ShipmentDraftRecipientPointComponent::RESTORE_FORM_ID') }}" action="{{ path('polkurier_sylius_admin_shipment_draft_recipient_point', {id: draft.shipmentId}) }}" data-polkurier-recipient-point-restore-form>
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token(recipient_point_csrf_token_id) }}">
+                <input type="hidden" name="version" value="{{ draft.stored is null ? '' : draft.stored.version }}">
+                <input type="hidden" name="restore" value="1">
+            </form>
+        {% endif %}
+    {% endif %}
+{% endif %}

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xmlns:gedmo="http://gediminasm.org/schemas/orm/doctrine-extensions-mapping"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
+                                      http://doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+
+    <entity name="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipment"
+            table="polkurier_shipment"
+            repository-class="Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\PolkurierShipmentRepository">
+        <unique-constraints>
+            <!-- One attempt marker (external_order_id) belongs to one row; NULL while a draft (ADR-0013). -->
+            <unique-constraint name="polkurier_shipment_external_order" columns="external_order_id" />
+            <!-- At most one active row per Sylius shipment: the marker is 1 while active and NULL otherwise. -->
+            <unique-constraint name="polkurier_shipment_shipment_active" columns="shipment_id,active_marker" />
+        </unique-constraints>
+
+        <indexes>
+            <index name="polkurier_shipment_order_number" columns="order_number" />
+            <!-- The cron run's "due" query (ADR-0016 R8). -->
+            <index name="polkurier_shipment_status_next_check" columns="status_next_check_at" />
+            <!-- The order list's state filter and the dashboard counters (ADR-0018 R9). -->
+            <index name="polkurier_shipment_state" columns="state" />
+        </indexes>
+
+        <id name="id" column="id" type="integer">
+            <generator strategy="AUTO" />
+        </id>
+
+        <field name="state" column="state" type="string" length="32">
+            <options>
+                <option name="default">draft</option>
+            </options>
+        </field>
+        <field name="activeMarker" column="active_marker" type="boolean" nullable="true" />
+        <field name="version" column="version" type="integer" version="true" />
+
+        <field name="shipmentType" column="shipment_type" type="string" length="16" nullable="true" />
+        <!-- Whole parcel override as JSON v1 (ADR-0014 W5-D8; the legacy parcel_* columns were dropped in W5-D11). -->
+        <field name="parcels" column="parcels" type="json" nullable="true" />
+        <field name="description" column="description" type="string" length="255" nullable="true" />
+
+        <!-- Recipient fields changed by the admin (ADR-0014 W3): sparse JSON v1 and the fingerprint of the order data it was made for. -->
+        <field name="recipientOverride" column="recipient_override" type="json" nullable="true" />
+        <field name="recipientFingerprint" column="recipient_fingerprint" type="string" length="80" nullable="true" />
+        <field name="codEnabled" column="cod_enabled" type="boolean" nullable="true" />
+        <field name="codAmountMinor" column="cod_amount_minor" type="integer" nullable="true" />
+        <!-- Plain strings, not enumType: an unknown stored code must not break hydration (ADR-0014 W4). -->
+        <field name="codSettlement" column="cod_settlement" type="string" length="3" nullable="true" />
+        <field name="codReturn" column="cod_return" type="string" length="2" nullable="true" />
+        <field name="insuranceMinor" column="insurance_minor" type="integer" nullable="true" />
+
+        <field name="pickupDate" column="pickup_date" type="date_immutable" nullable="true" />
+        <field name="pickupTimeFrom" column="pickup_time_from" type="string" length="5" nullable="true" />
+        <field name="pickupTimeTo" column="pickup_time_to" type="string" length="5" nullable="true" />
+        <field name="pickupFingerprint" column="pickup_fingerprint" type="string" length="64" nullable="true" />
+        <field name="noCourierOrder" column="no_courier_order" type="boolean" nullable="true" />
+
+        <!-- Recipient pickup point confirmed by the admin (ADR-0011 P11): snapshot of get_courier_point. -->
+        <field name="recipientPoint" column="recipient_point" type="json" nullable="true" />
+
+        <!-- Label address choice (ADR-0011 P11a): NULL = channel default, none, chosen. -->
+        <field name="coverAddressMode" column="cover_address_mode" type="string" length="8" nullable="true" />
+
+        <!-- Additional services chosen by the admin (ADR-0011 P13 S2): NULL = channel default, [] = none. -->
+        <field name="courierServices" column="courier_services" type="json" nullable="true" />
+
+        <!-- Carrier fields entered by the admin (ADR-0011 P13 S3): JSON map name => value; NULL = none. -->
+        <field name="additionalFields" column="additional_fields" type="json" nullable="true" />
+
+        <!-- Service chosen by the admin instead of the mapping's (ADR-0014 W6-D1): code only; NULL = the mapping. Not a submission column. -->
+        <field name="serviceOverride" column="service_override" type="string" length="64" nullable="true" />
+
+        <!-- Submission to Polkurier (ADR-0013 R6): written by DoctrineShipmentSubmissionStore through DBAL, all NULL while a draft. -->
+        <field name="environment" column="environment" type="string" length="16" nullable="true" />
+        <field name="serviceCode" column="service_code" type="string" length="64" nullable="true" />
+        <field name="requestSnapshot" column="request_snapshot" type="json" nullable="true" />
+        <field name="requestFingerprint" column="request_fingerprint" type="string" length="64" nullable="true" />
+        <field name="externalApplicationId" column="external_application_id" type="string" length="50" nullable="true" />
+        <field name="externalOrderId" column="external_order_id" type="string" length="50" nullable="true" />
+        <field name="correlationId" column="correlation_id" type="string" length="32" nullable="true" />
+        <field name="orderNumber" column="order_number" type="string" length="32" nullable="true" />
+        <field name="waybills" column="waybills" type="json" nullable="true" />
+        <field name="trackingUrl" column="tracking_url" type="string" length="500" nullable="true" />
+        <field name="shipmentCode" column="shipment_code" type="string" length="64" nullable="true" />
+        <field name="consignId" column="consign_id" type="string" length="64" nullable="true" />
+        <field name="netPriceMinor" column="net_price_minor" type="integer" nullable="true" />
+        <field name="grossPriceMinor" column="gross_price_minor" type="integer" nullable="true" />
+        <field name="unpaidAmountMinor" column="unpaid_amount_minor" type="integer" nullable="true" />
+        <field name="paid" column="is_paid" type="boolean" nullable="true" />
+        <field name="simulated" column="simulated" type="boolean" nullable="true" />
+        <field name="submittedAt" column="submitted_at" type="datetime_immutable" nullable="true" />
+        <field name="resolvedAt" column="resolved_at" type="datetime_immutable" nullable="true" />
+
+        <!-- Cancellation (ADR-0013 R6b): intent time while cancelling / cancel_unknown; cancelled_at on history rows only. -->
+        <field name="cancelRequestedAt" column="cancel_requested_at" type="datetime_immutable" nullable="true" />
+        <field name="cancelledAt" column="cancelled_at" type="datetime_immutable" nullable="true" />
+
+        <!-- Status snapshot (ADR-0016 R8): written by DoctrineShipmentSubmissionStore through DBAL without touching version. -->
+        <field name="polkurierStatusCode" column="polkurier_status_code" type="string" length="8" nullable="true" />
+        <field name="polkurierStatusDate" column="polkurier_status_date" type="datetime_immutable" nullable="true" />
+        <field name="deliveredAt" column="delivered_at" type="datetime_immutable" nullable="true" />
+        <field name="statusCheckedAt" column="status_checked_at" type="datetime_immutable" nullable="true" />
+        <field name="statusChangedAt" column="status_changed_at" type="datetime_immutable" nullable="true" />
+        <field name="statusNextCheckAt" column="status_next_check_at" type="datetime_immutable" nullable="true" />
+        <field name="statusFailures" column="status_failures" type="smallint">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
+        <field name="statusError" column="status_error" type="string" length="32" nullable="true" />
+
+        <field name="createdAt" column="created_at" type="datetime">
+            <gedmo:timestampable on="create" />
+        </field>
+        <field name="updatedAt" column="updated_at" type="datetime" nullable="true">
+            <gedmo:timestampable on="update" />
+        </field>
+
+        <many-to-one field="sender" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\SenderInterface">
+            <join-column name="sender_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />
+        </many-to-one>
+
+        <many-to-one field="codBankAccount" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\BankAccountInterface">
+            <join-column name="cod_bank_account_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />
+        </many-to-one>
+
+        <!-- SET NULL keeps cover_address_mode, so a deleted template is reported by the draft (P11a). -->
+        <many-to-one field="coverAddress" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\CoverAddressInterface">
+            <join-column name="cover_address_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />
+        </many-to-one>
+
+        <!-- RESTRICT: a Sylius shipment with a Polkurier row (possibly a created order) cannot be deleted (ADR-0013 D9). -->
+        <many-to-one field="shipment" target-entity="Sylius\Component\Core\Model\ShipmentInterface">
+            <join-column name="shipment_id" referenced-column-name="id" nullable="false" on-delete="RESTRICT" />
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

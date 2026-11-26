@@ -8,6 +8,8 @@ use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 
 /**
  * The API rejected the profile credentials (EMPTY_AUTH_DATA, ERROR_AUTH_DATA, TOKEN_IS_NO_ACTIV, ...) or test_auth_api did not confirm them.
+ *
+ * @internal
  */
 final class AuthenticationFailedException extends PolkurierApiException
 {

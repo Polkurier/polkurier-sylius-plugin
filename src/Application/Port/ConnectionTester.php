@@ -14,6 +14,8 @@ use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
  *
  * Neither call creates or changes anything at Polkurier. Failures are reported as categorized,
  * sanitized exceptions.
+ *
+ * @experimental Experimental extension point: may change in a minor 1.x release (ADR-0019 D14).
  */
 interface ConnectionTester
 {

@@ -12,6 +12,8 @@ use Polkurier\SyliusPlugin\Application\Api\ConfigurationProblem;
  * The plugin refused the call locally because its configuration does not allow it: no profile
  * for the environment, a URL outside the allowlist, plain http, or an unavailable rate-limit store.
  * Nothing is ever sent.
+ *
+ * @internal
  */
 final class ConfigurationException extends PolkurierApiException
 {

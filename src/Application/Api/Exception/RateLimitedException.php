@@ -13,6 +13,8 @@ use Polkurier\SyliusPlugin\Application\Api\ApiOperation;
  * Either the API answered TOO_MANY_REQUESTS (or HTTP 429), or the plugin refused locally because
  * its own budget is exhausted or the host is blocked after a 429. Every request sent during a
  * remote block extends it, which is why the plugin stops all traffic to the host.
+ *
+ * @internal
  */
 final class RateLimitedException extends PolkurierApiException
 {

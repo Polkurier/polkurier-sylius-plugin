@@ -14,6 +14,8 @@ use Psr\Http\Message\ResponseInterface;
  * Whether a failed call reached the network decides if a mutating operation may have been applied.
  * Counting at the client boundary proves it directly instead of guessing from SDK exception types.
  * The count is incremented before sending, so a request that failed mid-flight still counts.
+ *
+ * @internal
  */
 final class DispatchCountingClient implements ClientInterface
 {

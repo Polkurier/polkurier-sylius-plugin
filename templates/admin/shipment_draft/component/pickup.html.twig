@@ -1,0 +1,16 @@
+{# Rendered by the live component "polkurier_sylius_admin:shipment_draft:pickup" (ADR-0014 W7a). With `autoFetch` the root fires
+   the `load` action once the live controller connects (no own JavaScript); the server checks again before calling the API. #}
+{% set token = csrf_token(this.tokenId) %}
+<div {{ attributes.defaults({class: 'col-12'}) }}{% if autoFetch %} data-action="live:connect->live#action" data-live-action-param="load" data-live-token-param="{{ token }}" data-polkurier-pickup-autofetch{% endif %}>
+    {% if draft is not null %}
+        {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_pickup_card.html.twig' with {
+            draft: draft,
+            windows: windows,
+            is_editable: editable,
+            live: editable,
+            auto_fetch: autoFetch,
+            token: token,
+            result: result,
+        } only %}
+    {% endif %}
+</div>

@@ -10,6 +10,8 @@ use Polkurier\Webservice\PolkurierWebservice;
 /**
  * SDK facade bound to one profile, together with the client whose dispatch count tells whether a
  * call reached the network.
+ *
+ * @internal
  */
 final class SdkConnection
 {

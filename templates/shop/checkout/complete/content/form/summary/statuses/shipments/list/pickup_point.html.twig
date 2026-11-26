@@ -1,0 +1,13 @@
+{# Valid pickup point of the shipment on the checkout order summary, read-only (ADR-0009, decision 15). #}
+{% set check = polkurier_sylius_summary_pickup_point(hookable_metadata.context.shipment) %}
+
+{% if check is not null %}
+    <address class="mb-0 text-end" data-polkurier-summary-pickup-point="{{ check.point.id }}">
+        <span class="text-body-secondary">{{ 'polkurier_sylius.shop.pickup_point.summary_label'|trans }}:</span>
+        <strong>{{ check.point.displayName }}</strong>
+        {% if check.simulated %}
+            <span class="badge text-bg-secondary ms-1">{{ 'polkurier_sylius.shop.pickup_point.simulated'|trans }}</span>
+        {% endif %}
+        <br>{{ check.point.addressParts|join(', ') }}
+    </address>
+{% endif %}

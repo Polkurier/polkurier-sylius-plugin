@@ -17,11 +17,13 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * against the profile URL (the SDK requires its client factory to do so; without it the request
  * goes to the client's default host), never follows redirects (they would carry the token to
  * another host), verifies TLS, applies connect and total time limits and aborts oversized
- * responses. Run ApiUrlPolicy before calling create().
+ * responses (asks for an uncompressed body, so the size limit applies to the decoded bytes). Run ApiUrlPolicy before calling create().
+ *
+ * @internal
  */
 final class ProfileClientFactory
 {
-    /** Upper bound for a response body; labels are the largest expected payload (revisit in R7). */
+    /** Upper bound for a response body; labels are the largest payload: 16 MiB of base64 is about 12 MiB of PDF (ADR-0015 Q8). */
     public const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
     /**
@@ -46,6 +48,9 @@ final class ProfileClientFactory
             'max_duration' => $this->totalTimeoutSeconds,
             'verify_peer' => true,
             'verify_host' => true,
+            // Without an explicit Accept-Encoding Symfony asks for gzip and inflates in PHP, so the progress callback
+            // would see only the compressed size and a gzip bomb could exhaust memory.
+            'headers' => ['Accept-Encoding' => 'identity'],
             'on_progress' => static function (int $downloaded, int $expected): void {
                 if ($downloaded > self::MAX_RESPONSE_BYTES || $expected > self::MAX_RESPONSE_BYTES) {
                     throw new ResponseTooLargeException('Polkurier response exceeds the size limit.');

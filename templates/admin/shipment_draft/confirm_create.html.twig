@@ -1,0 +1,163 @@
+{# Confirmation page before creating the Polkurier order (R6, ADR-0013, D13): what will be sent and where. Calls no API. #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set recipient = request.recipient %}
+{% set cod = request.cashOnDelivery %}
+{% set pickup = request.pickup %}
+{% set production = environment is not null and environment.value == 'production' %}
+{% set t = 'polkurier_sylius.ui.shipment_create' %}
+
+{% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}</h1>
+                        <div class="text-secondary">
+                            <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}">{{ order.number }}</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-shipment-create-page>
+                <div class="row row-cards">
+                    <div class="col-12">
+                        {% if production %}
+                            <div class="alert alert-danger mb-0" role="alert" data-polkurier-create-production>{{ (t ~ '.production_warning')|trans }}</div>
+                        {% elseif simulated %}
+                            <div class="alert alert-warning mb-0" role="alert" data-polkurier-create-simulated>{{ (t ~ '.simulated_note')|trans }}</div>
+                        {% elseif environment is null %}
+                            <div class="alert alert-warning mb-0" role="alert" data-polkurier-create-environment-unknown>{{ (t ~ '.environment_unknown')|trans }}</div>
+                        {% else %}
+                            <div class="alert alert-info mb-0" role="alert" data-polkurier-create-sandbox>{{ (t ~ '.sandbox_note')|trans }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-create-section="summary">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.summary')|trans }}</h3></div>
+                            <div class="card-body">
+                                <dl class="row mb-0">
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.environment')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-environment="{{ environment is null ? 'unknown' : environment.value }}">
+                                        {% if environment is null %}
+                                            {{ (t ~ '.environment_value.unknown')|trans }}
+                                        {% else %}
+                                            {{ (t ~ '.environment_value.' ~ environment.value)|trans }}
+                                        {% endif %}
+                                        {% if simulated %}<span class="badge bg-orange-lt ms-2">{{ (t ~ '.simulated_badge')|trans }}</span>{% endif %}
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.service')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-service>
+                                        {% if draft.serviceName is not null %}{{ draft.serviceName }} {% endif %}({{ request.serviceCode }})
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.recipient')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-recipient>
+                                        {{ recipient.person }}, {{ recipient.postcode }} {{ recipient.city }}
+                                        {% if recipient.usesPoint %}
+                                            <div><span class="text-secondary">{{ (t ~ '.point')|trans }}:</span> <span data-polkurier-create-point>{{ recipient.pointId }}</span></div>
+                                        {% endif %}
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.parcels')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-parcels="{{ request.parcels|length }}">
+                                        {% for parcel in request.parcels %}
+                                            <div>
+                                                {{ parcel.amount }} × {{ parcel.lengthCm }} × {{ parcel.widthCm }} × {{ parcel.heightCm }} cm,
+                                                {{ parcel.weightKg|number_format(3, '.', '')|trim('0', 'right')|trim('.', 'right') }} kg
+                                            </div>
+                                        {% endfor %}
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.cod')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-cod>
+                                        {% if cod is null %}
+                                            {{ (t ~ '.none')|trans }}
+                                        {% else %}
+                                            {{ (cod.amountMinor / 100)|number_format(2, '.', '') }} {{ cod.currency }}
+                                            {% if cod.bankAccount is not null %}({{ cod.bankAccount|polkurier_sylius_mask_bank_account }}){% endif %}
+                                            · <span data-polkurier-create-cod-settlement="{{ cod.settlement.value }}">{{ 'polkurier_sylius.ui.shipment_draft.cod.settlement'|trans }}: {{ ('polkurier_sylius.cod_settlement.' ~ cod.settlement.value)|trans }}</span>
+                                            · <span data-polkurier-create-cod-return="{{ cod.return.value }}">{{ 'polkurier_sylius.ui.shipment_draft.cod.return'|trans }}: {{ ('polkurier_sylius.cod_return.' ~ cod.return.value)|trans }}</span>
+                                        {% endif %}
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.insurance')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-insurance>
+                                        {% if request.insuranceMinor is null %}
+                                            {{ (t ~ '.none')|trans }}
+                                        {% else %}
+                                            {{ (request.insuranceMinor / 100)|number_format(2, '.', '') }} PLN
+                                        {% endif %}
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.pickup')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-pickup>
+                                        {% if pickup is null %}
+                                            {{ (t ~ '.pickup_none')|trans }}
+                                        {% elseif pickup.noCourierOrder %}
+                                            {{ (t ~ '.pickup_no_courier')|trans }}
+                                        {% elseif pickup.hasHours %}
+                                            {{ pickup.date }}, {{ pickup.timeFrom }}–{{ pickup.timeTo }}
+                                        {% else %}
+                                            {{ pickup.date }}
+                                        {% endif %}
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.cover_address')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-cover-address>
+                                        {% if draft.coverAddress is null %}
+                                            {{ (t ~ '.none')|trans }}
+                                        {% else %}
+                                            {{ draft.coverAddressName is not null ? draft.coverAddressName : draft.coverAddress.person }}
+                                        {% endif %}
+                                    </dd>
+
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.additional_services')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-create-services>
+                                        {% if request.additionalServices is empty %}
+                                            {{ (t ~ '.none')|trans }}
+                                        {% else %}
+                                            {{ request.additionalServices|join(', ') }}
+                                        {% endif %}
+                                    </dd>
+                                </dl>
+                            </div>
+                            <div class="card-footer">
+                                <p class="text-secondary" data-polkurier-create-irreversible>{{ (t ~ '.irreversible')|trans }}</p>
+                                <form method="post" class="d-inline" action="{{ path('polkurier_sylius_admin_shipment_create', {id: draft.shipmentId}) }}" data-polkurier-create-form>
+                                    <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_token_id) }}">
+                                    <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
+                                    <input type="hidden" name="target" value="{{ target }}">
+                                    {% if shipped_acknowledgement %}
+                                        {# ADR-0014 D2: checked again on the server, the required attribute only saves a round trip. #}
+                                        <div class="alert alert-warning" role="alert" data-polkurier-create-shipped-warning>
+                                            <label class="form-check mb-0">
+                                                <input type="checkbox" class="form-check-input" name="shipped_acknowledged" value="1" required data-polkurier-create-shipped-acknowledged>
+                                                <span class="form-check-label">{{ (t ~ '.shipped_acknowledge')|trans }}</span>
+                                            </label>
+                                        </div>
+                                    {% endif %}
+                                    <button type="submit" class="btn {{ production ? 'btn-danger' : 'btn-success' }}" data-polkurier-create-submit>{{ (t ~ '.submit')|trans }}</button>
+                                </form>
+                                <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: draft.shipmentId}) }}" class="btn btn-outline-secondary ms-2" data-polkurier-create-back>{{ (t ~ '.back')|trans }}</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

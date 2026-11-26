@@ -1,13 +1,2 @@
-# Delete these routes and define your own shop routes here
-
-polkurier_sylius_static_welcome:
-    path: /static-welcome/{name}
-    defaults:
-        _controller: Polkurier\SyliusPlugin\Controller\GreetingController::staticallyGreetAction
-        name: ~
-
-polkurier_sylius_dynamic_welcome:
-    path: /dynamic-welcome/{name}
-    defaults:
-        _controller: Polkurier\SyliusPlugin\Controller\GreetingController::dynamicallyGreetAction
-        name: ~
+# Shop routes of the plugin. The plugin defines none at the moment; the file is kept so that an existing
+# import of it in the application's routing keeps working.

@@ -1,0 +1,65 @@
+{#
+ # Parcel rows of the shipment draft page (ADR-0014 W5). Included by show.html.twig inside the parcel card.
+ #
+ # Without a form: a read-only list of every parcel the request carries. With the form (ADR-0014 W5-D12 the fields replace the
+ # read-only rows): one container per row with its fields and a remove button, plus an add button. Both buttons are submit
+ # buttons of the main draft form (W5-D1): they re-render the page with the new row layout and save nothing. They opt out of
+ # Turbo Drive (`data-turbo="false"`) for shops that enable it: Turbo does not render a 200 answer to a form POST, and the
+ # action answers 200 because a row change is not an error.
+ # After a row button the page keeps the keyboard where the admin was (ADR-0014 W7d, no JavaScript): the first field of the
+ # added row (`parcel_focus_row`) or, after a remove, the add button gets `autofocus`.
+ # Expects `t`, `request`, `has_form`, `form` and optionally `parcel_rows_changed` and `parcel_focus_row` from the including template.
+ #}
+{% set row_limit = constant('Polkurier\\SyliusPlugin\\Domain\\Shipment\\WireLimits::PARCEL_MAX_ROWS') %}
+{% if has_form %}
+    {% set row_count = form.parcels|length %}
+    {% set rows_changed = parcel_rows_changed is defined and parcel_rows_changed %}
+    {% set focus_row = rows_changed ? parcel_focus_row|default(null) : null %}
+    {% if rows_changed %}
+        <div class="alert alert-info" role="status" data-polkurier-draft-parcels-unsaved>{{ (t ~ '.parcels.unsaved')|trans }}</div>
+    {% endif %}
+    <div class="row">
+        <div class="col-12 col-md-6">{{ form_row(form.shipmentType) }}</div>
+    </div>
+    {{ form_errors(form.parcels) }}
+    {% for row in form.parcels %}
+        {% set number = loop.index %}
+        <div class="border rounded p-3 mb-3" data-polkurier-draft-parcel-row="{{ loop.index0 }}">
+            <div class="d-flex align-items-center mb-2">
+                <div class="fw-bold">{{ (t ~ '.parcels.row')|trans({'%number%': number}) }}</div>
+                <button type="submit" name="parcel_rows" value="remove:{{ loop.index0 }}" formnovalidate data-turbo="false" class="btn btn-sm btn-ghost-danger ms-auto" aria-label="{{ (t ~ '.parcels.remove')|trans({'%number%': number}) }}" data-polkurier-draft-parcel-remove="{{ loop.index0 }}"{% if row_count <= 1 %} hidden disabled{% endif %}>&times;</button>
+            </div>
+            <div class="row">
+                <div class="col-6 col-md-3">{{ loop.index0 is same as(focus_row) ? form_row(row.lengthCm, {attr: row.lengthCm.vars.attr|merge({autofocus: 'autofocus'})}) : form_row(row.lengthCm) }}</div>
+                <div class="col-6 col-md-3">{{ form_row(row.widthCm) }}</div>
+                <div class="col-6 col-md-3">{{ form_row(row.heightCm) }}</div>
+                <div class="col-6 col-md-3">{{ form_row(row.weight) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(row.amount) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(row.packType) }}</div>
+            </div>
+        </div>
+    {% endfor %}
+    {% if row_count < row_limit %}
+        <button type="submit" name="parcel_rows" value="add" formnovalidate data-turbo="false" class="btn btn-outline-primary" data-polkurier-draft-parcel-add{% if rows_changed and focus_row is null %} autofocus{% endif %}>{{ (t ~ '.parcels.add')|trans }}</button>
+    {% endif %}
+    <div class="form-hint mt-2" data-polkurier-draft-parcels-help>{{ (t ~ '.parcels.help')|trans({'%max%': row_limit}) }}</div>
+{% else %}
+    {% for item in request.parcels %}
+        <dl class="row mb-3" data-polkurier-draft-parcel-row="{{ loop.index0 }}">
+            {% if request.parcels|length > 1 %}
+                <dt class="col-sm-4 fw-bold">{{ (t ~ '.parcels.row')|trans({'%number%': loop.index}) }}</dt>
+                <dd class="col-sm-8"></dd>
+            {% endif %}
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcel.type')|trans }}</dt>
+            <dd class="col-sm-8">{{ ('polkurier_sylius.pack_type.' ~ item.type.value)|trans }}</dd>
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcel.dimensions')|trans }}</dt>
+            <dd class="col-sm-8">{{ item.lengthCm }} × {{ item.widthCm }} × {{ item.heightCm }} cm</dd>
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcel.weight')|trans }}</dt>
+            <dd class="col-sm-8">{{ item.weightKg|number_format(3, '.', '')|trim('0', 'right')|trim('.', 'right') }} kg</dd>
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcels.pieces')|trans }}</dt>
+            <dd class="col-sm-8">{{ item.amount }}</dd>
+        </dl>
+    {% endfor %}
+{% endif %}

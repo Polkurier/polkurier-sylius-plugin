@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
+                                      http://doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+
+    <!-- Last connection test per channel settings and environment (R9 S8); written through DBAL by DoctrineConnectionCheckStore. -->
+    <entity name="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ConnectionCheck"
+            table="polkurier_connection_check">
+        <unique-constraints>
+            <unique-constraint name="polkurier_connection_check_settings_environment" columns="channel_settings_id,environment" />
+        </unique-constraints>
+
+        <id name="id" column="id" type="integer">
+            <generator strategy="AUTO" />
+        </id>
+
+        <field name="environment" column="environment" type="string" length="16" />
+        <field name="successful" column="successful" type="boolean" />
+        <field name="failedStep" column="failed_step" type="string" length="32" nullable="true" />
+        <field name="errorCategory" column="error_category" type="string" length="64" nullable="true" />
+        <field name="configurationProblem" column="configuration_problem" type="string" length="64" nullable="true" />
+        <field name="simulated" column="simulated" type="boolean" />
+        <field name="correlationId" column="correlation_id" type="string" length="32" />
+        <field name="host" column="host" type="string" length="255" nullable="true" />
+        <!-- SHA-256 of the stored profile (URL, login, encrypted token): a change of the profile invalidates the row. -->
+        <field name="profileFingerprint" column="profile_fingerprint" type="string" length="64" />
+        <field name="checkedAt" column="checked_at" type="datetime_immutable" />
+
+        <many-to-one field="channelSettings" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettingsInterface">
+            <join-column name="channel_settings_id" referenced-column-name="id" nullable="false" on-delete="CASCADE" />
+        </many-to-one>
+    </entity>
+</doctrine-mapping>

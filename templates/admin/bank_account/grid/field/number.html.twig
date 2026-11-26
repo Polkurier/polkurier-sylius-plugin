@@ -1,0 +1,4 @@
+{# Only the masked number is ever rendered in the list (ADR-0011 D7). #}
+{% if data is not null %}
+    <span class="text-nowrap">{{ data|polkurier_sylius_mask_bank_account }}</span>
+{% endif %}

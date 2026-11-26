@@ -1,0 +1,519 @@
+{#
+ # Polkurier shipment draft page (ADR-0011 D5, D8, D9; ADR-0014 W2a): one page that is also one form.
+ #
+ # Left column: a card per part of the shipment, each showing what the draft sends and, when the draft is
+ # editable, the fields that change it. Right column (sticky): status, summary, problems, service price
+ # comparison, cancelled orders.
+ # The sticky bar at the bottom of the main form carries the intent of the submit (save, save and quote,
+ # save and create). Helper forms (pickup choice, pickup windows, recipient point, reset) cannot be nested
+ # in the main form, so they are empty <form id> elements after it and their controls in the cards point
+ # to them with the HTML `form` attribute. Each changed section shows a "Changed" badge and, when editable, a
+ # "Restore" button of the restore helper form (W2b). GET of this page calls no API.
+ #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set request = draft.request %}
+{% set sender = request.sender %}
+{% set recipient = request.recipient %}
+{% set parcel = request.parcels|first %}
+{% set piece_count = request.parcels|reduce((carry, item) => carry + item.amount, 0) %}
+{% set total_weight_grams = request.parcels|reduce((carry, item) => carry + item.weightGrams * item.amount, 0) %}
+{% set total_weight_kg = (total_weight_grams / 1000)|number_format(3, '.', '')|trim('0', 'right')|trim('.', 'right') %}
+{% set cod = request.cashOnDelivery %}
+{% set t = 'polkurier_sylius.ui.shipment_draft' %}
+{% set has_form = editable is defined and editable and form is defined %}
+{% set has_changes = draft.stored is not null and not draft.stored.overrides.empty %}
+{% set changed_sections = has_changes ? draft.stored.overrides.changedSections|map(section => section.value) : [] %}
+{% set form_ids = {
+    main: 'polkurier-draft-form',
+    reset: 'polkurier-draft-reset-form',
+    restore_section: 'polkurier-draft-restore-section-form',
+    quote: 'polkurier-draft-quote-form',
+    compare: 'polkurier-draft-compare-form',
+    pickup: 'polkurier-pickup-form',
+    pickup_windows: 'polkurier-pickup-windows-form',
+    point: 'polkurier-recipient-point-form',
+    point_restore: 'polkurier-recipient-point-restore-form',
+} %}
+
+{% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
+
+{#
+ # Form field whose help text sits in a "?" bubble next to the label instead of under the field, so fields in one row
+ # stay level. `note_key` and `note` add a one-line hint under the field (data attribute `data-polkurier-draft-cod-default`).
+ # The bubble is a Bootstrap tooltip when the admin scripts initialised it, and the native `title` otherwise.
+ #}
+{% macro help_bubble(field) %}
+    {%- set help = field.vars.help is empty ? null : field.vars.help|trans(field.vars.help_translation_parameters, field.vars.translation_domain) -%}
+    {%- if help is not null -%}
+        <span class="form-help ms-2" tabindex="0" role="img" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ help }}" aria-label="{{ help }}" data-polkurier-draft-help="{{ field.vars.name }}">?</span>
+    {%- endif -%}
+{% endmacro %}
+
+{% macro bubble_field(field, widget_vars = {}, note_key = null, note = null) %}
+    <div class="mb-3 field">
+        {% if field.vars.block_prefixes is not empty and 'checkbox' in field.vars.block_prefixes %}
+            <div class="d-flex align-items-center">{{ form_widget(field, widget_vars) }}{{ _self.help_bubble(field) }}</div>
+        {% else %}
+            <div class="d-flex align-items-baseline">{{ form_label(field) }}{{ _self.help_bubble(field) }}</div>
+            {{ form_widget(field, widget_vars) }}
+        {% endif %}
+        {{ form_errors(field) }}
+        {% if note is not null %}<div class="form-hint mt-1" data-polkurier-draft-cod-default="{{ note_key }}">{{ note }}</div>{% endif %}
+    </div>
+{% endmacro %}
+
+{% macro party_rows(party, t) %}
+    <dl class="row mb-0">
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.person')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.person }}</dd>
+        {% if party.company is not empty %}
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.company')|trans }}</dt>
+            <dd class="col-sm-8">{{ party.company }}</dd>
+        {% endif %}
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.street')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.address.joined }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.postcode')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.postcode }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.city')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.city }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.country')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.countryCode }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.email')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.email }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.phone')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.phone }}</dd>
+        {% if party.usesPoint %}
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.point')|trans }}</dt>
+            <dd class="col-sm-8" data-polkurier-draft-point>{{ party.pointId }}</dd>
+        {% endif %}
+    </dl>
+{% endmacro %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    {% if has_form %}{% form_theme form '@SyliusAdmin/shared/form_theme.html.twig' %}{% endif %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header" data-sticky-header>
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}
+                            {% if has_changes %}
+                                <span class="badge bg-azure-lt ms-2" data-polkurier-draft-edited>{{ (t ~ '.edited')|trans }}</span>
+                            {% endif %}
+                        </h1>
+                        <div class="text-secondary">
+                            <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}" data-polkurier-draft-order>{{ order.number }}</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-shipment-draft-page>
+                <div class="row row-cards">
+                    <div class="col-lg-8">
+                        {% if has_form %}
+                            {{ form_start(form, {action: path('polkurier_sylius_admin_shipment_draft_update', {id: draft.shipmentId}), method: 'POST', attr: {id: form_ids.main, novalidate: 'novalidate', 'data-polkurier-draft-form': ''}}) }}
+                            {# First submit button of the form: Enter in a field must save, never trigger the add/remove row buttons. #}
+                            <button type="submit" name="intent" value="save" hidden tabindex="-1" aria-hidden="true" data-polkurier-draft-default-save></button>
+                            {{ form_errors(form) }}
+                            {{ form_widget(form.version) }}
+                            {{ form_widget(form.basis) }}
+                            {% if form._token is defined %}{{ form_widget(form._token) }}{% endif %}
+                        {% elseif editable is defined %}
+                            <div class="alert alert-secondary" data-polkurier-draft-edit-blocked>{{ (t ~ '.edit_blocked')|trans }}</div>
+                        {% endif %}
+
+                        <div class="row row-cards">
+                            {# 1. Service (first: it decides the delivery mode and the fields below) #}
+                            <div class="col-12">
+                                <div class="card" id="polkurier-draft-service" data-polkurier-draft-section="service">
+                                    <div class="card-header">
+                                        <h3 class="card-title">{{ (t ~ '.section.service')|trans }}</h3>
+                                        <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'service'} %}</div>
+                                    </div>
+                                    <div class="card-body">
+                                        {% if draft.serviceName is null %}
+                                            <span class="text-warning">{{ (t ~ '.not_configured')|trans }}</span>
+                                        {% else %}
+                                            <strong>{{ draft.serviceName }}</strong>
+                                            <span class="text-secondary" data-polkurier-draft-service-code="{{ request.serviceCode }}">({{ request.serviceCode }})</span>
+                                        {% endif %}
+                                        {# The admin's choice wins over the mapping (ADR-0014 W6-D2); notes compare it with the mapping, i.e. the customer's choice (Q2). #}
+                                        {% if draft.defaultServiceCode is null %}
+                                            <div class="form-hint mt-2" data-polkurier-draft-service-note="no_mapping">{{ (t ~ '.service.no_mapping_note')|trans }}</div>
+                                        {% else %}
+                                            <div class="form-hint mt-2" data-polkurier-draft-service-note="default">{{ (t ~ '.service.default_note')|trans({'%name%': draft.defaultServiceName ?? draft.defaultServiceCode, '%code%': draft.defaultServiceCode}) }}</div>
+                                            {% if request.serviceCode != draft.defaultServiceCode %}
+                                                <div class="alert alert-info mt-2 mb-0" data-polkurier-draft-service-note="changed">{{ (t ~ '.service.changed_note')|trans }}</div>
+                                            {% endif %}
+                                        {% endif %}
+                                        {% if 'service' in changed_sections and draft.report.forPath('courier')|filter(problem => problem.code == 'service_unavailable') is not empty %}
+                                            <div class="alert alert-warning mt-2 mb-0" data-polkurier-draft-service-note="unavailable">{{ (t ~ '.service.unavailable_note')|trans }}</div>
+                                        {% endif %}
+                                        {% if draft.deliveryModeChanged %}
+                                            <div class="alert alert-warning mt-2 mb-0" data-polkurier-draft-service-note="{{ draft.pointService ? 'to_point' : 'to_courier' }}">{{ (t ~ (draft.pointService ? '.service.to_point_note' : '.service.to_courier_note'))|trans }}</div>
+                                        {% endif %}
+                                        {% if has_form %}
+                                            <div class="row mt-3 pt-3 border-top">
+                                                <div class="col-12 col-md-8">{{ form_row(form.serviceCode, {attr: {'data-polkurier-draft-service-select': ''}}) }}</div>
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {# 2. Sender #}
+                            <div class="col-12">
+                                <div class="card" id="polkurier-draft-sender" data-polkurier-draft-section="sender">
+                                    <div class="card-header">
+                                        <h3 class="card-title">{{ (t ~ '.section.sender')|trans }}</h3>
+                                        <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'sender'} %}</div>
+                                    </div>
+                                    <div class="card-body">
+                                        {% if draft.senderName is null %}
+                                            <span class="text-warning">{{ (t ~ '.not_configured')|trans }}</span>
+                                        {% else %}
+                                            <div class="mb-2"><strong>{{ draft.senderName }}</strong></div>
+                                            {{ _self.party_rows(sender, t) }}
+                                        {% endif %}
+                                        {% if has_form %}
+                                            <div class="row mt-3 pt-3 border-top">
+                                                <div class="col-12 col-md-6">{{ form_row(form.senderId) }}</div>
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {# 3. Address printed on the label instead of the sender's #}
+                            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_cover_address.html.twig' %}
+
+                            {# 4. Recipient and pickup point #}
+                            <div class="col-12">
+                                <div class="card" id="polkurier-draft-recipient" data-polkurier-draft-section="recipient">
+                                    <div class="card-header">
+                                        <h3 class="card-title">{{ (t ~ '.section.recipient')|trans }}</h3>
+                                        <div class="card-actions d-flex align-items-center gap-2">
+                                            {% if not draft.streetConfident %}
+                                                <span class="badge bg-orange-lt" data-polkurier-draft-street-uncertain>{{ (t ~ '.street_uncertain')|trans }}</span>
+                                            {% endif %}
+                                            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'recipient'} %}
+                                        </div>
+                                    </div>
+                                    <div class="card-body">
+                                        {# Edit mode: the fields replace the read-only rows (ADR-0014 W3-D11). #}
+                                        {% if has_form %}
+                                            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_recipient_fields.html.twig' %}
+                                        {% else %}
+                                            {{ _self.party_rows(recipient, t) }}
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_recipient_point.html.twig' with {part: 'card'} %}
+
+                            {# 5. Parcel and contents #}
+                            <div class="col-12">
+                                <div class="card" id="polkurier-draft-parcel" data-polkurier-draft-section="parcel">
+                                    <div class="card-header">
+                                        <h3 class="card-title">{{ (t ~ '.section.parcel')|trans }}</h3>
+                                        <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'parcel'} %}</div>
+                                    </div>
+                                    <div class="card-body">
+                                        {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_parcels.html.twig' %}
+                                        {% if parcel is not null %}
+                                            <dl class="row mb-0{{ has_form ? '' : ' pt-3 border-top' }}">
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcel.weight')|trans }}</dt>
+                                                <dd class="col-sm-8">
+                                                    {{ total_weight_kg }} kg
+                                                    <span class="text-secondary" data-polkurier-draft-weight-source="{{ draft.weightSource.value }}">({{ (t ~ '.weight_source.' ~ draft.weightSource.value)|trans }})</span>
+                                                </dd>
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcel.template')|trans }}</dt>
+                                                <dd class="col-sm-8">
+                                                    {% if draft.templateName is null %}
+                                                        <span class="text-warning">{{ (t ~ '.not_configured')|trans }}</span>
+                                                    {% else %}
+                                                        {{ draft.templateName }}
+                                                    {% endif %}
+                                                </dd>
+                                            </dl>
+                                        {% endif %}
+
+                                        <div class="mt-3 pt-3 border-top" id="polkurier-draft-description" data-polkurier-draft-section="description">
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                                <div class="fw-bold">{{ (t ~ '.section.description')|trans }}</div>
+                                                {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'description'} %}
+                                            </div>
+                                            <div data-polkurier-draft-description>{{ request.description }}</div>
+                                            {% if has_form %}
+                                                <div class="mt-2">{{ form_row(form.description, {label_attr: {class: 'visually-hidden'}}) }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {# 6. Additional services, carrier fields #}
+                            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_additional_services.html.twig' %}
+
+                            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_additional_fields.html.twig' %}
+
+                            {# 7. Cash on delivery and insurance #}
+                            <div class="col-12">
+                                <div class="card" id="polkurier-draft-cod" data-polkurier-draft-section="cod">
+                                    <div class="card-header">
+                                        <h3 class="card-title">{{ (t ~ '.section.cod')|trans }}</h3>
+                                        <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'cod'} %}</div>
+                                    </div>
+                                    <div class="card-body">
+                                        <dl class="row mb-0">
+                                            <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.source')|trans }}</dt>
+                                            <dd class="col-sm-8" data-polkurier-draft-cod-source="{{ draft.codSource.value }}">{{ (t ~ '.cod_source.' ~ draft.codSource.value)|trans }}</dd>
+                                            {% if cod is not null %}
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.amount')|trans }}</dt>
+                                                <dd class="col-sm-8" data-polkurier-draft-cod-amount>{{ (cod.amountMinor / 100)|number_format(2, '.', '') }} {{ cod.currency }}</dd>
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.settlement')|trans }}</dt>
+                                                {% set settlement_source = (draft.stored.overrides.cod.settlement ?? null) is not null ? 'draft' : 'channel' %}
+                                                <dd class="col-sm-8" data-polkurier-draft-cod-settlement="{{ cod.settlement.value }}" data-polkurier-draft-cod-settlement-source="{{ settlement_source }}">{{ ('polkurier_sylius.cod_settlement.' ~ cod.settlement.value)|trans }} <small class="text-secondary">({{ (t ~ '.cod.' ~ ('draft' == settlement_source ? 'chosen' : 'inherited'))|trans }})</small></dd>
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.return')|trans }}</dt>
+                                                {% set return_source = (draft.stored.overrides.cod.return ?? null) is not null ? 'draft' : 'channel' %}
+                                                <dd class="col-sm-8" data-polkurier-draft-cod-return="{{ cod.return.value }}" data-polkurier-draft-cod-return-source="{{ return_source }}">{{ ('polkurier_sylius.cod_return.' ~ cod.return.value)|trans }} <small class="text-secondary">({{ (t ~ '.cod.' ~ ('draft' == return_source ? 'chosen' : 'inherited'))|trans }})</small></dd>
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.account')|trans }}</dt>
+                                                <dd class="col-sm-8" data-polkurier-draft-cod-account>
+                                                    {% if not cod.return.requiresBankAccount %}
+                                                        <span class="text-secondary">{{ (t ~ '.cod.account_not_needed')|trans }}</span>
+                                                    {% elseif cod.bankAccount is null %}
+                                                        <span class="text-warning">{{ (t ~ '.not_configured')|trans }}</span>
+                                                    {% else %}
+                                                        {% if draft.bankAccountName is not null %}{{ draft.bankAccountName }} {% endif %}({{ cod.bankAccount|polkurier_sylius_mask_bank_account }})
+                                                    {% endif %}
+                                                </dd>
+                                            {% endif %}
+                                        </dl>
+                                        {% if has_form %}
+                                            <div class="mt-3 pt-3 border-top">
+                                                {{ _self.bubble_field(form.codEnabled) }}
+                                                <div class="row">
+                                                    <div class="col-12 col-md-6">{{ _self.bubble_field(form.codAmount, {attr: {placeholder: cod is not null ? (cod.amountMinor / 100)|number_format(2, '.', '') : ''}}) }}</div>
+                                                    <div class="col-12 col-md-6">{{ _self.bubble_field(form.codBankAccountId) }}</div>
+                                                </div>
+                                                <div class="row">
+                                                    <div class="col-12 col-md-6">{{ _self.bubble_field(form.codSettlement, {}, 'settlement', (t ~ '.cod.channel_default')|trans({'%value%': ('polkurier_sylius.cod_settlement.' ~ draft.inheritedCodSettlement.value)|trans})) }}</div>
+                                                    <div class="col-12 col-md-6">{{ _self.bubble_field(form.codReturn, {}, 'return', (t ~ '.cod.channel_default')|trans({'%value%': ('polkurier_sylius.cod_return.' ~ draft.inheritedCodReturn.value)|trans})) }}</div>
+                                                </div>
+                                            </div>
+                                        {% endif %}
+
+                                        <div class="mt-3 pt-3 border-top" id="polkurier-draft-insurance" data-polkurier-draft-section="insurance">
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                                <div class="fw-bold">{{ (t ~ '.cod.insurance')|trans }}</div>
+                                                {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'insurance'} %}
+                                            </div>
+                                            <dl class="row mb-0">
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.declared_value')|trans }}</dt>
+                                                <dd class="col-sm-8" data-polkurier-draft-insurance>
+                                                    {% if request.insuranceMinor is null %}
+                                                        {{ (t ~ '.cod.not_insured')|trans }}
+                                                    {% else %}
+                                                        {{ (request.insuranceMinor / 100)|number_format(2, '.', '') }} PLN
+                                                    {% endif %}
+                                                </dd>
+                                                <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.insurance_source')|trans }}</dt>
+                                                <dd class="col-sm-8" data-polkurier-draft-insurance-source="{{ draft.insuranceSource.value }}">{{ (t ~ '.insurance_source.' ~ draft.insuranceSource.value)|trans }}</dd>
+                                            </dl>
+                                            {% if has_form %}
+                                                <div class="mt-3">
+                                                    <div class="row">
+                                                        <div class="col-12 col-md-6">{{ _self.bubble_field(form.insurance) }}</div>
+                                                    </div>
+                                                </div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {# 8. Courier pickup #}
+                            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_pickup.html.twig' with {part: 'card'} %}
+                        </div>
+
+                        {% if has_form %}
+                            <div class="card sticky-bottom mt-3 shadow" data-polkurier-draft-actions>
+                                <div class="card-body d-flex flex-wrap align-items-center gap-2 py-2">
+                                    <button type="submit" name="intent" value="save" class="btn btn-primary" data-polkurier-draft-save>{{ (t ~ '.save')|trans }}</button>
+                                    {% if draft.quotable %}
+                                        <button type="submit" name="intent" value="quote" class="btn btn-outline-primary" data-polkurier-draft-quote>{{ (t ~ '.save_and_quote')|trans }}</button>
+                                    {% endif %}
+                                    {% if draft.sendable and create_enabled|default(false) %}
+                                        <button type="submit" name="intent" value="create" class="btn btn-success" data-polkurier-draft-create>{{ (t ~ '.save_and_create')|trans }}</button>
+                                    {% endif %}
+                                    {% if has_changes %}
+                                        <button type="submit" form="{{ form_ids.reset }}" class="btn btn-ghost-secondary ms-auto" data-polkurier-draft-reset>{{ (t ~ '.reset')|trans }}</button>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {{ form_end(form, {render_rest: true}) }}
+                        {% endif %}
+                    </div>
+
+                    <div class="col-lg-4">
+                        <div class="sticky-top overflow-auto" style="top: 8rem; z-index: 1; max-height: calc(100vh - 9rem);">
+                            <div class="card mb-3" data-polkurier-draft-section="problems">
+                                <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.summary')|trans }}</h3></div>
+                                <div class="card-body">
+                                    {% if draft.report.problems is empty or draft.sendable %}
+                                        <span class="badge bg-green-lt" data-polkurier-draft-status="ready">{{ (t ~ '.status.ready')|trans }}</span>
+                                    {% else %}
+                                        <span class="badge bg-red-lt" data-polkurier-draft-status="problems">{{ (t ~ '.status.problems')|trans({'%number%': draft.report.errors|length}) }}</span>
+                                    {% endif %}
+                                    <dl class="row mb-0 mt-3">
+                                        <dt class="col-5 text-secondary">{{ (t ~ '.section.service')|trans }}</dt>
+                                        <dd class="col-7">{{ draft.serviceName ?? (t ~ '.not_configured')|trans }}</dd>
+                                        {% if parcel is not null %}
+                                            <dt class="col-5 text-secondary">{{ (t ~ '.parcel.weight')|trans }}</dt>
+                                            <dd class="col-7" data-polkurier-draft-total-weight>{{ total_weight_kg }} kg</dd>
+                                            <dt class="col-5 text-secondary">{{ (t ~ '.parcels.pieces')|trans }}</dt>
+                                            <dd class="col-7" data-polkurier-draft-parcel-count>{{ piece_count }}</dd>
+                                        {% endif %}
+                                        <dt class="col-5 text-secondary">{{ (t ~ '.section.cod')|trans }}</dt>
+                                        <dd class="col-7">{{ cod is null ? (t ~ '.summary.none')|trans : (cod.amountMinor / 100)|number_format(2, '.', '') ~ ' ' ~ cod.currency }}</dd>
+                                    </dl>
+
+                                    {% if draft.report.problems is not empty %}
+                                        <div class="fw-bold mt-3 mb-1">{{ (t ~ '.section.problems')|trans }}</div>
+                                        <ul class="list-unstyled mb-0">
+                                            {% for problem in draft.report.problems %}
+                                                {# `packs[1].weight` -> label key `packs.weight` and "Parcel 2" prefix when the request has several parcels. #}
+                                                {% set path_head = problem.path|split('[', 2) %}
+                                                {% set path_tail = (path_head[1] ?? '')|split(']', 2) %}
+                                                {% set label_path = path_head[0] ~ (path_tail[1] ?? '') %}
+                                                {% set field_key = t ~ '.field.' ~ label_path %}
+                                                {% set field_label = field_key|trans %}
+                                                {% if request.parcels|length > 1 and path_head[1] is defined and path_tail[0] matches '/^\\d+$/' %}
+                                                    {% set field_label = (t ~ '.parcels.row')|trans({'%number%': path_tail[0] + 1}) ~ ' / ' ~ field_label %}
+                                                {% endif %}
+                                                {% if problem.path starts with 'additional_fields.' %}
+                                                    {% set extra_field = draft.serviceOptions.field(problem.path|slice(18)) %}
+                                                    {% set field_label = extra_field is not null ? extra_field.label : problem.path|slice(18) %}
+                                                    {% set field_key = '' %}
+                                                {% elseif problem.path starts with 'courierservice.' %}
+                                                    {% set service_key = 'polkurier_sylius.ui.additional_service.' ~ problem.path|slice(15) %}
+                                                    {% set field_label = service_key|trans %}
+                                                    {% set field_key = service_key %}
+                                                {% endif %}
+                                                {% set code_key = t ~ '.problem.' ~ problem.code %}
+                                                {% set code_label = code_key|trans %}
+                                                <li class="mb-1 {{ problem.error ? 'text-danger' : 'text-warning' }}" data-polkurier-draft-problem="{{ problem.path }}:{{ problem.code }}" data-severity="{{ problem.severity.value }}">
+                                                    <strong>{{ field_label == field_key ? problem.path : field_label }}</strong>:
+                                                    {{ code_label == code_key ? problem.code : code_label }}
+                                                </li>
+                                            {% endfor %}
+                                        </ul>
+                                    {% endif %}
+                                </div>
+                                {% set standalone_quote = draft.quotable and not has_form %}
+                                {% set create_note = draft.sendable and has_form and not create_enabled|default(false) %}
+                                {% if not draft.quotable or standalone_quote or create_note %}
+                                    <div class="card-footer">
+                                        {% if not draft.quotable %}
+                                            <div class="text-secondary" data-polkurier-draft-quote-note>{{ (t ~ '.quote_blocked')|trans }}</div>
+                                        {% elseif standalone_quote %}
+                                            <button type="submit" form="{{ form_ids.quote }}" class="btn btn-outline-primary" data-polkurier-draft-quote>{{ (t ~ '.quote')|trans }}</button>
+                                        {% endif %}
+                                        {% if create_note %}
+                                            <div class="text-secondary" data-polkurier-draft-create-disabled>{{ (t ~ '.create_disabled')|trans }}</div>
+                                        {% endif %}
+                                    </div>
+                                {% endif %}
+                            </div>
+
+                            {# Outside the main form: its "Pick" buttons name that form with the `form` attribute. #}
+                            {% if has_form %}
+                                {{ component('polkurier_sylius_admin:shipment_draft:service_comparison', {
+                                    shipmentId: draft.shipmentId,
+                                    mainFormId: form_ids.main,
+                                    compareFormId: form_ids.compare,
+                                    quoteFormId: form_ids.quote,
+                                    quotable: draft.quotable,
+                                    comparison: service_comparison|default(null),
+                                    class: 'mb-3',
+                                }) }}
+                            {% endif %}
+
+                            {% if cancelled_orders is defined and cancelled_orders is not empty %}
+                                <div class="card" data-polkurier-draft-section="cancelled_orders">
+                                    <div class="card-header"><h3 class="card-title">{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.title'|trans }}</h3></div>
+                                    <div class="table-responsive">
+                                        <table class="table table-vcenter card-table" data-polkurier-cancelled-orders>
+                                            <thead>
+                                                <tr>
+                                                    <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.order_number'|trans }}</th>
+                                                    <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.waybills'|trans }}</th>
+                                                    <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.environment'|trans }}</th>
+                                                    <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.cancelled_at'|trans }}</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {% for cancelled in cancelled_orders %}
+                                                    <tr data-polkurier-cancelled-order>
+                                                        <td data-polkurier-cancelled-order-number>{{ cancelled.orderNumber }}</td>
+                                                        <td data-polkurier-cancelled-waybills>{{ cancelled.waybills is empty ? '-' : cancelled.waybills|join(', ') }}</td>
+                                                        <td>
+                                                            <span class="badge {{ cancelled.environment.value == 'production' ? 'bg-red-lt' : 'bg-azure-lt' }}" data-polkurier-cancelled-environment="{{ cancelled.environment.value }}">{{ ('polkurier_sylius.ui.shipment_submission.environment.' ~ cancelled.environment.value)|trans }}</span>
+                                                            {% if cancelled.simulated %}
+                                                                <span class="badge bg-yellow-lt ms-1" data-polkurier-cancelled-simulated>{{ 'polkurier_sylius.ui.shipment_submission.simulated'|trans }}</span>
+                                                            {% endif %}
+                                                        </td>
+                                                        <td>{{ cancelled.cancelledAt|date('Y-m-d H:i:s') }}</td>
+                                                    </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                {# Helper forms: empty on purpose, their controls sit in the cards above and name them with the `form` attribute. #}
+                <div hidden data-polkurier-draft-helper-forms>
+                    {% if has_form and has_changes %}
+                        <form method="post" id="{{ form_ids.reset }}" action="{{ path('polkurier_sylius_admin_shipment_draft_reset', {id: draft.shipmentId}) }}" data-polkurier-draft-reset-form>
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token(reset_csrf_token_id) }}">
+                            <input type="hidden" name="version" value="{{ draft.stored.version }}">
+                        </form>
+                    {% endif %}
+                    {% if has_form and changed_sections is not empty %}
+                        <form method="post" id="{{ form_ids.restore_section }}" action="{{ path('polkurier_sylius_admin_shipment_draft_restore_section', {id: draft.shipmentId}) }}" data-polkurier-draft-restore-section-form>
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token(restore_section_csrf_token_id) }}">
+                            <input type="hidden" name="version" value="{{ draft.stored.version }}">
+                        </form>
+                    {% endif %}
+                    {% if draft.quotable %}
+                        <form method="post" id="{{ form_ids.quote }}" action="{{ path('polkurier_sylius_admin_shipment_draft_quote', {id: draft.shipmentId}) }}" data-polkurier-draft-quote-form>
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token(quote_csrf_token_id) }}">
+                        </form>
+                    {% endif %}
+                    {% if has_form %}
+                        <form method="post" id="{{ form_ids.compare }}" action="{{ path('polkurier_sylius_admin_shipment_draft_compare', {id: draft.shipmentId}) }}" data-polkurier-draft-compare-form>
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token(compare_csrf_token_id) }}">
+                        </form>
+                    {% endif %}
+                    {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_recipient_point.html.twig' with {part: 'forms'} %}
+                    {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_pickup.html.twig' with {part: 'forms'} %}
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

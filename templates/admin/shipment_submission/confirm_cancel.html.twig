@@ -1,0 +1,98 @@
+{# Confirmation page before cancelling a created Polkurier order (R6b, ADR-0013 D4). Calls no API. #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set t = 'polkurier_sylius.ui.shipment_submission.cancel' %}
+{% set st = 'polkurier_sylius.ui.shipment_submission' %}
+
+{% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}</h1>
+                        <div class="text-secondary">
+                            <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}">{{ order.number }}</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-shipment-cancel-page>
+                <div class="row row-cards">
+                    <div class="col-12">
+                        {% if production %}
+                            <div class="alert alert-danger mb-0" role="alert" data-polkurier-cancel-production>{{ (t ~ '.production_warning')|trans }}</div>
+                        {% elseif simulated %}
+                            <div class="alert alert-warning mb-0" role="alert" data-polkurier-cancel-simulated>{{ (t ~ '.simulated_note')|trans }}</div>
+                        {% else %}
+                            <div class="alert alert-info mb-0" role="alert" data-polkurier-cancel-sandbox>{{ (t ~ '.sandbox_note')|trans }}</div>
+                        {% endif %}
+                    </div>
+
+                    {% if shipped %}
+                        <div class="col-12">
+                            <div class="alert alert-warning mb-0" role="alert" data-polkurier-cancel-shipped>{{ (t ~ '.shipped_warning')|trans }}</div>
+                        </div>
+                    {% endif %}
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-cancel-section="summary">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.summary')|trans }}</h3></div>
+                            <div class="card-body">
+                                <dl class="row mb-0">
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.order_number')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-cancel-order-number>{{ record.orderNumber }}</dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.waybills')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-cancel-waybills>
+                                        {% if record.waybills is empty %}
+                                            <span class="text-secondary">{{ (t ~ '.none')|trans }}</span>
+                                        {% else %}
+                                            {{ record.waybills|join(', ') }}
+                                        {% endif %}
+                                    </dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.environment')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-cancel-environment="{{ environment.value }}">
+                                        <span class="badge {{ production ? 'bg-red-lt' : 'bg-azure-lt' }}">{{ (st ~ '.environment.' ~ environment.value)|trans }}</span>
+                                    </dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (t ~ '.service')|trans }}</dt>
+                                    <dd class="col-sm-9">{{ record.serviceCode }}</dd>
+                                </dl>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-cancel-section="confirm">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.confirm')|trans }}</h3></div>
+                            <div class="card-body">
+                                <p class="mb-0 text-secondary" data-polkurier-cancel-carrier-warning>{{ (t ~ '.carrier_warning')|trans }}</p>
+                            </div>
+                            <div class="card-footer">
+                                <form method="post" class="d-inline" action="{{ path('polkurier_sylius_admin_shipment_cancel', {id: shipment.id}) }}" data-polkurier-cancel-form>
+                                    <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_token_id) }}">
+                                    <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
+                                    <label class="form-check mb-3">
+                                        <input type="checkbox" class="form-check-input" name="confirmed" value="1" required data-polkurier-cancel-confirmed>
+                                        <span class="form-check-label">{{ (t ~ '.confirm_label')|trans }}</span>
+                                    </label>
+                                    <button type="submit" class="btn {{ production ? 'btn-danger' : 'btn-warning' }}" data-polkurier-cancel-submit>{{ (t ~ '.submit')|trans }}</button>
+                                </form>
+                                <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: shipment.id}) }}" class="btn btn-outline-secondary ms-2" data-polkurier-cancel-back>{{ (t ~ '.back')|trans }}</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

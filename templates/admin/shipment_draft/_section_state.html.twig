@@ -1,0 +1,12 @@
+{#
+ # "Changed" badge and "Restore" button of one draft section (ADR-0014 D10, W2b), placed in the section header.
+ # Expects `section` (a DraftSection value) and the page variables `changed_sections` and `has_form`. The badge
+ # comes from the stored overrides only; the button belongs to the restore helper form (HTML `form` attribute)
+ # and is shown only on an editable page. Reads no API.
+ #}
+{% if section in changed_sections %}
+    <span class="badge bg-azure-lt" data-polkurier-draft-changed="{{ section }}">{{ 'polkurier_sylius.ui.shipment_draft.changed'|trans }}</span>
+    {% if has_form %}
+        <button type="submit" form="polkurier-draft-restore-section-form" name="section" value="{{ section }}" class="btn btn-sm btn-ghost-secondary" title="{{ 'polkurier_sylius.ui.shipment_draft.restore_section_hint'|trans }}" data-polkurier-draft-restore="{{ section }}">{{ 'polkurier_sylius.ui.shipment_draft.restore_section'|trans }}</button>
+    {% endif %}
+{% endif %}

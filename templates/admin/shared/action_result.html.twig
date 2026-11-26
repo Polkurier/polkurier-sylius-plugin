@@ -1,0 +1,4 @@
+{# Inline outcome of a live admin action (ADR-0010, decision 4); same text as the flash of the POST fallback. #}
+{% if result is not null %}
+    <div class="alert alert-{{ result.alertClass }}" role="status" data-action-result="{{ result.type }}">{{ result.message }}</div>
+{% endif %}

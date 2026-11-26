@@ -8,6 +8,8 @@ namespace Polkurier\SyliusPlugin\Application\Api;
  * Generates the id that ties an API failure shown to the merchant to its log record.
  *
  * Random and short (16 hex characters); it carries no information about the order or customer.
+ *
+ * @internal
  */
 final class CorrelationId
 {

@@ -15,6 +15,8 @@ use Polkurier\SyliusPlugin\Application\Api\ApiOperation;
  * correlation id for the logs. The message is composed from these fields alone and there is never
  * a previous exception, so neither API texts (which may contain recipient data) nor SDK internals
  * can reach logs, flash messages or error pages.
+ *
+ * @internal
  */
 abstract class PolkurierApiException extends \RuntimeException
 {

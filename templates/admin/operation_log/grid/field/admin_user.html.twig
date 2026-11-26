@@ -1,0 +1,4 @@
+{# Admin who triggered the attempt (ADR-0018 D9): the username only; empty for cron runs and deleted admins. #}
+{% if data is not null %}
+    <span data-polkurier-log-admin>{{ data.username }}</span>
+{% endif %}

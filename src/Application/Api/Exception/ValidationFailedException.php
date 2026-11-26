@@ -13,6 +13,8 @@ use Polkurier\SyliusPlugin\Application\Api\ApiOperation;
  *
  * Only the wire paths of the offending fields are kept (e.g. "recipient.postcode"); validation
  * messages are dropped because they may quote the submitted values.
+ *
+ * @internal
  */
 final class ValidationFailedException extends PolkurierApiException
 {

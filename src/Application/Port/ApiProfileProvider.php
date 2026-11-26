@@ -13,9 +13,11 @@ use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
  *
  * Each channel owns two independent profiles (sandbox and production) and one explicitly chosen
  * active environment. Implementations must never substitute one environment's profile for the
- * other and never return another channel's profile. The persistent implementation (Doctrine,
- * encrypted token, admin form) arrives in R3; tests verify any implementation against
- * ApiProfileProviderContractTestCase.
+ * other and never return another channel's profile. The production implementation is
+ * DoctrineApiProfileProvider (ADR-0007); tests verify every implementation with
+ * ApiProfileProviderContractTests.
+ *
+ * @experimental Experimental extension point: may change in a minor 1.x release (ADR-0019 D14).
  */
 interface ApiProfileProvider
 {
@@ -32,7 +34,8 @@ interface ApiProfileProvider
      * Existing shipments pass the environment recorded on them, so they keep using the account
      * that created them even after the active environment changes.
      *
-     * @throws ConfigurationException when that profile is not configured (no fallback)
+     * @throws ConfigurationException when that profile is not configured (no fallback), its token
+     *                                 cannot be decrypted or its stored data is invalid
      */
     public function getProfile(string $channelCode, ApiEnvironment $environment): ApiProfile;
 }

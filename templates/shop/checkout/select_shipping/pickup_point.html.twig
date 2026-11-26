@@ -1,0 +1,21 @@
+{# Hooked under the method choices of each shipment in the shipping step (ADR-0009, decision 5): one
+   live block per shipment with a section per point method offered for it. #}
+{% set form = hookable_metadata.context.form %}
+{% set shipment = form.vars.data %}
+{% set channel_code = shipment.order.channel.code|default(null) %}
+{% if shipment.id is not null %}
+    {% set point_methods = [] %}
+    {% for key, choice_form in form.method %}
+        {% set method = form.method.vars.choices[key].data %}
+        {% if polkurier_sylius_is_point_method(channel_code, method.code) %}
+            {% set point_methods = point_methods|merge([{code: method.code, name: method.name, inputId: choice_form.vars.id}]) %}
+        {% endif %}
+    {% endfor %}
+    {% if point_methods is not empty %}
+        {{ component('polkurier_sylius_shop:checkout:pickup_point', {
+            shipmentId: shipment.id,
+            methods: point_methods,
+            key: 'polkurier-pickup-point-' ~ shipment.id,
+        }) }}
+    {% endif %}
+{% endif %}

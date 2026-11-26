@@ -1,0 +1,36 @@
+{# Rendered by the live component "polkurier_sylius_admin:channel_settings:connection_test" (ADR-0010, decision 3).
+   With JavaScript the buttons run the live action; without it they post the form to TestConnectionAction. #}
+<div {{ attributes }}>
+    {% if settingsId is not null %}
+        {% set token = csrf_token('polkurier_test_connection_' ~ settingsId) %}
+        <div class="container-xl">
+            <div class="card mt-3" id="polkurier-connection-test">
+                <div class="card-header">
+                    <h3 class="card-title">{{ 'polkurier_sylius.ui.connection_test'|trans }}</h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-secondary">{{ 'polkurier_sylius.ui.connection_test_help'|trans }}</p>
+                    {{ include('@PolkurierSyliusPlugin/admin/shared/action_result.html.twig', {result}) }}
+                    {% set last_checks = this.lastChecks %}
+                    {% for environment in ['sandbox', 'production'] %}
+                        <div class="d-inline-block align-top me-3 mb-2" data-polkurier-last-check="{{ environment }}">
+                            <form method="post" class="d-inline-block me-2"
+                                  action="{{ path('polkurier_sylius_admin_channel_settings_test_connection', {id: settingsId, environment: environment}) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ token }}">
+                                <button type="submit" class="btn" data-test-connection="{{ environment }}"
+                                        data-action="live#action:prevent"
+                                        data-live-action-param="test"
+                                        data-live-environment-param="{{ environment }}"
+                                        data-live-token-param="{{ token }}"
+                                        data-loading="addAttribute(disabled)">
+                                    {{ ('polkurier_sylius.ui.test_connection.' ~ environment)|trans }}
+                                </button>
+                            </form>
+                            <div class="mt-1">{{ include('@PolkurierSyliusPlugin/admin/shared/connection_check.html.twig', {check: last_checks[environment]}) }}</div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    {% endif %}
+</div>

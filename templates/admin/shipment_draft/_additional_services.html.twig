@@ -1,0 +1,49 @@
+{# Additional services section of the draft page (ADR-0011 P13 S2, ADR-0014 W2a): the services the request orders, their source, the paid-service note and, on an editable draft, the fields of the main draft form that change them. Reads no API. #}
+{% set st = 'polkurier_sylius.ui.shipment_draft.additional_services' %}
+{% set ordered = draft.request.additionalServices %}
+
+<div class="col-12">
+    <div class="card" id="polkurier-draft-additional-services" data-polkurier-draft-section="additional_services">
+        <div class="card-header">
+            <h3 class="card-title">{{ (st ~ '.title')|trans }}</h3>
+            <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'additional_services'} %}</div>
+        </div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-3 text-secondary">{{ (st ~ '.source')|trans }}</dt>
+                <dd class="col-sm-9" data-polkurier-additional-services-source="{{ draft.additionalServicesSource.value }}">{{ (st ~ '.source_' ~ draft.additionalServicesSource.value)|trans }}</dd>
+                <dt class="col-sm-3 text-secondary">{{ (st ~ '.chosen')|trans }}</dt>
+                <dd class="col-sm-9" data-polkurier-additional-services="{{ ordered|join(',') }}">
+                    {% if ordered is empty %}
+                        {{ (st ~ '.none')|trans }}
+                    {% else %}
+                        <ul class="list-unstyled mb-0">
+                            {% for code in ordered %}
+                                <li data-polkurier-additional-service="{{ code }}">{{ ('polkurier_sylius.ui.additional_service.' ~ code)|trans }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                </dd>
+                {% set hinted = [] %}
+                {% for service in draft.offeredServices %}
+                    {% if draft.serviceOptions.flagDefault(service.value) %}{% set hinted = hinted|merge([service.value]) %}{% endif %}
+                {% endfor %}
+                {% if hinted is not empty %}
+                    <dt class="col-sm-3 text-secondary">{{ (st ~ '.carrier_default')|trans }}</dt>
+                    <dd class="col-sm-9" data-polkurier-additional-services-carrier-default="{{ hinted|join(',') }}">
+                        {% for code in hinted %}{{ ('polkurier_sylius.ui.additional_service.' ~ code)|trans }}{% if not loop.last %}, {% endif %}{% endfor %}
+                        <div class="text-secondary">{{ (st ~ '.carrier_default_note')|trans }}</div>
+                    </dd>
+                {% endif %}
+            </dl>
+            {% if ordered is not empty %}
+                <div class="text-warning mt-2" data-polkurier-additional-services-paid>{{ (st ~ '.paid_notice')|trans }}</div>
+            {% endif %}
+            {% if form is defined and editable is defined and editable %}
+                <div class="mt-3 pt-3 border-top" data-polkurier-draft-services-form>
+                    {{ form_row(form.additionalServices) }}
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>

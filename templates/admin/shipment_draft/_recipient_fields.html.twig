@@ -1,0 +1,49 @@
+{#
+ # Recipient card body in edit mode (ADR-0014 W3-D11): the fields of the draft form replace the read-only rows.
+ # Expects `form` (the draft form view), `draft` (ShipmentDraft), `recipient` (the recipient the draft sends), `t`
+ # (translation prefix) and,
+ # optionally, `recipient_order_values` (ShipmentDraftPageRenderer::recipientOrderValues(): field => order value of
+ # each field changed by a fresh stored override). Under such a field a hint shows the order value. The country and
+ # the pickup point are not editable and stay read-only. All values are escaped by Twig; reads no API.
+ #}
+{% set order_values = recipient_order_values|default({}) %}
+
+{% macro order_value(order_values, field, t) %}
+    {% if order_values[field] is defined %}
+        <div class="form-hint mb-3" data-polkurier-draft-order-value="{{ field }}">{{ (t ~ '.order_value')|trans({'%value%': order_values[field]}) }}</div>
+    {% endif %}
+{% endmacro %}
+
+<div class="row" data-polkurier-draft-recipient-fields>
+    <div class="col-12 col-md-6">{{ form_row(form.person) }}{{ _self.order_value(order_values, 'person', t) }}</div>
+    <div class="col-12 col-md-6">{{ form_row(form.company) }}{{ _self.order_value(order_values, 'company', t) }}</div>
+
+    <div class="col-12 col-md-6">{{ form_row(form.street) }}{{ _self.order_value(order_values, 'street', t) }}</div>
+    <div class="col-6 col-md-3">{{ form_row(form.houseNumber) }}</div>
+    <div class="col-6 col-md-3">{{ form_row(form.flatNumber) }}</div>
+    {# Only an uncertain parser split can be confirmed as is (ADR-0014 W3-D10). #}
+    {% if not draft.orderStreetConfident %}
+        <div class="col-12" data-polkurier-draft-street-split-confirmation>{{ form_row(form.streetSplitConfirmed) }}</div>
+    {% else %}
+        {% do form.streetSplitConfirmed.setRendered() %}
+    {% endif %}
+
+    <div class="col-4 col-md-3">{{ form_row(form.postcode) }}{{ _self.order_value(order_values, 'postcode', t) }}</div>
+    <div class="col-8 col-md-6">{{ form_row(form.city) }}{{ _self.order_value(order_values, 'city', t) }}</div>
+    <div class="col-12 col-md-3">
+        <div class="mb-3">
+            <div class="form-label">{{ (t ~ '.party.country')|trans }}</div>
+            <div class="form-control-plaintext" data-polkurier-draft-country>{{ recipient.countryCode }}</div>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-6">{{ form_row(form.phone) }}{{ _self.order_value(order_values, 'phone', t) }}</div>
+    <div class="col-12 col-md-6">{{ form_row(form.email) }}{{ _self.order_value(order_values, 'email', t) }}</div>
+
+    {% if recipient.usesPoint %}
+        <div class="col-12">
+            <div class="form-label">{{ (t ~ '.party.point')|trans }}</div>
+            <div class="form-control-plaintext" data-polkurier-draft-point>{{ recipient.pointId }}</div>
+        </div>
+    {% endif %}
+</div>

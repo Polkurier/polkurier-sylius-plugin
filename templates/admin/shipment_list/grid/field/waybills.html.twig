@@ -1,0 +1,7 @@
+{# Waybill (tracking) numbers of the created order: carrier identifiers, not personal data. At most five are listed. #}
+{% if data is not empty %}
+    {% for waybill in data|slice(0, 5) %}
+        <code data-polkurier-shipment-waybill="{{ waybill }}">{{ waybill }}</code>{% if not loop.last %}, {% endif %}
+    {% endfor %}
+    {% if data|length > 5 %}<span class="text-secondary">+{{ data|length - 5 }}</span>{% endif %}
+{% endif %}

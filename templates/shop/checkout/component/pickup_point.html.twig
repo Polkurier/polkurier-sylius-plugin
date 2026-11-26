@@ -1,0 +1,88 @@
+{# Rendered by the live component "polkurier_sylius_shop:checkout:pickup_point" (ADR-0009, decision 5).
+   One section per point method; the checkout script shows the section of the checked method only.
+   The buttons sit inside the shipping form: they are type="button" and carry no field names, so the
+   form never submits them. #}
+<div {{ attributes }}>
+    {% set checks = this.checks %}
+    {% if checks is not empty %}
+        {% set token = csrf_token(this.csrfTokenId) %}
+        {% for method in methods|filter(method => checks[method.code] is defined) %}
+            {% set check = checks[method.code] %}
+            <div class="card bg-body-tertiary border-0 mb-5" data-polkurier-pickup-point="{{ method.code }}"
+                 data-polkurier-pickup-point-for="{{ method.inputId }}">
+                <div class="card-body">
+                    <h3 class="h6 mb-3">{{ 'polkurier_sylius.shop.pickup_point.title_for'|trans({'%method%': method.name}) }}</h3>
+
+                    {% if outcome is not null and outcomeMethod == method.code %}
+                        <div class="alert {{ outcome.value == 'selected' ? 'alert-success' : 'alert-warning' }}" role="status"
+                             data-polkurier-pickup-point-outcome="{{ outcome.value }}">
+                            {{ ('polkurier_sylius.shop.pickup_point.outcome.' ~ outcome.value)|trans }}
+                        </div>
+                    {% endif %}
+
+                    {% if check.point is not null and check.reason is null %}
+                        {# Only the id and the country are always known; the API sends no name for most networks. #}
+                        <address class="mb-2" data-polkurier-pickup-point-selected="{{ check.point.id }}">
+                            <strong data-polkurier-pickup-point-name>{{ check.point.displayName }}</strong>
+                            {% if check.simulated %}
+                                <span class="badge text-bg-secondary ms-1">{{ 'polkurier_sylius.shop.pickup_point.simulated'|trans }}</span>
+                            {% endif %}
+                            {% if check.point.street is not empty %}
+                                <br>{{ check.point.street }}
+                            {% endif %}
+                            <br>{{ [check.point.locality, check.point.countryCode]|filter(part => part is not empty)|join(', ') }}
+                        </address>
+                    {% endif %}
+
+                    {% if check.reason is not null %}
+                        <p class="text-danger mb-2" data-polkurier-pickup-point-reason="{{ check.reason.value }}">
+                            {{ ('polkurier_sylius.shop.pickup_point.reason.' ~ check.reason.value)|trans }}
+                        </p>
+                    {% endif %}
+
+                    {% set points = this.simulatedPointsFor(check.method.provider) %}
+                    {% if points is not empty %}
+                        <p class="small text-secondary mb-2">{{ 'polkurier_sylius.shop.pickup_point.simulated_help'|trans }}</p>
+                        <div class="d-flex flex-column gap-2">
+                            {% for point in points %}
+                                <button type="button" class="btn btn-outline-primary text-start"
+                                        data-polkurier-simulated-point="{{ point.id }}"
+                                        data-action="live#action"
+                                        data-live-action-param="selectPoint"
+                                        data-live-method-code-param="{{ method.code }}"
+                                        data-live-point-id-param="{{ point.id }}"
+                                        data-live-token-param="{{ token }}"
+                                        data-loading="addAttribute(disabled)">
+                                    <span class="badge text-bg-secondary me-1">{{ 'polkurier_sylius.shop.pickup_point.simulated'|trans }}</span>
+                                    {{ point.displayName }} — {{ point.addressParts|join(', ') }}
+                                </button>
+                            {% endfor %}
+                        </div>
+                    {% elseif check.method.provider is not null %}
+                        {# The map token comes only with the response of openMap, in a browser event the checkout
+                           script handles; the script then confirms the point through the hidden selectPoint button. #}
+                        <button type="button" class="btn btn-outline-primary"
+                                data-polkurier-map-open="{{ method.code }}"
+                                data-action="live#action"
+                                data-live-action-param="openMap"
+                                data-live-method-code-param="{{ method.code }}"
+                                data-live-token-param="{{ token }}"
+                                data-loading="addAttribute(disabled)">
+                            {{ (check.point is not null and check.reason is null ? 'polkurier_sylius.shop.pickup_point.change_on_map' : 'polkurier_sylius.shop.pickup_point.choose_on_map')|trans }}
+                        </button>
+                        <button type="button" hidden tabindex="-1"
+                                data-polkurier-map-select="{{ method.code }}"
+                                data-action="live#action"
+                                data-live-action-param="selectPoint"
+                                data-live-method-code-param="{{ method.code }}"
+                                data-live-point-id-param=""
+                                data-live-token-param="{{ token }}"></button>
+                        <p class="text-danger mt-2 mb-0" role="alert" hidden data-polkurier-map-failed="{{ method.code }}">
+                            {{ 'polkurier_sylius.shop.pickup_point.map_failed'|trans }}
+                        </p>
+                    {% endif %}
+                </div>
+            </div>
+        {% endfor %}
+    {% endif %}
+</div>

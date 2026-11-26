@@ -9,6 +9,8 @@ namespace Polkurier\SyliusPlugin\Domain\Api;
  *
  * The message names only the offending field, never its value: URLs may carry userinfo and
  * the token is a secret.
+ *
+ * @internal
  */
 final class InvalidApiProfileException extends \InvalidArgumentException
 {

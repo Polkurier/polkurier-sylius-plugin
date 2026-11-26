@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!--
+    Pickup point validation layers 1 and 2 (ADR-0009, decision 9): the checkout shipping step (group added
+    to its form by SelectShippingTypeExtension) and the shop order completion.
+-->
+<constraint-mapping xmlns="http://symfony.com/schema/dic/constraint-mapping"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://symfony.com/schema/dic/constraint-mapping http://symfony.com/schema/dic/services/constraint-mapping-1.0.xsd">
+
+    <class name="Sylius\Component\Core\Model\Order">
+        <constraint name="Polkurier\SyliusPlugin\Sylius\Shop\Validator\PickupPointChosen">
+            <option name="groups">
+                <value>polkurier_sylius_checkout_select_shipping</value>
+                <value>sylius_checkout_complete</value>
+            </option>
+        </constraint>
+    </class>
+</constraint-mapping>

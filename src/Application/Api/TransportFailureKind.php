@@ -6,6 +6,8 @@ namespace Polkurier\SyliusPlugin\Application\Api;
 
 /**
  * What went wrong below the API envelope when a call failed in the transport layer.
+ *
+ * @internal
  */
 enum TransportFailureKind: string
 {

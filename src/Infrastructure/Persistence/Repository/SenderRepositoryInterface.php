@@ -1,0 +1,46 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository;
+
+use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\SenderInterface;
+use Sylius\Resource\Doctrine\Persistence\RepositoryInterface;
+
+/**
+ * Lookup of sender addresses per channel for the admin panel and the shipment draft (ADR-0011).
+ *
+ * @template T of SenderInterface
+ * @extends RepositoryInterface<T>
+ * @extends ChannelDefaultRepositoryInterface<T>
+ *
+ * @internal
+ */
+interface SenderRepositoryInterface extends RepositoryInterface, ChannelDefaultRepositoryInterface
+{
+    /**
+     * The sender with this id when it belongs to the channel with this code, one query joined on the
+     * channel; null when it is gone or belongs to another channel.
+     *
+     * @return T|null
+     */
+    public function findOneByIdAndChannelCode(int $id, string $channelCode): ?SenderInterface;
+
+    /**
+     * Records a drop-off point confirmation only while the sender still has the checked point.
+     *
+     * The carrier is asked outside any transaction, so the sender may be edited meanwhile; a single
+     * conditional UPDATE makes sure a confirmation never lands on a point that was not checked
+     * (ADR-0011 P10). Entities already loaded in the unit of work are not refreshed.
+     *
+     * @param int                $id          sender id
+     * @param string             $provider    point network that was checked
+     * @param string             $pointId     point id that was checked
+     * @param string             $label       point name reported by the carrier
+     * @param \DateTimeImmutable $confirmedAt moment of the confirmation
+     * @param string             $scope       transport and environment of the check (PointConfirmationScope)
+     *
+     * @return bool false when the sender is gone or its point changed in the meantime
+     */
+    public function confirmPointIfUnchanged(int $id, string $provider, string $pointId, string $label, \DateTimeImmutable $confirmedAt, string $scope): bool;
+}

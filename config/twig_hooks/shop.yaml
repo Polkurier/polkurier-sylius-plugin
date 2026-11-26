@@ -1,10 +1,18 @@
 sylius_twig_hooks:
     hooks:
-        'app_shop.greeting.dynamic':
-            content:
-                template: '@PolkurierSyliusPlugin/shop/greeting/dynamic/content.html.twig'
-                priority: 0
-        'app_shop.greeting.static':
-            content:
-                template: '@PolkurierSyliusPlugin/shop/greeting/static/content.html.twig'
-                priority: 0
+        'sylius_shop.checkout.select_shipping.content.form.shipments.shipment':
+            polkurier_pickup_point:
+                template: '@PolkurierSyliusPlugin/shop/checkout/select_shipping/pickup_point.html.twig'
+                priority: -100
+        'sylius_shop.checkout#javascripts':
+            polkurier_pickup_point:
+                template: '@PolkurierSyliusPlugin/shop/checkout/javascripts.html.twig'
+                priority: -100
+
+        # Valid pickup point of each shipment on the checkout order summary (ADR-0009, decision 15). Registered under
+        # the checkout name only: the shared "sylius_shop.shared.order.show" summary also renders the customer
+        # account order page, where the point is deferred.
+        'sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list':
+            polkurier_pickup_point:
+                template: '@PolkurierSyliusPlugin/shop/checkout/complete/content/form/summary/statuses/shipments/list/pickup_point.html.twig'
+                priority: 50

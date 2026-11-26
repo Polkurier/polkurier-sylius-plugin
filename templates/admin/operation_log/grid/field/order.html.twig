@@ -1,0 +1,7 @@
+{# Order number of the attempt, linking to the Polkurier page of its shipment (draft or sent order); the shipment id
+   and the order come from the list query, so no query per row. Nothing else of the order is read. #}
+{% set shipment = data.shipment %}
+{% set order = shipment is not null ? shipment.order : null %}
+{% if shipment is not null and order is not null %}
+    <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: shipment.id}) }}" data-polkurier-log-order="{{ order.number }}">{{ order.number }}</a>
+{% endif %}

@@ -1,0 +1,39 @@
+{# Polkurier shipment page when the stored row cannot be read (R6 S3, E10): read-only, no forms, no actions. Same URL as the draft page. #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set t = 'polkurier_sylius.ui.shipment_submission' %}
+
+{% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}
+                            <span class="badge bg-red-lt ms-2" data-polkurier-submission-state="blocked">{{ (t ~ '.state.blocked')|trans }}</span>
+                        </h1>
+                        <div class="text-secondary">
+                            <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}" data-polkurier-draft-order>{{ order.number }}</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-shipment-submission-page>
+                <div class="alert alert-danger mb-0" role="alert" data-polkurier-submission-blocked>
+                    <h4 class="alert-title">{{ (t ~ '.blocked.title')|trans }}</h4>
+                    <div>{{ (t ~ '.blocked.body')|trans }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

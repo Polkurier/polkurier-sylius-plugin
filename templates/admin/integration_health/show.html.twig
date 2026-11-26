@@ -1,0 +1,313 @@
+{#
+ # Polkurier "Integration health" page (R9 S5, ADR-0018): read-only dashboard.
+ #
+ # Cards: transport and status sync, the last 20 sync runs, the circuit breaker of the API hosts and the
+ # shipments that need attention per channel and environment. Two cards sit in overridable blocks:
+ # `polkurier_health_configuration_check` (S6) and `polkurier_health_connection_test` (S8, last stored test results).
+ # Shows technical data only: no recipient data, no tokens, no account key. Dates are `Y-m-d H:i:s` (D14).
+ #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set t = 'polkurier_sylius.ui.integration_health' %}
+{% set mock = 'mock' == transport %}
+
+{% block title %}{{ (t ~ '.title')|trans }} | {{ parent() }}{% endblock %}
+
+{% macro sync_row(label_key, health, t) %}
+    <tr data-polkurier-health-sync="{{ label_key }}">
+        <td>{{ (t ~ '.sync.' ~ label_key)|trans }}</td>
+        <td>
+            {% if not health.enabled %}
+                <span class="badge bg-secondary-lt">{{ (t ~ '.sync.disabled')|trans }}</span>
+            {% elseif health.stale %}
+                <span class="badge bg-orange-lt" data-polkurier-health-sync-stale>{{ (t ~ '.sync.stale')|trans }}</span>
+            {% else %}
+                <span class="badge bg-green-lt">{{ (t ~ '.sync.ok')|trans }}</span>
+            {% endif %}
+        </td>
+        <td>
+            {% if health.lastRun is null %}
+                <span class="text-secondary" data-polkurier-health-last-run="none">{{ (t ~ '.sync.never')|trans }}</span>
+            {% else %}
+                <span data-polkurier-health-last-run="recorded">{{ health.lastRun.finishedAt|date('Y-m-d H:i:s') }}</span>
+            {% endif %}
+        </td>
+    </tr>
+{% endmacro %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}</h1>
+                        <div class="text-secondary">{{ (t ~ '.generated_at')|trans({'%time%': report.generatedAt|date('Y-m-d H:i:s')}) }}</div>
+                    </div>
+                    <div class="col-auto">
+                        <form method="get" action="{{ path('polkurier_sylius_admin_integration_health') }}" class="d-flex gap-2 align-items-center" data-polkurier-health-filter>
+                            <label for="polkurier-health-channel" class="form-label mb-0">{{ (t ~ '.channel')|trans }}</label>
+                            <select id="polkurier-health-channel" name="channel" class="form-select" onchange="this.form.submit()">
+                                <option value="">{{ (t ~ '.all_channels')|trans }}</option>
+                                {% for channel in channels %}
+                                    <option value="{{ channel.code }}"{{ channel.code == selected_channel ? ' selected' }}>{{ channel.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <noscript><button type="submit" class="btn btn-primary">{{ (t ~ '.filter')|trans }}</button></noscript>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-integration-health>
+                <div class="row row-cards">
+                    <div class="col-lg-6">
+                        <div class="card" data-polkurier-health-card="transport">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.transport.title')|trans }}</h3></div>
+                            <div class="card-body">
+                                <p>
+                                    {{ (t ~ '.transport.label')|trans }}:
+                                    <span class="badge {{ mock ? 'bg-yellow-lt' : 'bg-green-lt' }}" data-polkurier-health-transport="{{ transport }}">{{ (t ~ '.transport.' ~ (mock ? 'mock' : 'http'))|trans }}</span>
+                                </p>
+                                {% if mock %}
+                                    <p class="text-secondary mb-0" data-polkurier-health-mock-note>{{ (t ~ '.transport.mock_note')|trans }}</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6">
+                        <div class="card" data-polkurier-health-card="status_sync">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.sync.title')|trans }}</h3></div>
+                            <div class="table-responsive">
+                                <table class="table table-vcenter card-table">
+                                    <thead>
+                                        <tr>
+                                            <th>{{ (t ~ '.sync.transport')|trans }}</th>
+                                            <th>{{ (t ~ '.sync.state')|trans }}</th>
+                                            <th>{{ (t ~ '.sync.last_run')|trans }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {{ _self.sync_row('real', report.realStatusSync, t) }}
+                                        {{ _self.sync_row('simulated', report.simulatedStatusSync, t) }}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-health-card="runs">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.runs.title')|trans }}</h3></div>
+                            {% if report.recentRuns is empty %}
+                                <div class="card-body text-secondary" data-polkurier-health-runs-empty>{{ (t ~ '.runs.empty')|trans }}</div>
+                            {% else %}
+                                <div class="table-responsive">
+                                    <table class="table table-vcenter card-table" data-polkurier-health-runs>
+                                        <thead>
+                                            <tr>
+                                                <th>{{ (t ~ '.runs.started')|trans }}</th>
+                                                <th>{{ (t ~ '.runs.finished')|trans }}</th>
+                                                <th>{{ (t ~ '.runs.transport')|trans }}</th>
+                                                <th>{{ (t ~ '.runs.result')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.runs.due')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.runs.checked')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.runs.failed')|trans }}</th>
+                                                <th>{{ (t ~ '.runs.correlation_id')|trans }}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for run in report.recentRuns %}
+                                                <tr data-polkurier-health-run>
+                                                    <td>{{ run.startedAt|date('Y-m-d H:i:s') }}</td>
+                                                    <td>{{ run.finishedAt|date('Y-m-d H:i:s') }}</td>
+                                                    <td>
+                                                        {% if run.simulated %}
+                                                            <span class="badge bg-yellow-lt">{{ (t ~ '.sync.simulated')|trans }}</span>
+                                                        {% else %}
+                                                            <span class="badge bg-green-lt">{{ (t ~ '.sync.real')|trans }}</span>
+                                                        {% endif %}
+                                                    </td>
+                                                    <td>{{ (t ~ '.runs.stop.' ~ (run.stop is null ? 'none' : run.stop.value))|trans }}</td>
+                                                    <td class="text-end">{{ run.due }}</td>
+                                                    <td class="text-end">{{ run.checked }}</td>
+                                                    <td class="text-end">{{ run.failed }}</td>
+                                                    <td><code>{{ run.correlationId }}</code></td>
+                                                </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6">
+                        <div class="card" data-polkurier-health-card="guard">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.guard.title')|trans }}</h3></div>
+                            {% if not report.hostGuardAvailable %}
+                                <div class="card-body text-secondary" data-polkurier-health-guard="inactive">{{ (t ~ '.guard.inactive')|trans }}</div>
+                            {% elseif report.hosts is empty %}
+                                <div class="card-body text-secondary" data-polkurier-health-guard="empty">{{ (t ~ '.guard.empty')|trans }}</div>
+                            {% else %}
+                                <div class="table-responsive">
+                                    <table class="table table-vcenter card-table" data-polkurier-health-guard="active">
+                                        <thead>
+                                            <tr>
+                                                <th>{{ (t ~ '.guard.host')|trans }}</th>
+                                                <th>{{ (t ~ '.guard.state')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.guard.refusals')|trans }}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for host in report.hosts %}
+                                                <tr data-polkurier-health-host="{{ host.host }}">
+                                                    <td><code>{{ host.host }}</code></td>
+                                                    <td>
+                                                        {% if host.blocked %}
+                                                            <span class="badge bg-red-lt">{{ (t ~ '.guard.blocked_until')|trans({'%time%': host.blockedUntil|date('Y-m-d H:i:s')}) }}</span>
+                                                        {% else %}
+                                                            <span class="badge bg-green-lt">{{ (t ~ '.guard.open')|trans }}</span>
+                                                        {% endif %}
+                                                    </td>
+                                                    <td class="text-end">{{ host.consecutiveRefusals }}</td>
+                                                </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6">
+                        <div class="card" data-polkurier-health-card="counters">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.counters.title')|trans }}</h3></div>
+                            {% if not report.countersAvailable %}
+                                <div class="card-body text-danger" data-polkurier-health-counters="unavailable">{{ (t ~ '.counters.unavailable')|trans }}</div>
+                            {% elseif report.counters is empty %}
+                                <div class="card-body text-secondary" data-polkurier-health-counters="none">{{ (t ~ '.counters.none')|trans }}</div>
+                            {% else %}
+                                <div class="table-responsive">
+                                    <table class="table table-vcenter card-table" data-polkurier-health-counters="table">
+                                        <thead>
+                                            <tr>
+                                                <th>{{ (t ~ '.channel')|trans }}</th>
+                                                <th>{{ (t ~ '.counters.environment')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.counters.unknown')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.counters.cancel_unknown')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.counters.stuck_submitting')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.counters.cancelled_in_polkurier')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.counters.failed_checks')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.counters.overdue_checks')|trans }}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for row in report.counters %}
+                                                <tr data-polkurier-health-counter-channel="{{ row.channelCode }}" data-polkurier-health-counter-environment="{{ row.environment }}">
+                                                    <td>{{ row.channelCode }}</td>
+                                                    <td>{{ ('polkurier_sylius.ui.environment.' ~ row.environment)|trans }}</td>
+                                                    <td class="text-end">{{ row.unknown }}</td>
+                                                    <td class="text-end">{{ row.cancelUnknown }}</td>
+                                                    <td class="text-end">{{ row.stuckSubmitting }}</td>
+                                                    <td class="text-end">{{ row.cancelledInPolkurier }}</td>
+                                                    <td class="text-end">{{ row.failedChecks }}</td>
+                                                    <td class="text-end">{{ row.overdueChecks }}</td>
+                                                </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    {# "Configuration check" card: the offline diagnostics of `polkurier:diagnose` (R9 S6). #}
+                    {% block polkurier_health_configuration_check %}
+                        {% set cc = t ~ '.configuration_check' %}
+                        {% set badge = {'ok': 'bg-green-lt', 'unknown': 'bg-secondary-lt', 'warning': 'bg-orange-lt', 'error': 'bg-red-lt'} %}
+                        <div class="col-12">
+                            <div class="card" data-polkurier-health-card="configuration_check">
+                                <div class="card-header">
+                                    <h3 class="card-title">{{ (cc ~ '.title')|trans }}</h3>
+                                    <div class="card-actions">
+                                        <span class="badge {{ badge[diagnostics.worst] }}" data-polkurier-health-check-worst="{{ diagnostics.worst }}">{{ (cc ~ '.status.' ~ diagnostics.worst)|trans }}</span>
+                                    </div>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-vcenter card-table" data-polkurier-health-checks>
+                                        <thead>
+                                            <tr>
+                                                <th>{{ (cc ~ '.check_column')|trans }}</th>
+                                                <th>{{ (cc ~ '.status_column')|trans }}</th>
+                                                <th>{{ (cc ~ '.detail_column')|trans }}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for row in diagnostics.rows %}
+                                                <tr data-polkurier-health-check="{{ row.id }}" data-polkurier-health-check-status="{{ row.status }}">
+                                                    <td>
+                                                        {% if row.label_key is null %}
+                                                            <code>{{ row.id }}</code>
+                                                        {% else %}
+                                                            {{ (cc ~ '.check.' ~ row.label_key)|trans({'%channel%': row.channel}) }}
+                                                        {% endif %}
+                                                    </td>
+                                                    <td><span class="badge {{ badge[row.status] }}">{{ (cc ~ '.status.' ~ row.status)|trans }}</span></td>
+                                                    <td class="text-secondary small">{{ row.message }}</td>
+                                                </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="card-footer text-secondary" data-polkurier-health-check-hint>{{ (cc ~ '.multi_server_hint')|trans }} <code>polkurier:diagnose --require-shared-stores</code></div>
+                            </div>
+                        </div>
+                    {% endblock %}
+
+                    {# "Last connection test" card: the stored result per channel and environment (R9 S8, ADR-0018 D4). #}
+                    {% block polkurier_health_connection_test %}
+                        <div class="col-12">
+                            <div class="card" data-polkurier-health-card="connection_test">
+                                <div class="card-header"><h3 class="card-title">{{ 'polkurier_sylius.ui.connection_check.title'|trans }}</h3></div>
+                                {% if connection_checks is empty %}
+                                    <div class="card-body text-secondary" data-polkurier-health-connection-checks="none">{{ 'polkurier_sylius.ui.connection_check.no_settings'|trans }}</div>
+                                {% else %}
+                                    <div class="card-body text-secondary pb-0">{{ 'polkurier_sylius.ui.connection_check.intro'|trans }}</div>
+                                    <div class="table-responsive">
+                                        <table class="table table-vcenter card-table" data-polkurier-health-connection-checks="table">
+                                            <thead>
+                                                <tr>
+                                                    <th>{{ 'polkurier_sylius.ui.connection_check.channel'|trans }}</th>
+                                                    <th>{{ 'polkurier_sylius.ui.connection_check.environment'|trans }}</th>
+                                                    <th>{{ 'polkurier_sylius.ui.connection_check.result'|trans }}</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {% for row in connection_checks %}
+                                                    <tr data-polkurier-health-connection-channel="{{ row.channel }}" data-polkurier-health-connection-environment="{{ row.environment }}">
+                                                        <td>{{ row.channel }}</td>
+                                                        <td>{{ ('polkurier_sylius.ui.environment.' ~ row.environment)|trans }}</td>
+                                                        <td>{{ include('@PolkurierSyliusPlugin/admin/shared/connection_check.html.twig', {check: row.check}) }}</td>
+                                                    </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    {% endblock %}
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

@@ -9,6 +9,8 @@ use Psr\Http\Client\ClientInterface;
 
 /**
  * Hands the SDK the client prepared for its profile instead of letting it build a Guzzle client.
+ *
+ * @internal
  */
 final class FixedClientFactory implements ClientFactoryInterface
 {

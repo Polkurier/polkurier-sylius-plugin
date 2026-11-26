@@ -1,0 +1,40 @@
+{#
+ # Courier pickup section of the draft page (ADR-0011 P10, ADR-0014 W2a, W7a). Included twice: `part: 'card'` renders the card
+ # inside the main draft form, `part: 'forms'` renders the empty choice and fetch forms after it (forms cannot be nested); the
+ # card's controls name them with the `form` attribute.
+ # On an editable draft the card is the live component polkurier_sylius_admin:shipment_draft:pickup, which fetches the windows
+ # once by itself when none are cached (`pickup_auto_fetch`); rendering the page itself reads the cached windows only.
+ #}
+{% set rules = draft.pickupRules %}
+{% set may_pick = rules.needsPickup or not rules.reported %}
+{% set is_editable = editable is defined and editable %}
+{% set windows = pickup_windows|default(null) %}
+{% set visible = not rules.reported or rules.needsPickup or rules.noCourierOrderAvailable %}
+
+{% if visible and part|default('card') == 'card' %}
+    {% if is_editable %}
+        {{ component('polkurier_sylius_admin:shipment_draft:pickup', {
+            shipmentId: draft.shipmentId,
+            autoFetch: pickup_auto_fetch|default(false),
+            draft: draft,
+            windows: windows,
+        }) }}
+    {% else %}
+        <div class="col-12">
+            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_pickup_card.html.twig' with {draft: draft, windows: windows, is_editable: false} only %}
+        </div>
+    {% endif %}
+{% elseif visible and part|default('card') == 'forms' and is_editable %}
+    {# Rendered whenever the card may need them: the live card can show windows that were not cached when the page rendered. #}
+    {% if may_pick or rules.noCourierOrderAvailable %}
+        <form method="post" id="polkurier-pickup-form" action="{{ path('polkurier_sylius_admin_shipment_draft_pickup_choice', {id: draft.shipmentId}) }}" data-polkurier-pickup-form>
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token(pickup_choice_csrf_token_id) }}">
+            <input type="hidden" name="version" value="{{ draft.stored is null ? '' : draft.stored.version }}">
+        </form>
+    {% endif %}
+    {% if may_pick %}
+        <form method="post" id="polkurier-pickup-windows-form" action="{{ path('polkurier_sylius_admin_shipment_draft_pickup_windows', {id: draft.shipmentId}) }}" data-polkurier-pickup-windows-form>
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token(pickup_windows_csrf_token_id) }}">
+        </form>
+    {% endif %}
+{% endif %}

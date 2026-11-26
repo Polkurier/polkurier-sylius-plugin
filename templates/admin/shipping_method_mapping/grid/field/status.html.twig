@@ -1,0 +1,18 @@
+{# Per-account service status, missing credentials of the active environment and shipping method lifecycle flags (ADR-0008, decisions 9 and 10, change before R6); snapshots and database only. #}
+{% set status = polkurier_sylius_mapping_status(data) %}
+{% set method = data.shippingMethod %}
+<div class="d-flex flex-wrap gap-1" data-mapping-status>
+    {{ include('@PolkurierSyliusPlugin/admin/shipping_method_mapping/shared/service_status.html.twig', {status}) }}
+    {% if method is not null and method.archivedAt is not null %}
+        <span class="badge bg-orange-lt" data-mapping-flag="archived">{{ 'polkurier_sylius.ui.mapping_flag.archived'|trans }}</span>
+    {% endif %}
+    {% if method is not null and not method.enabled %}
+        <span class="badge bg-orange-lt" data-mapping-flag="disabled">{{ 'polkurier_sylius.ui.mapping_flag.disabled'|trans }}</span>
+    {% endif %}
+    {% if polkurier_sylius_mapping_lacks_credentials(data) %}
+        <span class="badge bg-red-lt" data-mapping-flag="no_credentials">{{ 'polkurier_sylius.ui.mapping_flag.no_credentials'|trans }}</span>
+    {% endif %}
+    {% if polkurier_sylius_mapping_is_detached(data) %}
+        <span class="badge bg-orange-lt" data-mapping-flag="detached">{{ 'polkurier_sylius.ui.mapping_flag.detached'|trans }}</span>
+    {% endif %}
+</div>

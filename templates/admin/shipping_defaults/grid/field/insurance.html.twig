@@ -1,0 +1,5 @@
+{# Default insurance of the channel shipping defaults: the mode, plus the amount in PLN for a fixed one; "data" is the defaults row. #}
+<span data-test-insurance>
+    {{- ('polkurier_sylius.shipping_defaults.insurance_mode.' ~ data.insuranceMode.value)|trans -}}
+    {%- if data.insuranceMode.value == 'fixed' and data.insuranceAmountMinor is not null %}: {{ (data.insuranceAmountMinor / 100)|number_format(2, '.', '') }} PLN{% endif -%}
+</span>

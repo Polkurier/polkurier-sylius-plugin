@@ -14,6 +14,8 @@ use Polkurier\SyliusPlugin\Application\Api\TransportFailureKind;
  *
  * For a mutating call that was sent the outcome is unknown; the caller must reconcile instead of
  * retrying (see {@see PolkurierApiException::mayHaveBeenApplied()}).
+ *
+ * @internal
  */
 final class TransportException extends PolkurierApiException
 {

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xmlns:gedmo="http://gediminasm.org/schemas/orm/doctrine-extensions-mapping"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping
+                                      http://doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+
+    <entity name="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\BankAccount"
+            table="polkurier_bank_account"
+            repository-class="Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\BankAccountRepository">
+        <unique-constraints>
+            <unique-constraint name="polkurier_bank_account_channel_default" columns="channel_id,default_marker" />
+            <unique-constraint name="polkurier_bank_account_channel_name" columns="channel_id,name" />
+        </unique-constraints>
+
+        <id name="id" column="id" type="integer">
+            <generator strategy="AUTO" />
+        </id>
+
+        <field name="name" column="name" type="string" length="64" />
+        <field name="number" column="number" type="string" length="34" />
+
+        <field name="defaultMarker" column="default_marker" type="boolean" nullable="true" />
+
+        <field name="createdAt" column="created_at" type="datetime">
+            <gedmo:timestampable on="create" />
+        </field>
+        <field name="updatedAt" column="updated_at" type="datetime" nullable="true">
+            <gedmo:timestampable on="update" />
+        </field>
+
+        <many-to-one field="channel" target-entity="Sylius\Component\Channel\Model\ChannelInterface">
+            <join-column name="channel_id" referenced-column-name="id" nullable="false" on-delete="CASCADE" />
+        </many-to-one>
+    </entity>
+</doctrine-mapping>
