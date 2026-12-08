@@ -76,6 +76,13 @@ trait ChannelDefaultRepositoryTrait
      * instead of refresh(): refresh() would discard unrelated unsaved changes and cost an extra SELECT,
      * while the original-data fix tells the UnitOfWork that the marker already equals the stored value,
      * so the next flush finds no changeset (and writes no second marker).
+     *
+     * Only the first UPDATE bumps the optimistic-lock version (SEC-19): the record losing the marker has changed
+     * without any form being saved, and an edit form opened before the switch still shows "default" ticked, so saving
+     * it with changes is refused instead of taking the default back. The promoted record keeps its version: its form
+     * was just saved (or it is the successor of a deleted default) and its next edit must not be reported as stale.
+     * Known limitation: a stale form of the old default saved with no other change produces no changeset, so Doctrine
+     * does not compare the version and that save still takes the default back.
      */
     public function makeDefault(ChannelDefaultAwareInterface&ResourceInterface $record): void
     {
@@ -90,6 +97,9 @@ trait ChannelDefaultRepositoryTrait
             $entityManager->createQueryBuilder()
                 ->update($this->getEntityName(), 'o')
                 ->set('o.defaultMarker', 'NULL')
+                // The previous default changes as if saved (SEC-19): its version moves on, so an edit form opened
+                // before the switch, still showing "default" ticked, cannot take the default back on save.
+                ->set('o.version', 'o.version + 1')
                 ->andWhere('o.channel = :channel')
                 ->andWhere('o.id != :id')
                 ->andWhere('o.defaultMarker IS NOT NULL')

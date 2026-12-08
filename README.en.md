@@ -5,9 +5,9 @@
 [Polkurier.pl](https://www.polkurier.pl) integration for [Sylius](https://sylius.com) shops: creating shipments
 from orders, mapping shipping methods to carrier services, labels and shipment tracking.
 
-> **Pre-release version 0.2.0.** This is a release candidate and a dress rehearsal before version 1.0.0: it checks the whole
-> distribution chain and the installation in a fresh shop. The plugin has pre-release
-> status: version 1.0.0 will be created only after 0.2.x has been verified. Changes between versions: [`CHANGELOG.md`](CHANGELOG.md).
+> **Pre-release version 0.3.0.** The plugin has pre-release status: version 1.0.0 will be created only after 0.3.x has
+> been verified in a fresh shop and on the test API. Before upgrading from 0.2.0, read [`UPGRADE.md`](UPGRADE.md). Changes between versions: [`CHANGELOG.md`](CHANGELOG.md)
+> (written in Polish, like [`UPGRADE.md`](UPGRADE.md)).
 
 ## Requirements
 
@@ -23,10 +23,11 @@ PHP extensions (source: the plugin's `composer.lock` and its dependencies — Sy
 Halite; the list was verified for the lockfile versions, not for every future version of a dependency):
 
 - **required** (Composer refuses to install without them): `ctype`, `dom`, `exif`, `fileinfo`, `filter`, `gd`, `hash`,
-  `intl`, `json`, `mbstring`, `simplexml`, `sodium` (encryption of API tokens through Halite), `xml`, and for the
-  database connection `pdo_mysql`;
-- **recommended**: `curl` (a faster and more reliable HTTP client for Symfony and Guzzle than PHP streams), `openssl`
-  (TLS, JWT), `opcache` (production performance), `apcu` (application cache) and `iconv`.
+  `intl`, `json`, `mbstring`, `openssl` (JWT in Sylius: `lcobucci/jwt`, `lexik/jwt-authentication-bundle`; also
+  TLS), `simplexml`, `sodium` (encryption of API tokens through Halite), `xml`, and for the database connection
+  `pdo_mysql`;
+- **recommended**: `curl` (a faster and more reliable HTTP client for Symfony and Guzzle than PHP streams), `opcache`
+  (production performance), `apcu` (application cache) and `iconv`.
 
 Without `sodium` a token cannot be saved (see [Troubleshooting](#troubleshooting)).
 
@@ -36,8 +37,8 @@ Without `sodium` a token cannot be saved (see [Troubleshooting](#troubleshooting
 composer require polkurier/sylius-plugin
 ```
 
-The plugin has no Symfony Flex recipe of its own, so perform steps 2–3 by hand (the plugin's test application does the same
-in `tests/TestApplication/config`):
+The plugin has no Symfony Flex recipe of its own, so perform steps 2–3 by hand (the test application in the plugin's
+development repository does the same in `tests/TestApplication/config`; the Composer package has no `tests/` directory):
 
 1. Check the bundle registration in the shop application's `config/bundles.php`. In a shop with Symfony Flex (as in
    Sylius-Standard) `composer require` adds this entry itself (an auto-generated recipe); without Flex add
@@ -47,7 +48,8 @@ in `tests/TestApplication/config`):
    Polkurier\SyliusPlugin\PolkurierSyliusPlugin::class => ['all' => true],
    ```
 
-2. Import the plugin configuration (including the admin panel elements and the migrations), e.g. in
+2. Import the plugin configuration (the Twig hooks of the admin panel and of the shop's pickup point block; the
+   bundle registers its migrations itself), e.g. in
    `config/packages/polkurier_sylius.yaml`:
 
    ```yaml
@@ -126,6 +128,21 @@ changes: `CHANGELOG.md`).
 By default the plugin runs in `mock` mode: it does not connect to Polkurier, and results (e.g. the connection test) are marked
 as simulated.
 
+A channel is configured in the **Polkurier** section of the admin panel, usually in this order:
+
+1. required to create an order: the [Polkurier account](#polkurier-account-per-channel-admin-panel),
+   [shipping method mappings](#mapping-shipping-methods-to-polkurier-services), a [sender](#senders)
+   and a [parcel template](#parcel-templates);
+2. for cash on delivery: [cash on delivery payment methods](#cash-on-delivery-payment-methods) and a
+   [bank account](#bank-accounts);
+3. optional: [shipping defaults](#shipping-defaults) (without them the built-in values apply)
+   and a [label address](#label-addresses).
+
+Senders, parcel templates, bank accounts, label addresses and shipping defaults belong to the channel, not to the
+environment: switching between sandbox and production does not change them. The channel of a record cannot be changed
+after saving, and the name must be unique within the channel (up to 64 characters). The lists of these screens are
+filtered by channel.
+
 ### Polkurier account per channel (admin panel)
 
 **Polkurier → Polkurier API accounts** in the Sylius panel. Each channel has its own settings with two independent profiles,
@@ -135,11 +152,14 @@ as simulated.
   at every switch and a complete production profile; the plugin never switches the environment by itself;
 - the token is a write-only field: an empty field keeps the stored token, a typed token replaces it, and a separate
   checkbox deletes it; the token is neither displayed nor returned by the form;
+- when another administrator saved the channel settings in the meantime, saving the older form is refused
+  (a message and the form with the current values); nothing is silently overwritten. The forms of senders, parcel
+  templates, bank accounts, label addresses, shipping method mappings and shipping settings work the same way;
 - the API address must have exactly the scheme, host and port of one of the `default_urls` or point to an entry
   of `additional_allowed_hosts` (`host` or `host:port`) and use https; http only for additional hosts
   with `allow_insecure_http: true`;
-- **Connection test** checks the saved profile of the selected environment (`heartbeat`, then `test_auth_api`) —
-  read-only methods only; in `mock` mode the result is clearly marked as a simulation;
+- the **Connection test** card (buttons **Test sandbox profile** and **Test production profile**) checks the saved
+  profile of the selected environment (`heartbeat`, then `test_auth_api`) — read-only methods only; in `mock` mode the result is clearly marked as a simulation;
 - deleting a channel deletes its Polkurier settings together with the tokens;
 - changes of the environment and of the credentials go to the log on the `polkurier` channel (without the values).
 
@@ -173,7 +193,7 @@ in the admin panel (with the "simulation" and "Sandbox" markers). Both blocks ar
 under the hooks `sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list`
 and `sylius_admin.order.show.content.sections.shipments.item.general`; a shop can turn them off with `enabled: false`.
 
-1. In the channel's Polkurier settings click **Fetch services** for the sandbox and/or production account. Only this button
+1. In the channel's Polkurier settings click **Fetch services (sandbox)** and/or **Fetch services (production)**. Only this button
    fetches the service list (a read-only request); displaying the panel never connects to Polkurier.
    The fetched list is stored in a cache pool (`carrier_catalog`) separately for each account and marked as
    stale after `stale_after`.
@@ -196,6 +216,90 @@ without a point shows an error). The markers **method disabled**,
 **method archived** and **method removed from channel** warn that the mapping stayed although the method is no
 longer offered; **unknown point map** marks a service whose map provider the plugin does not know (e.g. after removing
 an entry from `additional_point_services`). Deleting a channel or a shipping method deletes its mapping.
+
+### Senders
+
+**Polkurier → Senders**. The sender address goes into the draft of every shipment of the channel; in the draft you can
+choose another sender of the same channel. A channel without a sender gives a draft error that blocks creating the order.
+
+- **Default sender.** A channel with senders always has exactly one default: the first one saved becomes the default
+  by itself, ticking **Default sender of the channel** on another moves the role to it, and the only default cannot be
+  unticked. When the default is deleted, the oldest remaining sender of the channel takes over. A draft in which the
+  deleted sender was chosen falls back to the default and shows a warning.
+- **Data.** Contact person, street, house number, postcode, city, e-mail and phone are required. The street with the
+  house and flat number must fit in 35 characters, a Polish postcode has the format `NN-NNN`, and a Polish phone number
+  9 digits (with or without the `+48` prefix). The sender list does not show the person, e-mail, phone or street.
+- **Drop-off point** (optional). **Drop-off point network** and **Drop-off point ID** are given together. On the edit
+  page of a saved sender the **Drop-off point** card has a **Confirm point** button that checks the saved point with
+  Polkurier. A confirmation counts only in the transport and environment it was made in (e.g. "Polkurier API,
+  sandbox"), and saving a changed point or network resets it; a confirmation in `mock` mode is a simulation. The point
+  goes into the order only with a service that takes a drop-off point of that network — with any other the plugin
+  leaves it out. An unconfirmed point gives a draft warning that does not block.
+
+### Parcel templates
+
+**Polkurier → Parcel templates**. A template describes the parcel the draft starts from: **Shipment type** (envelope,
+box, pallet), **Pack type**, dimensions in whole centimetres (up to 1000 cm) and weight in kilograms (up to 2000 kg);
+dimensions and weight must be greater than zero. The default template works like the default sender (the first one
+saved, ticking **Default template of the channel**, the oldest remaining one after the default is deleted).
+
+The draft takes the dimensions and pack type from the default template. It computes the weight from the order as the
+sum of the product variant weights when every unit has a weight ("sum of the product variants"), and otherwise takes
+it from the template ("weight of the parcel template"). Product weights are read in the unit set in the
+[shipping defaults](#shipping-defaults). A channel without a template gives a parcels error in the draft, unless the
+parcels were entered in the draft by hand (**Add parcel**).
+
+### Cash on delivery payment methods
+
+**Polkurier → Cash on delivery**. In each channel, mark the Sylius payment methods for which the courier collects the
+amount (e.g. "Cash on delivery"). The plugin does not guess it from the method name or gateway: without the mark, the
+draft of an order paid on delivery has no cash on delivery. `polkurier:diagnose` warns (`cod.<CHANNEL>`) when a channel
+with Polkurier settings has no marked method.
+
+### Bank accounts
+
+**Polkurier → Bank accounts**. The account to which Polkurier pays out cash on delivery. It is needed when the cash on
+delivery return method is **Bank transfer** — the built-in value, changed in the [shipping defaults](#shipping-defaults).
+Without an account, a draft with such cash on delivery has an error. The draft field **Payout account** lets you choose
+another account of the channel; without a choice the default account applies.
+
+- **Account number**: a Polish NRB (26 digits) or an IBAN with the `PL` prefix; spaces are allowed and the check digits
+  are verified. The number is stored without spaces, and the account list shows it masked.
+- The default account works like the default sender (ticking **Default account of the channel**).
+
+### Label addresses
+
+**Polkurier → Label addresses**. An address printed on the label instead of the sender's real address. **Every shipment
+that uses it orders a paid Polkurier service** (according to the Polkurier price list). The address has no default flag:
+it applies only once chosen in the channel's [shipping defaults](#shipping-defaults) or in the draft (the **Label
+address** field; **None (print the sender address)** turns it off for that shipment).
+
+- The address is for Poland only. Fields and limits are as for the sender, with two differences: the street with the
+  numbers may have 40 characters, and the form has no country.
+- When the chosen service does not support a label address, or the chosen address was deleted, the draft has an error.
+- An address set in the channel's shipping defaults cannot be deleted — first choose another one there, or none. An
+  address chosen only in drafts can be deleted; those drafts then have an error until another address is chosen.
+
+### Shipping defaults
+
+**Polkurier → Shipping defaults**. The values every draft of the channel starts from; they can be changed in the draft.
+A channel has at most one row of defaults. Without it (also after deleting it) the built-in values apply: kilograms,
+the description `Zamowienie {number}`, no insurance, no additional services and no label address, cash on delivery
+settled on the standard term and returned by bank transfer.
+
+- **Unit of product weights** — kilograms or grams, in which the shop enters variant weights. A wrong unit multiplies
+  or divides the weight of every parcel by 1000.
+- **Cash on delivery settlement term** (**Standard**, **1 business day (surcharge)**, **4 business days (surcharge)**)
+  and **Cash on delivery return method** (**Bank transfer**, **Postal order**, **Money box**). A bank transfer needs a
+  [bank account](#bank-accounts).
+- **Contents description template** — `{number}` inserts the order number. Polish letters are replaced with letters
+  without diacritics, other non-ASCII characters are rejected; the description with a nine-digit number must fit in
+  30 bytes.
+- **Default insurance** — **None**, **Order total** or **Fixed amount** (greater than zero, at most 1,000,000 PLN).
+- **Default additional services** — **SMS notification for the recipient** and **Courier brings the label**, both paid.
+  The SMS is skipped when the recipient has no Polish mobile number and for the domestic UPS services and UPS Access
+  Point, which accept the SMS flag but send nothing.
+- **Label address** — a [label address](#label-addresses) of this channel that every draft gets (a paid service).
 
 ### Pickup point at checkout
 
@@ -244,17 +348,20 @@ The status of created orders (and the waybill number, if Polkurier assigns it la
 */15 * * * * www-data cd /var/www/shop && php bin/console polkurier:shipments:sync-statuses --no-interaction --env=prod
 ```
 
-- One order is checked at most once an hour (less often when it is older), until it is delivered,
-  cancelled or reaches 45 days. The manual "Refresh status" in the panel works independently of the command.
+- One order is checked at most once an hour (less often when it is older), until it is cancelled, reaches 45 days
+  or its delivery is confirmed by two control readings (24 and 72 hours after the first "delivered" status). The manual "Refresh status" in the panel works independently of the command.
 - A run lasts at most `status_sync.time_limit` seconds, checks at most `status_sync.batch_limit` orders
   and sends at most `status_sync.requests_per_minute` requests per minute. A second run started while the
   first is in progress ends immediately. On the `mock` transport the command checks only simulated orders, with no network traffic.
 - A 429 response or five consecutive connection errors pause calls to the given API host until the end of the run;
   an authentication error pauses the given channel and environment (check the account credentials in the panel).
+- The `status_sync.time_limit` setting accepts 10–3600 s, while the `--time-limit` option accepts 1–3600 s.
 - Options: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=CODE`, `--environment=sandbox|production`,
   `--dry-run` (only counts the orders to check per channel and environment; no API calls and no writes).
 - Exit code: `0` for every ordinary finish (also a time limit, disabled synchronisation, a run in progress),
-  `1` when the result could not be saved in the database (details on the `polkurier` log channel), `2` for invalid options.
+  `1` when the result could not be saved in the database (details on the `polkurier` log channel), `2` for invalid options,
+  `3` when the run stopped a host (429 rate limit or a series of failures) or a channel profile (authentication failure) —
+  orders of that host or profile were not checked. Single failed checks keep the code `0`.
 - Every run is saved in the `polkurier_status_sync_run` table (time, reason for ending, counters,
   paused hosts; rows older than 30 days are deleted on the next write). The order status card in the panel
   shows the last run and warns when no run has finished for 3 hours — this usually means there is no cron.
@@ -263,7 +370,8 @@ The status of created orders (and the waybill number, if Polkurier assigns it la
   card moves it to the history of cancelled orders and restores the shipment draft (without an API call).
 - Instead of cron you can use the Symfony Scheduler: the task `RecurringMessage::every('15 minutes', new RunCommandMessage('polkurier:shipments:sync-statuses --no-interaction'))`
   in the shop application's schedule (requires `symfony/scheduler` and a running `messenger:consume`). The plugin does not
-  register a schedule of its own.
+  register a schedule of its own. `RunCommandMessage` throws by default on a non-zero exit code, also on `3`; if a
+  stopped host should not fail the message, use `new RunCommandMessage('…', throwOnFailure: false)`.
 
 ### Installation settings
 
@@ -275,7 +383,7 @@ The settings below apply to the whole installation.
 polkurier_sylius:
     transport: mock               # mock (default) | http — http connects to the real API
     order_submission:             # creating orders (create_order) in the real API
-        enabled: false            # the http transport creates orders only when enabled; mock always simulates
+        enabled: true             # false switches order creation off for the whole installation; mock always simulates
         application_id: 'ea51f8ec-e0e6-4681-8a6d-ca4e98907b9d' # external_application_id sent with every create_order: 1–50 letters, digits or hyphens, constant per installation
     timeouts:
         connect: 5                # s, 0.1–30, not more than total
@@ -330,7 +438,8 @@ polkurier_sylius:
 ```
 <!-- polkurier-config-reference:end -->
 
-The block between the markers is guarded by a test (`tests/Unit/Documentation/ReadmeConfigurationDriftTest.php`):
+The block between the markers is guarded by a test in the development repository
+(`tests/Unit/Documentation/ReadmeConfigurationDriftTest.php`, not part of the Composer package):
 the key tree and the default values must match `src/DependencyInjection/Configuration.php`. When you change the
 configuration, fix both places.
 
@@ -339,7 +448,7 @@ configuration, fix both places.
   share the proxy address and its limit (`php bin/console polkurier:diagnose` warns when `trusted_proxies` is empty). IPv6 addresses are
   counted per /64 and in aggregate per /56 (`client_lookups.network_limit`); the `mock` transport is not limited.
   After a connection timeout to the API, point lookups of the given account pause for 30 seconds without calls.
-- **Default account budget (changed in 1.0):** `checkout.account_budget` when omitted is 60 % of `shop_budget`. A shop with a single
+- **Default account budget (changed in 0.2.0):** `checkout.account_budget` when omitted is 60 % of `shop_budget`. A shop with a single
   Polkurier account can therefore use only that much in checkout; set `account_budget` explicitly or `0` to disable the account limit.
 - **Several application servers:** the `cache_pool` options (also `checkout.cache_pool`) and `lock_factory` must point to a store shared by all
   servers (e.g. Redis). The default `cache.app` and `lock.factory` are local — each server would count the limit separately,
@@ -400,29 +509,39 @@ and every created shipment has its own label button. Creating, cancelling, downl
 status are separate, explicit actions (POST forms with a CSRF token); an order is not created by itself after the order is placed.
 Displaying the draft page or the order page creates or changes nothing in Polkurier — the exception is the
 automatic fetching of courier pickup hours when a draft is opened (`pickup_windows.auto_fetch`, read-only).
+`create_order` carries the constant `platform` field identifying the plugin (`pl.polkurier.sylius`), so orders are
+attributed to the Sylius plugin in Polkurier.
 
 1. **Draft.** In the shipment card click **Open the Polkurier draft** (for a shipment already marked as shipped:
-   **Prepare the Polkurier order**). The draft is computed from the order: the service from the shipping method mapping, the sender,
-   the recipient, parcels, cash on delivery from the payment method, the pickup point chosen by the customer. The plugin allows creating an order
+   **Prepare the Polkurier order**). The draft is computed from the order and the channel configuration: the service
+   from the shipping method mapping, the [sender](#senders), the recipient, parcels ([parcel template](#parcel-templates)),
+   cash on delivery from the payment method, the pickup point chosen by the customer and the
+   [shipping defaults](#shipping-defaults). The plugin allows creating an order
    only for an order in the "new" or "fulfilled" state and a shipment in the "ready" or "shipped" state; in other states
    the draft is read-only. The **Problems** section lists missing data and errors; an order can be created only when
-   there are no errors (warnings, e.g. an unpaid order, do not block).
+   there are no errors (warnings do not block; an unpaid order without cash on delivery needs a confirmation, step 4).
 2. **Editing.** The draft form lets you change, among others, the service, sender, recipient street, parcels (**Add parcel**),
-   cash on delivery, insurance, additional services and carrier fields, the label address and courier pickup
+   cash on delivery, insurance, additional services and carrier fields, the [label address](#label-addresses) and courier pickup
    (**Fetch pickup windows**, **Save pickup**) and the recipient's pickup point (**Check and save point**; the point is
    checked with Polkurier). **Save draft** saves the changes; **Restore** (next to a section) and **Reset to order values**
-   go back to the order data. Changed sections are marked "Edited". When an order with cash on delivery has several
+   go back to the order data. Changed sections are marked "Edited". The additional (paid) services are: two recipient
+   SMS notifications (after dispatch and when out for delivery; both need a Polish mobile number and are not available
+   for UPS), courier brings the label, weekend delivery (InPost parcel locker only, from Thursday 18:00 to Friday 18:00),
+   return of documents, bringing the delivered parcel, Saturday delivery, phone notification for the recipient, tires,
+   delivery to hands and handle with care. The draft offers only the services the carrier reports as available; the
+   carrier list does not report the SMS services, so Polkurier decides. When an order with cash on delivery has several
    shipments, the COD amount has to be entered by hand for each of them (otherwise the draft has the error "The order has several
    shipments; each would get the full order total. Enter the amount of this shipment…").
 3. **Quote.** **Save and quote** (or **Quote** on a read-only draft) asks Polkurier for the price of the saved
    draft; **Compare prices** quotes it with every service of the account (indicative prices), and **Pick** next to a service
    puts it into the draft. A quote is available when the draft has complete data.
 4. **Creating an order.** **Save and create order…** (the button appears only when the draft has no errors and creation
-   is enabled: the `mock` transport or `http` with `order_submission.enabled: true`) opens a confirmation page
+   has not been switched off with `order_submission.enabled: false`) opens a confirmation page
    with a summary of what will be sent and an environment warning ("PRODUCTION: this creates a real, paid order in Polkurier.").
    The **Create order** button sends the request once; the plugin never retries it
    automatically. For a shipment already marked as shipped in Sylius you additionally have to tick a confirmation that the
-   parcel was not sent another way. After creation the **Polkurier shipment** page shows the order number, waybills,
+   parcel was not sent another way, and for an unpaid order without cash on delivery that the courier collects nothing
+   (the draft then shows a red alert with the payment method). After creation the **Polkurier shipment** page shows the order number, waybills,
    price, tracking link and attempts (with the correlation ID). The plugin does not change the state of the shipment or the
    order in Sylius; it saves the waybill in the Sylius shipment's tracking field only when it is empty and never
    overwrites it (with a different number the Sylius number stays, and the **Save number in Sylius** button saves the number
@@ -435,7 +554,7 @@ automatic fetching of courier pickup hours when a draft is opened (`pickup_windo
    return (a cancelled order, an order of another account, a label not ready yet) ends with an "unavailable"
    message.
 6. **Status.** The **Status in Polkurier** card shows the last known status (`O`, `P`, `OC`, `WP`, `D`, `Z`, `W`, `A`
-   with descriptions). **Refresh status** checks it immediately (at most once per 60 s for one order); otherwise
+   with descriptions in the panel language). **Refresh status** checks it immediately (at most once per 60 s for one order); otherwise
    the cron refreshes statuses ([Automatic order status checks](#automatic-order-status-checks)).
 7. **Cancelling.** **Cancel order** opens a confirmation page: tick "I confirm that I want to cancel this Polkurier
    order." and click **Cancel the Polkurier order**. A cancellation in Polkurier may not reach the carrier
@@ -458,19 +577,34 @@ automatic fetching of courier pickup hours when a draft is opened (`pickup_windo
 The list of API call attempts per shipment: **Polkurier → Operation log** ([Diagnostics](#diagnostics)). Actions on a
 shipment require the administrator role; the scope of permissions: [Compatibility policy](#compatibility-policy).
 
+### Polkurier shipments list
+
+**Polkurier → Polkurier shipments** is a read-only overview of the Polkurier shipments of all channels (newest first).
+Actions are done on the shipment page, which the order number in the list links to.
+
+- Columns: channel, environment, **State**, **Polkurier order number**, waybills, **Polkurier status**, last and next
+  status check, and **Simulated** (a shipment from the `mock` transport).
+- States: **Draft**, **Sending**, **Created**, **Unknown**, **Cancelling**, **Cancellation unknown**, **Cancelled**;
+  what to do in the uncertain states — steps 8 and 9 above.
+- Filters: channel, environment, state, Polkurier status, simulated, creation date range, **Order number** and
+  **Polkurier order number**. Both numbers match only the exact value, not a fragment.
+- The list does not show recipient data.
+
 ## Going to production
 
 By default the plugin does not connect to Polkurier (`transport: mock`) and creates no real orders. Before going live
 on production check, in order:
 
-1. **Transport and order creation.** `polkurier_sylius.transport: http`, and for creating real orders also
-   `order_submission.enabled: true`. After switching from `mock` to `http` the simulated points saved in open
+1. **Transport and order creation.** `polkurier_sylius.transport: http`. Creating orders is then active right away
+   (`order_submission.enabled: true` by default); `false` switches it off for the whole installation. After switching from `mock` to `http` the simulated points saved in open
    carts are no longer valid ([Pickup point at checkout](#pickup-point-at-checkout)).
 2. **The channel's production profile and token.** In **Polkurier → Polkurier API accounts** fill in for every channel the production
-   profile (API address, login, token), and check it with the **Connection test** button or with the command
+   profile (API address, login, token), and check it with the **Test production profile** button or with the command
    `bin/console polkurier:connection:test --channel=CODE --environment=production`.
 3. **Switching the environment.** The plugin never switches the environment by itself: choose production in the channel settings
    and tick the confirmation when saving. From that moment actions on shipments create and cancel real, paid orders.
+   Drop-off point confirmations count in one transport and environment only, so confirm them again
+   ([Senders](#senders)).
 4. **The encryption key.** The key file lies outside the repository and the database, but is covered by the backup (without it the tokens
    cannot be read); a separate plugin key is recommended instead of the Sylius payment key
    ([Encryption key and rotation](#encryption-key-and-rotation)). Changing the key after tokens have been saved requires the command
@@ -493,7 +627,10 @@ on production check, in order:
    shop sends a CSP header, allow the map host and the other sources from the table in the "Content Security Policy" item
    of the section [Installation settings](#installation-settings). You can also host the widget files on your own server
    (`points_map.*.script` and `stylesheet` as a path on the shop host), remembering to update them.
-10. **Final check.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=CODE`
+10. **Address on the label.** On the label of the first order of each carrier, check the street with the house and flat
+    number (the plugin sends separate `street`, `housenumber` and `flatnumber` fields; how each carrier composes them
+    is not confirmed).
+11. **Final check.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=CODE`
     for every channel, and a first order on the sandbox account before switching to production.
 
 ## Diagnostics
@@ -505,7 +642,9 @@ In the **Polkurier** section of the Sylius panel:
 - **Operation log** — a read-only list of API call attempts per shipment (operation, result, error category,
   codes, `correlation_id`), without personal data and without free text from the API response;
 - **Integration health** — a summary view: transport (`mock` / `http`), environment and account per channel, the last
-  status synchronisation run, paused API hosts.
+  status synchronisation run, paused API hosts;
+- **Polkurier shipments** — an overview of Polkurier shipments with their state and status
+  ([Polkurier shipments list](#polkurier-shipments-list)).
 
 ### Console commands
 
@@ -514,7 +653,7 @@ Run the commands as the application user (like `www-data`); messages and logs ar
 | Command | Purpose |
 |---|---|
 | `polkurier:shipments:sync-statuses` | checking order statuses from cron (options and exit codes: [Automatic order status checks](#automatic-order-status-checks)) |
-| `polkurier:diagnose [--require-shared-stores]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors |
+| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty), the payment methods marked as cash on delivery in each channel (`cod.<CHANNEL>`, a warning when there are none) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors; with `--fail-on-warning` also on warnings (an "unknown" result does not count). On a fresh installation, before the first `sync-statuses` run, the status sync check is a warning |
 | `polkurier:connection:test --channel=CODE [--environment=sandbox\|production]` | a connection test of the channel's saved profile (`heartbeat`, `test_auth_api` — read-only); without `--environment` the channel's active environment. On the `mock` transport the result is marked as a simulation. Exit code `0` (success), `1` (test failed), `2` (invalid options, unknown channel or a channel without Polkurier settings) |
 | `polkurier:retention:purge [--days=N] [--dry-run]` | retention of recipient data and read attempts (see [Data retention](#data-retention)) |
 | `polkurier:encryption:rotate-key --new-key=PATH [--dry-run]` | re-encrypting the tokens with a new key (see [Encryption key and rotation](#encryption-key-and-rotation)) |
@@ -537,6 +676,10 @@ monolog:
             channels: ['polkurier']
 ```
 
+For alerts it is enough to watch: a non-zero exit code of the `polkurier:shipments:sync-statuses` cron (`1` or `3`),
+`polkurier:diagnose --fail-on-warning` run periodically, and entries from the `warning` level on the `polkurier` channel
+(e.g. a separate Monolog handler with `level: warning` and `channels: ['polkurier']` that sends a notification).
+
 The ordinary `main` handler in the shop may still write this channel; if you do not want duplicates, add
 `channels: ['!polkurier']` to it. The log does not rotate itself — without `rotating_file` (or `logrotate`) the file grows without end.
 
@@ -546,7 +689,7 @@ An error shown in the panel (e.g. "The order could not be created") has a correl
 is in the `correlation_id` field of the log entry and in the Operation log. You find the entry like this:
 
 ```bash
-grep 'IDENTYFIKATOR' var/log/polkurier-*.log
+grep 'CORRELATION_ID' var/log/polkurier-*.log
 ```
 
 A log entry contains the operation, channel, environment and error category, but no recipient data or token.
@@ -611,7 +754,7 @@ rolled back entirely), `2` (missing `--new-key`).
 
 The plugin follows [Semantic Versioning](https://semver.org/): incompatible changes only in a new major
 version, new features in minor versions, fixes in patch releases. Steps after an upgrade and incompatible changes:
-[`UPGRADE.md`](UPGRADE.md).
+[`UPGRADE.md`](UPGRADE.md) (in Polish).
 
 **Supported environment (1.x):** PHP ^8.4, Sylius ^2.3, a MySQL or MariaDB database. PostgreSQL and other platforms are not
 supported — the plugin migrations abort with a message instead of being silently skipped.
@@ -638,13 +781,15 @@ treat access to the plugin as access to all channels.
 ## Upgrading
 
 Steps after `composer update polkurier/sylius-plugin` (and incompatible versions): [`UPGRADE.md`](UPGRADE.md).
-Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Update only this package (`composer update polkurier/sylius-plugin
---with-dependencies` if needed), not the whole project.
+Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Both files are written in Polish. Update only this package (`composer update polkurier/sylius-plugin
+--with-dependencies` if needed), not the whole project. Going back to the previous version is described in the
+"Wycofanie aktualizacji" (rollback) section of [`UPGRADE.md`](UPGRADE.md): roll the migrations back before changing the package.
 
 ## Uninstalling
 
 > **Warning: irreversible data loss.** Dropping the tables deletes the channels' Polkurier accounts (encrypted tokens),
-> shipping method mappings, senders, parcel templates, the links between shipments and Polkurier orders, the history of attempts
+> shipping method mappings, senders, parcel templates, bank accounts, label addresses, shipping defaults, cash on delivery
+> payment method marks, the links between shipments and Polkurier orders, the history of attempts
 > and of synchronisation runs. Back up the database before you start. This does not cancel the orders in Polkurier themselves.
 
 1. Disable the crons with `polkurier:shipments:sync-statuses` and `polkurier:retention:purge` and any Scheduler task.
@@ -672,7 +817,7 @@ Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Update only this packa
 | The order status card warns that no run has finished for 3 hours; statuses do not change | The cron is not running (or runs as the wrong user / in the wrong environment). Run `bin/console polkurier:shipments:sync-statuses --dry-run` by hand, check the cron entry and `status_sync.enabled` |
 | Statuses stop refreshing, the log shows a 429 response or a paused host | The API limit circuit breaker pauses the host for at least 60 s (up to 15 min on consecutive refusals) for all channels of the shop; the Polkurier limit is counted per IP address. Wait; reduce `status_sync.requests_per_minute` if the same IP address serves other systems |
 | The service list in the mapping is empty or "not verified" after clearing the cache | The fetched carrier lists live in the `carrier_catalog.cache_pool` pool (`cache.app` by default), which disappears with the application cache. Click **Fetch services** again; on production point to a durable, shared pool (e.g. Redis) |
-| The connection test is always "success", but nothing reaches Polkurier | The `mock` transport (the default) — results are simulated. Set `polkurier_sylius.transport: http` and clear the cache; on `http` creating an order additionally requires `order_submission.enabled: true` |
+| The connection test is always "success", but nothing reaches Polkurier | The `mock` transport (the default) — results are simulated. Set `polkurier_sylius.transport: http` and clear the cache |
 | Saving a token in the panel ends with an encryption error | The key file is missing or unreadable (`polkurier_sylius.encryption.key_path`, by default `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`) or the `sodium` extension is missing. Generate a key: `bin/console sylius:payment:generate-key`; check the read permissions for the application user |
 | Saved tokens cannot be read after a server or key change | A different key was used than the one used when saving. Restore the original key file from the backup or type the tokens again |
 | A 429 limit and diverging limits with several application servers | `cache_pool` and `lock_factory` must point to a shared store; check `polkurier:diagnose --require-shared-stores` |

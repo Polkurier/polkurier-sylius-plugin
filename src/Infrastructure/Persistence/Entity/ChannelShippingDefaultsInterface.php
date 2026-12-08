@@ -11,6 +11,7 @@ use Polkurier\SyliusPlugin\Domain\Shipment\WeightUnit;
 use Sylius\Component\Channel\Model\ChannelInterface;
 use Sylius\Resource\Model\ResourceInterface;
 use Sylius\Resource\Model\TimestampableInterface;
+use Sylius\Resource\Model\VersionedInterface;
 
 /**
  * Shipping defaults of one channel (ADR-0011 D5, D12, slice P9): the unit of the variant weights, the
@@ -18,9 +19,11 @@ use Sylius\Resource\Model\TimestampableInterface;
  * Sylius resource "polkurier_sylius.shipping_defaults"; at most one row per channel, and a channel
  * without a row uses the built-in defaults.
  *
+ * Versioned (Doctrine optimistic lock): an admin save based on an outdated version is refused (SEC-19).
+ *
  * @internal
  */
-interface ChannelShippingDefaultsInterface extends ResourceInterface, TimestampableInterface
+interface ChannelShippingDefaultsInterface extends ResourceInterface, TimestampableInterface, VersionedInterface
 {
     public function getChannel(): ?ChannelInterface;
 

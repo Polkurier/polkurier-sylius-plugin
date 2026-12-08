@@ -23,10 +23,15 @@ use Sylius\Resource\Model\TimestampableTrait;
  * tells the shop checkout whether the method needs a pickup point; it defaults to true, the
  * fail-closed reading. Written by the admin panel, read by the shop checkout (R4b) through the repository.
  *
+ * The version (OptimisticLockVersionTrait) is a Doctrine optimistic lock (SEC-19): the admin form posts the version
+ * it was opened with, so a save based on values another administrator has meanwhile changed fails instead of
+ * silently overwriting them.
+ *
  * @internal
  */
 class ShippingMethodMapping implements ShippingMethodMappingInterface
 {
+    use OptimisticLockVersionTrait;
     use TimestampableTrait;
 
     private ?int $id = null;

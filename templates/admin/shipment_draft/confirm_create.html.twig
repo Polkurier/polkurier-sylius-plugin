@@ -40,7 +40,7 @@
                         {% elseif environment is null %}
                             <div class="alert alert-warning mb-0" role="alert" data-polkurier-create-environment-unknown>{{ (t ~ '.environment_unknown')|trans }}</div>
                         {% else %}
-                            <div class="alert alert-info mb-0" role="alert" data-polkurier-create-sandbox>{{ (t ~ '.sandbox_note')|trans }}</div>
+                            <div class="alert alert-warning mb-0" role="alert" data-polkurier-create-sandbox>{{ (t ~ '.sandbox_note')|trans }}</div>
                         {% endif %}
                     </div>
 
@@ -83,7 +83,7 @@
                                     </dd>
 
                                     <dt class="col-sm-3 text-secondary">{{ (t ~ '.cod')|trans }}</dt>
-                                    <dd class="col-sm-9" data-polkurier-create-cod>
+                                    <dd class="col-sm-9{{ no_cod_acknowledgement ? ' text-danger fw-bold' : '' }}" data-polkurier-create-cod>
                                         {% if cod is null %}
                                             {{ (t ~ '.none')|trans }}
                                         {% else %}
@@ -147,6 +147,21 @@
                                             <label class="form-check mb-0">
                                                 <input type="checkbox" class="form-check-input" name="shipped_acknowledged" value="1" required data-polkurier-create-shipped-acknowledged>
                                                 <span class="form-check-label">{{ (t ~ '.shipped_acknowledge')|trans }}</span>
+                                            </label>
+                                        </div>
+                                    {% endif %}
+                                    {% if no_cod_acknowledgement %}
+                                        {# ADR-0013 change 2026-11-27: checked again on the server (CreateShipment), the required attribute only saves a round trip. #}
+                                        {% set payment = order.lastPayment %}
+                                        {% set payment_method = payment is not null ? payment.method : null %}
+                                        <div class="alert alert-danger" role="alert" data-polkurier-create-no-cod-warning>
+                                            <p>{{ (t ~ '.no_cod_warning')|trans({
+                                                '%method%': payment_method is not null ? payment_method.name ~ ' (' ~ payment_method.code ~ ')' : (t ~ '.no_cod_method_unknown')|trans,
+                                                '%state%': ('sylius.ui.' ~ order.paymentState)|trans,
+                                            }) }}</p>
+                                            <label class="form-check mb-0">
+                                                <input type="checkbox" class="form-check-input" name="no_cod_acknowledged" value="1" required data-polkurier-create-no-cod-acknowledged>
+                                                <span class="form-check-label">{{ (t ~ '.no_cod_acknowledge')|trans }}</span>
                                             </label>
                                         </div>
                                     {% endif %}

@@ -119,8 +119,8 @@ final class ShipmentDraft
 
     /**
      * Additional services the admin may choose for this draft (P13 S2): every whitelisted service the
-     * carrier list does not report as unavailable (the recipient SMS is never reported, so it is always
-     * offered), plus the ones the request already has, so that a stored choice the service no longer
+     * carrier list does not report as unavailable (the recipient SMS services are never reported, so they
+     * are offered unless the service skips them for this product, see AdditionalService::isSkippedBy()), plus the ones the request already has, so that a stored choice the service no longer
      * offers can still be seen and unticked.
      *
      * @return list<AdditionalService> in whitelist order
@@ -131,8 +131,8 @@ final class ShipmentDraft
         $offered = [];
         foreach (AdditionalService::cases() as $service) {
             if (isset($requested[$service->value]) ||
-                !$service->isCatalogChecked() ||
-                false !== $this->serviceOptions->flagAvailable($service->value)) {
+                (!$service->isCatalogChecked() && !$service->isSkippedBy($this->request->getServiceCode())) ||
+                ($service->isCatalogChecked() && false !== $this->serviceOptions->flagAvailable($service->value))) {
                 $offered[] = $service;
             }
         }
@@ -151,6 +151,25 @@ final class ShipmentDraft
             ($this->stored?->overrides->pickup?->noCourierOrder ?? $this->pickupRules->noCourierOrderDefault);
 
         return !$noCourierOrder;
+    }
+
+    /**
+     * True when the order is not paid and the request carries no cash on delivery (ADR-0013 change 2026-11-27).
+     *
+     * Derived from the draft's own report (the `order.payment_state:unpaid` problem PrepareShipmentDraft adds), so the
+     * draft page, the confirmation page and CreateShipment share one rule: the courier collects nothing, which is
+     * right only when the admin says so explicitly on the confirmation page. Covers both an unmapped payment method
+     * and COD switched off by hand.
+     */
+    public function isUnpaidWithoutCod(): bool
+    {
+        foreach ($this->report->forPath('order.payment_state') as $problem) {
+            if (Problem::UNPAID === $problem->code) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** True when nothing blocks submitting the request. */

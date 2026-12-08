@@ -15,6 +15,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\PickupWindowsPresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;

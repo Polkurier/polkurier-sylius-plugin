@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Listener;
 
+use Doctrine\ORM\Event\PostUpdateEventArgs;
 use Doctrine\ORM\Event\PrePersistEventArgs;
-use Doctrine\ORM\Event\PreUpdateEventArgs;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettings;
 use Psr\Log\LoggerInterface;
@@ -15,6 +15,11 @@ use Psr\Log\LoggerInterface;
  * "polkurier" log channel (ADR-0007, decision 7): creation, environment switches (with both
  * values) and which profile fields changed. It never logs URLs, logins or tokens, only field
  * names. A persistent audit with the acting administrator is planned in R9.
+ *
+ * Updates are logged in postUpdate, after the UPDATE succeeded: a write refused by the optimistic lock
+ * (SEC-07) throws before postUpdate, so it leaves no "changed" entry for a change that never happened.
+ * postUpdate still runs inside the flush transaction, before the commit (DB-15): an entry can therefore
+ * remain for an update whose commit fails afterwards, which is accepted for an operational log.
  *
  * @internal
  */
@@ -38,18 +43,28 @@ final class ChannelSettingsChangeLogger
         ]);
     }
 
-    public function preUpdate(ChannelSettings $settings, PreUpdateEventArgs $event): void
+    /**
+     * Logs an environment switch and the changed profile field names of a settings update that has just been
+     * written. The changeset of the running flush is still held by the unit of work at this point.
+     */
+    public function postUpdate(ChannelSettings $settings, PostUpdateEventArgs $event): void
     {
+        $changeSet = $event->getObjectManager()->getUnitOfWork()->getEntityChangeSet($settings);
         $context = ['channel' => $settings->getChannel()?->getCode()];
 
-        if ($event->hasChangedField('activeEnvironment')) {
-            $old = $event->getOldValue('activeEnvironment');
-            $context['environment_from'] = $old instanceof ApiEnvironment ? $old->value : null;
+        if (isset($changeSet['activeEnvironment'])) {
+            // The changeset holds the enum's backing value (Doctrine's EnumPropertyAccessor), not the case.
+            $old = $changeSet['activeEnvironment'][0];
+            $context['environment_from'] = match (true) {
+                $old instanceof ApiEnvironment => $old->value,
+                \is_string($old) => ApiEnvironment::tryFrom($old)?->value,
+                default => null,
+            };
             $context['environment_to'] = $settings->getActiveEnvironment()->value;
             $this->logger->warning('Polkurier active environment changed.', $context);
         }
 
-        $changed = array_values(array_filter(self::PROFILE_FIELDS, $event->hasChangedField(...)));
+        $changed = array_values(array_filter(self::PROFILE_FIELDS, static fn (string $field): bool => isset($changeSet[$field])));
         if ([] !== $changed) {
             $this->logger->notice('Polkurier channel credentials changed.', [
                 'channel' => $context['channel'],

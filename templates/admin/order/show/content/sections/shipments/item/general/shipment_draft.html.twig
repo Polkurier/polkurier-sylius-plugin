@@ -68,6 +68,8 @@
         {% endif %}
         {% if draft.request.cashOnDelivery is not null %}
             <span class="badge bg-azure-lt" data-polkurier-draft-cod>{{ 'polkurier_sylius.ui.shipment_draft.cod.badge'|trans }}</span>
+        {% elseif draft.unpaidWithoutCod %}
+            <span class="badge bg-red-lt" data-polkurier-draft-unpaid-no-cod>{{ 'polkurier_sylius.ui.shipment_draft.unpaid_no_cod.badge'|trans }}</span>
         {% endif %}
         {% if warnings > 0 %}
             <small class="text-warning">{{ 'polkurier_sylius.ui.shipment_draft.status.warnings'|trans({'%number%': warnings}) }}</small>

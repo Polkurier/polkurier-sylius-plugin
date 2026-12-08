@@ -16,6 +16,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\RecipientPointChangePresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;

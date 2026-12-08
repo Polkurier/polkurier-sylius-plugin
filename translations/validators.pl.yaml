@@ -8,12 +8,15 @@ polkurier_sylius:
         reenter_after_change: 'Zmieniono adres API lub login — wpisz token ponownie albo zaznacz jego usunięcie.'
     profile:
         incomplete: 'Uzupełnij adres API, login i token albo usuń login i token, aby pozostawić profil nieskonfigurowany.'
+    form:
+        stale: 'Formularz jest nieaktualny albo uszkodzony. Odśwież stronę i wprowadź zmiany ponownie.'
     channel_settings:
         channel_required: 'Wybierz kanał.'
         channel_unique: 'Ten kanał ma już ustawienia Polkurier.'
         environment_required: 'Wybierz aktywne środowisko.'
         production_not_confirmed: 'Zaznacz potwierdzenie, aby przełączyć kanał na produkcję.'
         production_profile_incomplete: 'Aby używać produkcji, uzupełnij adres API, login i token profilu produkcyjnego.'
+        stale: 'Formularz ustawień jest nieaktualny albo uszkodzony. Odśwież stronę i wprowadź zmiany ponownie.'
     shipping_method_mapping:
         channel_required: 'Wybierz kanał.'
         shipping_method_required: 'Wybierz metodę dostawy.'

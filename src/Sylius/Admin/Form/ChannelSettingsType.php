@@ -29,7 +29,10 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * must be ticked on every switch and the production profile must be complete. The checkbox exists
  * only while the stored environment is not production, so its presence tells the template (and the
  * live form, ADR-0010 decision 5) that choosing production is a switch. Profiles are edited
- * through StoredApiProfileType, which encrypts entered tokens.
+ * through StoredApiProfileType, which encrypts entered tokens. The hidden "version" field
+ * (OptimisticLockVersionType) carries the optimistic-lock version the form was opened with (SEC-07):
+ * Doctrine compares it on update, so a save based on values changed meanwhile by another administrator
+ * is refused instead of overwriting them.
  *
  * @internal
  */
@@ -70,6 +73,9 @@ final class ChannelSettingsType extends AbstractType
             ])
             ->add('productionProfile', StoredApiProfileType::class, [
                 'label' => 'polkurier_sylius.ui.production_profile',
+            ])
+            ->add('version', OptimisticLockVersionType::class, [
+                'invalid_message' => 'polkurier_sylius.channel_settings.stale',
             ])
             ->addEventListener(FormEvents::PRE_SET_DATA, function (FormEvent $event) use (&$initialEnvironment): void {
                 $settings = $event->getData();

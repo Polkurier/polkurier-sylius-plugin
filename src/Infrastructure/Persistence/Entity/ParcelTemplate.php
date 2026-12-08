@@ -16,10 +16,15 @@ use Sylius\Resource\Model\TimestampableTrait;
  * Bound to its channel by a foreign key and removed with it; the channel never changes after
  * creation. Written by the admin panel, read by the shipment draft (P4) through the repository.
  *
+ * The version (OptimisticLockVersionTrait) is a Doctrine optimistic lock (SEC-19): the admin form posts the version
+ * it was opened with, so a save based on values another administrator has meanwhile changed fails instead of
+ * silently overwriting them.
+ *
  * @internal
  */
 class ParcelTemplate implements ParcelTemplateInterface
 {
+    use OptimisticLockVersionTrait;
     use TimestampableTrait;
 
     private ?int $id = null;

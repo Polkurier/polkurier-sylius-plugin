@@ -15,10 +15,15 @@ use Sylius\Resource\Model\TimestampableTrait;
  * Written by the admin panel, read by the shipment draft through the repository. The number is plain
  * text in the database (D7) and is the merchant's financial data: it is masked in lists and never logged.
  *
+ * The version (OptimisticLockVersionTrait) is a Doctrine optimistic lock (SEC-19): the admin form posts the version
+ * it was opened with, so a save based on values another administrator has meanwhile changed fails instead of
+ * silently overwriting them.
+ *
  * @internal
  */
 class BankAccount implements BankAccountInterface
 {
+    use OptimisticLockVersionTrait;
     use TimestampableTrait;
 
     private ?int $id = null;

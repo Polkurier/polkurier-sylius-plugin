@@ -11,8 +11,10 @@ use Polkurier\SyliusPlugin\Application\Doctor\DiagnosticCheck;
 /**
  * Reports the active transport (`polkurier_sylius.transport`) and, for http, whether creating orders is switched on.
  *
- * Mock is the safe default and is reported as ok (it simulates every call); http with `order_submission.enabled: false`
- * is a warning because the plugin can read from the API but refuses to create Zlecenia.
+ * Mock is the safe default and is reported as ok (it simulates every call); http with `order_submission.enabled` set to
+ * false (switched off on purpose, the default is true) is a warning because the plugin can read from the API but
+ * refuses to create Zlecenia. Http with submission switched on stays ok (it is the intended production state), but its
+ * message says explicitly that creating an order sends a real one, so an installation moved off mock cannot miss it.
  *
  * @internal
  */
@@ -39,6 +41,6 @@ final class TransportModeCheck implements DiagnosticCheck
             return [new CheckResult(self::ID, CheckStatus::Warning, 'Http transport, but order_submission.enabled is false: creating Polkurier orders is blocked.')];
         }
 
-        return [new CheckResult(self::ID, CheckStatus::Ok, 'Http transport: calls reach the Polkurier API of each channel\'s active environment.')];
+        return [new CheckResult(self::ID, CheckStatus::Ok, 'Http transport with order_submission.enabled: the "Create order" action sends real Polkurier orders to each channel\'s active environment (in production they are paid and dispatched).')];
     }
 }

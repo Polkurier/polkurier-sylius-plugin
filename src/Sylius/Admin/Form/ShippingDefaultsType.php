@@ -50,6 +50,10 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  * enable by default (AdditionalService::isChannelDefaultCandidate()); the entity stores their codes. Empty means
  * none, because every service is paid.
  *
+ * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
+ * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
+ * meanwhile is refused instead of overwriting them.
+ *
  * @internal
  */
 final class ShippingDefaultsType extends AbstractType
@@ -72,6 +76,7 @@ final class ShippingDefaultsType extends AbstractType
         $persisted = $defaults instanceof ChannelShippingDefaultsInterface && null !== $defaults->getId();
 
         $builder
+            ->add('version', OptimisticLockVersionType::class)
             ->add('channel', EntityType::class, [
                 'class' => $this->channelClass,
                 'label' => 'sylius.ui.channel',

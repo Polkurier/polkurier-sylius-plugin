@@ -15,10 +15,15 @@ use Sylius\Resource\Model\TimestampableTrait;
  * flag: the channel shipping defaults point at the template the channel uses, if any, because each use
  * orders a paid service. Holds personal data; never logged.
  *
+ * The version (OptimisticLockVersionTrait) is a Doctrine optimistic lock (SEC-19): the admin form posts the version
+ * it was opened with, so a save based on values another administrator has meanwhile changed fails instead of
+ * silently overwriting them.
+ *
  * @internal
  */
 class CoverAddress implements CoverAddressInterface
 {
+    use OptimisticLockVersionTrait;
     use TimestampableTrait;
 
     private ?int $id = null;

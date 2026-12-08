@@ -2,13 +2,16 @@ polkurier_sylius:
     channel_settings:
         create: 'The Polkurier channel settings have been saved.'
         update: 'The Polkurier channel settings have been updated.'
+        race_condition_error: 'Someone else has changed the settings in the meantime. The current values are shown below — enter your changes again.'
     shipping_method_mapping:
         create: 'The shipping method mapping has been saved.'
         update: 'The shipping method mapping has been updated.'
+        race_condition_error: 'Someone else has changed the shipping method mapping in the meantime. The current values are shown below — enter your changes again.'
         delete: 'The shipping method mapping has been deleted.'
     sender:
         create: 'The sender has been saved.'
         update: 'The sender has been updated.'
+        race_condition_error: 'Someone else has changed the sender in the meantime. The current values are shown below — enter your changes again.'
         delete: 'The sender has been deleted.'
         point:
             confirmed: 'The drop-off point has been confirmed.'
@@ -21,10 +24,12 @@ polkurier_sylius:
     parcel_template:
         create: 'The parcel template has been saved.'
         update: 'The parcel template has been updated.'
+        race_condition_error: 'Someone else has changed the parcel template in the meantime. The current values are shown below — enter your changes again.'
         delete: 'The parcel template has been deleted.'
     shipping_defaults:
         create: 'The channel shipping defaults have been saved.'
         update: 'The channel shipping defaults have been updated.'
+        race_condition_error: 'Someone else has changed the channel shipping defaults in the meantime. The current values are shown below — enter your changes again.'
         delete: 'The channel shipping defaults have been deleted; the channel uses the built-in values.'
     shipment_draft:
         edit:
@@ -84,7 +89,7 @@ polkurier_sylius:
         correlation: 'Reference: %id%.'
         hint:
             sms_phone: 'The SMS notification needs a Polish mobile number of the recipient.'
-            code_23: 'Week-long collection needs a pickup date in the working week.'
+            code_23: 'Weekend delivery can be ordered only to an InPost parcel locker, from Thursday 18:00 to Friday 18:00.'
             code_26: 'The carrier requires the external transport security (Raben) to be satisfied.'
         refused:
             disabled: 'Creating Polkurier orders is switched off in the plugin configuration.'
@@ -99,13 +104,16 @@ polkurier_sylius:
             pickup_check_failed: 'The pickup windows could not be checked with Polkurier. Try again.'
             conflict: 'The shipment changed or was claimed meanwhile. Reload the page.'
             shipped_not_acknowledged: 'The Sylius shipment is already marked as shipped. Confirm that the parcel was not sent another way, then create the order again.'
+            unpaid_not_acknowledged: 'The order is not paid and the Polkurier order has no cash on delivery. Confirm on the confirmation page that the courier collects nothing, or enable cash on delivery in the draft.'
     bank_account:
         create: 'The bank account has been saved.'
         update: 'The bank account has been updated.'
+        race_condition_error: 'Someone else has changed the bank account in the meantime. The current values are shown below — enter your changes again.'
         delete: 'The bank account has been deleted.'
     cover_address:
         create: 'The label address has been saved.'
         update: 'The label address has been updated.'
+        race_condition_error: 'Someone else has changed the label address in the meantime. The current values are shown below — enter your changes again.'
         delete: 'The label address has been deleted.'
         delete_refused_channel_default: 'This label address is the default of its channel. Choose another one (or none) in the channel shipping defaults first.'
     cod_payment_method:

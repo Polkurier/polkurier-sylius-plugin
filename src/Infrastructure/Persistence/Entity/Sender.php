@@ -17,10 +17,15 @@ use Sylius\Resource\Model\TimestampableTrait;
  * The record holds personal data of the merchant: it is never logged and __debugInfo of the Party
  * built from it masks the fields.
  *
+ * The version (OptimisticLockVersionTrait) is a Doctrine optimistic lock (SEC-19): the admin form posts the version
+ * it was opened with, so a save based on values another administrator has meanwhile changed fails instead of
+ * silently overwriting them.
+ *
  * @internal
  */
 class Sender implements SenderInterface
 {
+    use OptimisticLockVersionTrait;
     use TimestampableTrait;
 
     private ?int $id = null;

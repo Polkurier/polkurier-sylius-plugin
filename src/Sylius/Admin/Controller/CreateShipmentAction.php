@@ -102,6 +102,7 @@ final class CreateShipmentAction
             (string) $request->request->get('fingerprint'),
             (string) $request->request->get('target'),
             '1' === $request->request->get('shipped_acknowledged'),
+            '1' === $request->request->get('no_cod_acknowledged'),
         );
     }
 

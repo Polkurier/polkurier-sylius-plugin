@@ -125,7 +125,11 @@ final class CreateShipmentPresenter
 
     private function phoneRejectedWithSms(AttemptFailure $failure, ShipmentRequest $request): bool
     {
-        if (!\in_array(AdditionalService::SmsNotificationRecipient->value, $request->getAdditionalServices(), true)) {
+        $sms = array_filter(
+            $request->getAdditionalServices(),
+            static fn (string $code): bool => AdditionalService::tryFrom($code)?->requiresRecipientMobile() ?? false,
+        );
+        if ([] === $sms) {
             return false;
         }
         foreach ($failure->fieldPaths as $path) {

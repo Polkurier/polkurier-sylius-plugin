@@ -2,13 +2,16 @@ polkurier_sylius:
     channel_settings:
         create: 'Ustawienia Polkurier kanału zostały zapisane.'
         update: 'Ustawienia Polkurier kanału zostały zaktualizowane.'
+        race_condition_error: 'Ustawienia zmienił w międzyczasie ktoś inny. Poniżej aktualne wartości — wprowadź zmiany ponownie.'
     shipping_method_mapping:
         create: 'Mapowanie metody dostawy zostało zapisane.'
         update: 'Mapowanie metody dostawy zostało zaktualizowane.'
+        race_condition_error: 'Mapowanie metody dostawy zmienił w międzyczasie ktoś inny. Poniżej aktualne wartości — wprowadź zmiany ponownie.'
         delete: 'Mapowanie metody dostawy zostało usunięte.'
     sender:
         create: 'Nadawca został zapisany.'
         update: 'Nadawca został zaktualizowany.'
+        race_condition_error: 'Nadawcę zmienił w międzyczasie ktoś inny. Poniżej aktualne wartości — wprowadź zmiany ponownie.'
         delete: 'Nadawca został usunięty.'
         point:
             confirmed: 'Punkt nadania został potwierdzony.'
@@ -21,10 +24,12 @@ polkurier_sylius:
     parcel_template:
         create: 'Szablon paczki został zapisany.'
         update: 'Szablon paczki został zaktualizowany.'
+        race_condition_error: 'Szablon paczki zmienił w międzyczasie ktoś inny. Poniżej aktualne wartości — wprowadź zmiany ponownie.'
         delete: 'Szablon paczki został usunięty.'
     shipping_defaults:
         create: 'Ustawienia wysyłki kanału zostały zapisane.'
         update: 'Ustawienia wysyłki kanału zostały zaktualizowane.'
+        race_condition_error: 'Ustawienia wysyłki kanału zmienił w międzyczasie ktoś inny. Poniżej aktualne wartości — wprowadź zmiany ponownie.'
         delete: 'Ustawienia wysyłki kanału zostały usunięte; kanał używa wartości wbudowanych.'
     shipment_draft:
         edit:
@@ -84,7 +89,7 @@ polkurier_sylius:
         correlation: 'Identyfikator korelacji: %id%.'
         hint:
             sms_phone: 'Powiadomienie SMS wymaga polskiego numeru komórkowego odbiorcy.'
-            code_23: 'Odbiór tygodniowy wymaga daty odbioru w tygodniu roboczym.'
+            code_23: 'Dostawę weekendową można zamówić tylko do Paczkomatu InPost, od czwartku 18:00 do piątku 18:00.'
             code_26: 'Przewoźnik wymaga spełnienia zabezpieczenia transportu zewnętrznego (Raben).'
         refused:
             disabled: 'Tworzenie Zleceń Polkurier jest wyłączone w konfiguracji wtyczki.'
@@ -99,13 +104,16 @@ polkurier_sylius:
             pickup_check_failed: 'Nie udało się sprawdzić okien odbioru w Polkurier. Spróbuj ponownie.'
             conflict: 'Przesyłka zmieniła się lub została zajęta w międzyczasie. Odśwież stronę.'
             shipped_not_acknowledged: 'Przesyłka Sylius jest już oznaczona jako wysłana. Potwierdź, że paczka nie została nadana inną drogą, i utwórz Zlecenie ponownie.'
+            unpaid_not_acknowledged: 'Zamówienie nie jest opłacone, a Zlecenie nie ma pobrania. Potwierdź na stronie potwierdzenia, że kurier nie pobierze należności, albo włącz pobranie w szkicu.'
     bank_account:
         create: 'Konto bankowe zostało zapisane.'
         update: 'Konto bankowe zostało zaktualizowane.'
+        race_condition_error: 'Konto bankowe zmienił w międzyczasie ktoś inny. Poniżej aktualne wartości — wprowadź zmiany ponownie.'
         delete: 'Konto bankowe zostało usunięte.'
     cover_address:
         create: 'Adres na etykiecie został zapisany.'
         update: 'Adres na etykiecie został zaktualizowany.'
+        race_condition_error: 'Adres na etykiecie zmienił w międzyczasie ktoś inny. Poniżej aktualne wartości — wprowadź zmiany ponownie.'
         delete: 'Adres na etykiecie został usunięty.'
         delete_refused_channel_default: 'Ten adres na etykiecie jest domyślny dla swojego kanału. Najpierw wybierz inny (albo żaden) w ustawieniach wysyłki kanału.'
     cod_payment_method:

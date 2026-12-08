@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Domain\Shipment\Party;
 use Sylius\Component\Channel\Model\ChannelInterface;
 use Sylius\Resource\Model\ResourceInterface;
 use Sylius\Resource\Model\TimestampableInterface;
+use Sylius\Resource\Model\VersionedInterface;
 
 /**
  * Sender address of one channel used for `create_order` and valuation (ADR-0011 D4): several per
@@ -17,9 +18,11 @@ use Sylius\Resource\Model\TimestampableInterface;
  * Holds the address in the three-field street model of the domain; the shape rules live in
  * ShipmentRequestValidator and are applied through toParty().
  *
+ * Versioned (Doctrine optimistic lock): an admin save based on an outdated version is refused (SEC-19).
+ *
  * @internal
  */
-interface SenderInterface extends ResourceInterface, TimestampableInterface, ChannelDefaultAwareInterface
+interface SenderInterface extends ResourceInterface, TimestampableInterface, ChannelDefaultAwareInterface, VersionedInterface
 {
     /**
      * @throws \LogicException when a saved sender would move to another channel (an unsaved one may change)

@@ -25,6 +25,10 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  * the ValidBankAccount class constraint so the form and the shipment draft cannot disagree. The
  * channel is chosen when the account is created and read-only afterwards.
  *
+ * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
+ * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
+ * meanwhile is refused instead of overwriting them.
+ *
  * @internal
  */
 final class BankAccountType extends AbstractType
@@ -45,6 +49,7 @@ final class BankAccountType extends AbstractType
         $persisted = $account instanceof BankAccountInterface && null !== $account->getId();
 
         $builder
+            ->add('version', OptimisticLockVersionType::class)
             ->add('channel', EntityType::class, [
                 'class' => $this->channelClass,
                 'label' => 'sylius.ui.channel',

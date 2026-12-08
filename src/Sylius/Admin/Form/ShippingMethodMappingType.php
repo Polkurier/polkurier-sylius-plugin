@@ -37,6 +37,10 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  * shipping method are read-only once the mapping is saved, the service can be changed. Services are labelled with the
  * API name alone, plus the code only where one name stands for several codes (ServiceNameLabels).
  *
+ * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
+ * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
+ * meanwhile is refused instead of overwriting them.
+ *
  * @internal
  */
 final class ShippingMethodMappingType extends AbstractType
@@ -62,6 +66,7 @@ final class ShippingMethodMappingType extends AbstractType
         $services = [];
 
         $builder
+            ->add('version', OptimisticLockVersionType::class)
             ->addEventListener(FormEvents::PRE_SET_DATA, function (FormEvent $event) use (&$channels, &$services): void {
                 $mapping = $event->getData();
                 if (!$mapping instanceof ShippingMethodMappingInterface) {

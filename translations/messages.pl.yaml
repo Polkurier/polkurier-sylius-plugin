@@ -109,8 +109,9 @@ polkurier_sylius:
             unreadable: 'Zapisane dane punktu odbioru są nieczytelne. Przed utworzeniem przesyłki ustal punkt z klientem.'
         additional_service:
             SMS_NOTIFICATION_RECIPIENT: 'Powiadomienie SMS dla odbiorcy'
+            SMS_NOTIFICATION_RECIPIENT_ORDER_ISSUED_FOR_DELIVERY: 'Powiadomienie SMS dla odbiorcy o wydaniu do doręczenia'
             COURIER_WITH_LABEL: 'Kurier z etykietą'
-            WEEK_COLLECTION: 'Odbiór na koniec tygodnia'
+            WEEK_COLLECTION: 'Dostawa weekendowa (Paczkomat InPost)'
             ROD: 'Zwrot dokumentów'
             BRINGING_DELIVERED_PARCEL: 'Przyniesienie dostarczonej paczki'
             SATURDAY_DELIVERY: 'Dostawa w sobotę'
@@ -377,7 +378,7 @@ polkurier_sylius:
                 not_configured: 'nie jest skonfigurowane'
                 order_not_new: 'Stan zamówienia nie pozwala na Zlecenie Polkurier (pozwalają tylko „nowe” i „zrealizowane”)'
                 shipment_not_ready: 'Stan przesyłki nie pozwala na Zlecenie Polkurier (pozwalają tylko „gotowa” i „wysłana”)'
-                unpaid: 'Zamówienie nie jest opłacone'
+                unpaid: 'Zamówienie nie jest opłacone, a Zlecenie nie ma pobrania'
                 uncertain_split: 'Nie udało się pewnie rozdzielić ulicy i numeru domu'
                 stale_override: 'Dane odbiorcy w zamówieniu zmieniły się po ręcznej edycji; edycja odbiorcy została pominięta.'
                 multiple_shipments: 'Zamówienie ma kilka przesyłek; każda dostałaby kwotę całego zamówienia. Wpisz kwotę tej przesyłki'
@@ -468,6 +469,12 @@ polkurier_sylius:
                 inherited: 'domyślne kanału'
                 chosen: 'ustawione w szkicu'
                 channel_default: 'Domyślne kanału: %value%'
+            unpaid_no_cod:
+                manual: 'Zamówienie nie jest opłacone, a pobranie wyłączono ręcznie w szkicu. Kurier nie pobierze należności; utworzenie Zlecenia wymaga potwierdzenia.'
+                unmapped: 'Zamówienie nie jest opłacone, a metoda płatności %method% nie jest oznaczona jako pobranie w tym kanale, więc Zlecenie nie ma pobrania. Utworzenie Zlecenia wymaga potwierdzenia.'
+                method_unknown: '(brak)'
+                mapping_link: 'Polkurier → Płatności za pobraniem'
+                badge: 'Nieopłacone, bez pobrania'
             cod_source:
                 none: 'Bez pobrania'
                 payment_method: 'Z metody płatności zamówienia'
@@ -577,7 +584,7 @@ polkurier_sylius:
             title: 'Utwórz Zlecenie Polkurier'
             production_warning: 'PRODUKCJA: to utworzy prawdziwe, płatne Zlecenie Polkurier.'
             simulated_note: 'Symulacja transportu testowego (mock); nic nie zostanie wysłane do Polkurier.'
-            sandbox_note: 'Konto sandbox: Zlecenie powstanie w środowisku testowym Polkurier.'
+            sandbox_note: 'Konto sandbox: Zlecenie powstanie w środowisku testowym Polkurier. Środowisko testowe korzysta z produkcyjnych kluczy przewoźników, więc przesyłka może zostać zgłoszona przewoźnikowi; anuluj testowe Zlecenia po sprawdzeniu.'
             environment_unknown: 'Nie udało się ustalić aktywnego środowiska tego kanału.'
             section:
                 summary: 'Co zostanie wysłane'
@@ -603,6 +610,9 @@ polkurier_sylius:
             submit: 'Utwórz Zlecenie'
             back: 'Wróć do szkicu'
             shipped_acknowledge: 'Przesyłka Sylius jest już oznaczona jako wysłana. Potwierdzam, że ta paczka nie została nadana inną drogą i należy utworzyć Zlecenie Polkurier.'
+            no_cod_warning: 'Zamówienie nie jest opłacone (status płatności: %state%, metoda: %method%), a Zlecenie nie ma pobrania. Kurier nie pobierze należności od odbiorcy. Jeśli klient wybrał płatność przy odbiorze, wróć do szkicu i włącz pobranie albo oznacz tę metodę jako pobranie w kanale.'
+            no_cod_method_unknown: 'nieznana'
+            no_cod_acknowledge: 'Potwierdzam, że Zlecenie ma zostać utworzone bez pobrania.'
         shipment_submission:
             title: 'Przesyłka Polkurier'
             label: 'Zlecenie Polkurier'

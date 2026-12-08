@@ -270,7 +270,7 @@ final class PrepareShipmentDraft
         [$insurance, $insuranceSource] = $this->insurance($source, $overrides, $catalogEntry, $channelDefaults, $staleProblems);
         [$coverAddress, $coverAddressSource] = $this->coverAddress($source, $overrides?->coverAddress, $catalogEntry, $channelDefaults, $staleProblems);
 
-        [$services, $servicesSource] = $this->additionalServices($recipient, $overrides?->additionalServices, $offeredCarrier?->getOptions(), $channelDefaults, $staleProblems);
+        [$services, $servicesSource] = $this->additionalServices($serviceCode, $recipient, $overrides?->additionalServices, $offeredCarrier?->getOptions(), $channelDefaults, $staleProblems);
 
         $additionalFields = $this->additionalFields($overrides?->additionalFields ?? [], $offeredCarrier?->getOptions(), $staleProblems);
 
@@ -402,6 +402,7 @@ final class PrepareShipmentDraft
     /**
      * Effective additional services of the draft (P13 S2); see prepare().
      *
+     * @param string                       $serviceCode     the effective service: a default it skips is dropped
      * @param Party                        $recipient       the effective recipient: its phone decides the default SMS (W3-D7)
      * @param list<AdditionalService>|null $override        the admin's choice; null inherits the channel defaults
      * @param ServiceOptions|null          $options         the offered entry's options, null without a carrier list entry
@@ -411,6 +412,7 @@ final class PrepareShipmentDraft
      * @return array{0: list<AdditionalService>, 1: AdditionalServicesSource} whitelist order, no duplicates
      */
     private function additionalServices(
+        string $serviceCode,
         Party $recipient,
         ?array $override,
         ?ServiceOptions $options,
@@ -430,10 +432,10 @@ final class PrepareShipmentDraft
 
         $kept = [];
         foreach (self::inWhitelistOrder($defaults) as $service) {
-            if ($service->isCatalogChecked() && false === $options?->flagAvailable($service->value)) {
+            if (($service->isCatalogChecked() && false === $options?->flagAvailable($service->value)) || $service->isSkippedBy($serviceCode)) {
                 continue;
             }
-            if (AdditionalService::SmsNotificationRecipient === $service && !WireFormat::isPolishMobile($recipient->getPhone(), $recipient->getCountryCode())) {
+            if ($service->requiresRecipientMobile() && !WireFormat::isPolishMobile($recipient->getPhone(), $recipient->getCountryCode())) {
                 $problems[] = new Problem('courierservice.' . $service->value, Problem::RECIPIENT_NOT_MOBILE, Severity::Warning);
 
                 continue;

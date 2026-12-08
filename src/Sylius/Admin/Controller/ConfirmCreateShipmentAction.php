@@ -95,6 +95,7 @@ final class ConfirmCreateShipmentAction
             'simulated' => $simulated,
             'csrf_token_id' => CreateShipmentAction::CSRF_TOKEN_PREFIX . $id,
             'shipped_acknowledgement' => $eligibility->isWarned(),
+            'no_cod_acknowledgement' => $draft->isUnpaidWithoutCod(),
         ]));
         $response->headers->set('Cache-Control', 'private, no-store');
 

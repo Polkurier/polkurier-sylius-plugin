@@ -31,6 +31,10 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  * plus a point id, both or neither; confirming it is a separate admin action (ConfirmSenderPointAction). The channel is chosen when the
  * sender is created and read-only afterwards.
  *
+ * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
+ * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
+ * meanwhile is refused instead of overwriting them.
+ *
  * @internal
  */
 final class SenderType extends AbstractType
@@ -51,6 +55,7 @@ final class SenderType extends AbstractType
         $persisted = $sender instanceof SenderInterface && null !== $sender->getId();
 
         $builder
+            ->add('version', OptimisticLockVersionType::class)
             ->add('channel', EntityType::class, [
                 'class' => $this->channelClass,
                 'label' => 'sylius.ui.channel',

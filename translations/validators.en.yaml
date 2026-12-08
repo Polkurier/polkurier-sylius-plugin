@@ -8,12 +8,15 @@ polkurier_sylius:
         reenter_after_change: 'The API URL or login changed — enter the token again or remove it.'
     profile:
         incomplete: 'Fill in the API URL, login and token, or clear the login and token to leave the profile unconfigured.'
+    form:
+        stale: 'The form is out of date or damaged. Reload the page and enter your changes again.'
     channel_settings:
         channel_required: 'Choose a channel.'
         channel_unique: 'This channel already has Polkurier settings.'
         environment_required: 'Choose the active environment.'
         production_not_confirmed: 'Tick the confirmation to switch the channel to production.'
         production_profile_incomplete: 'To use production, fill in the API URL, login and token of the production profile.'
+        stale: 'The settings form is out of date or damaged. Reload the page and enter your changes again.'
     shipping_method_mapping:
         channel_required: 'Choose a channel.'
         shipping_method_required: 'Choose a shipping method.'

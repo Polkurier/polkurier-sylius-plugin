@@ -19,7 +19,9 @@ use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 use Polkurier\SyliusPlugin\Domain\Shipment\InvalidShipmentRequestException;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Lock\Exception\ExceptionInterface as LockException;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 
 /**
  * Use case behind the admin "create order in Polkurier" action (R6, ADR-0013): turns a confirmed,
@@ -46,6 +48,11 @@ final class CreateShipment
 {
     public const LOCK_PREFIX = 'polkurier_create_shipment_';
 
+    /**
+     * Longer than one guarded API call (max `timeouts.total` + 2 x CacheApiHostGuard::MAX_LOCK_WAIT_SECONDS) and
+     * shorter than ShipmentRecord::STALE_AFTER_SECONDS. CreateShipment, the only use case with two calls under
+     * the lock, refreshes it between them (comprehensive audit ARCH-04).
+     */
     public const LOCK_TTL_SECONDS = 90.0;
 
     /**
@@ -104,7 +111,7 @@ final class CreateShipment
         }
 
         try {
-            return $this->guardedCreate($draft, $channelCode, $confirmation, $adminUserId, $log);
+            return $this->guardedCreate($draft, $channelCode, $confirmation, $adminUserId, $log, $lock);
         } finally {
             $lock->release();
         }
@@ -113,7 +120,7 @@ final class CreateShipment
     /**
      * @param LogContext $log
      */
-    private function guardedCreate(ShipmentDraft $draft, string $channelCode, CreateShipmentConfirmation $confirmation, ?int $adminUserId, array $log): CreateShipmentReport
+    private function guardedCreate(ShipmentDraft $draft, string $channelCode, CreateShipmentConfirmation $confirmation, ?int $adminUserId, array $log, SharedLockInterface $lock): CreateShipmentReport
     {
         $request = $draft->request;
 
@@ -133,6 +140,10 @@ final class CreateShipment
         }
         if (!hash_equals($fingerprint, $confirmation->fingerprint)) {
             return $this->refused(CreateShipmentRefusal::Changed, $log);
+        }
+        // An unpaid order without cash on delivery leaves only on an explicit acknowledgement: the courier collects nothing.
+        if ($draft->isUnpaidWithoutCod() && !$confirmation->noCodAcknowledged) {
+            return $this->refused(CreateShipmentRefusal::UnpaidNotAcknowledged, $log);
         }
 
         $environment = null;
@@ -156,6 +167,13 @@ final class CreateShipment
         $pickupRefusal = $this->checkPickup($profile, $draft, $log, $environment);
         if (null !== $pickupRefusal) {
             return $pickupRefusal;
+        }
+
+        // ARCH-04: the pickup check may have used most of the lock's TTL; the order request needs a full one.
+        try {
+            $lock->refresh();
+        } catch (LockException) {
+            return $this->refused(CreateShipmentRefusal::Busy, $log, $environment);
         }
 
         // L-7: the Sylius states are read again after the (slow) pickup check, right before the claim.

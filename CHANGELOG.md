@@ -6,6 +6,60 @@ wydanie wymaga sekcji `## [X.Y.Z] - RRRR-MM-DD`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+### Dodane
+- `create_order` wysyła pole `platform` z wartością `pl.polkurier.sylius`, dzięki któremu serwis Polkurier oznacza
+  Zlecenie jako utworzone przez wtyczkę Sylius. Wycena go nie wysyła.
+- Sprawdzenie `cod.<KANAŁ>` w `polkurier:diagnose` i na karcie stanu integracji: ostrzeżenie, gdy kanał z ustawieniami
+  Polkurier nie ma żadnej metody płatności oznaczonej jako pobranie.
+- `polkurier:diagnose --fail-on-warning`: kod wyjścia `1` także przy ostrzeżeniach (wynik „nieznany” się nie liczy).
+- Blokada optymistyczna ustawień kanału (konto API i środowisko): zapis formularza, który w międzyczasie zmienił inny
+  administrator, jest odrzucany zamiast nadpisać zmiany. Nowa migracja (kolumna `version` w `polkurier_channel_settings`).
+- Blokada optymistyczna także dla kont bankowych, nadawców, adresów na etykiecie, mapowań metod dostawy, ustawień
+  wysyłki i szablonów paczek: zapis formularza, który w międzyczasie zmienił inny administrator (albo zmiana rekordu
+  domyślnego kanału), jest odrzucany z komunikatem i formularzem z aktualnymi wartościami. Sfałszowana lub uszkodzona
+  wartość wersji to błąd formularza, nie błąd serwera. Nowa migracja `Version20261208140000` (kolumna `version`
+  w sześciu tabelach); interfejsy tych modeli rozszerzają `VersionedInterface`.
+- `UPGRADE.md`: sekcja „Wycofanie aktualizacji” (kolejność kroków, migracje zgodne ze starszym kodem).
+- README (PL i EN) opisuje ekrany **Nadawcy**, **Szablony paczek**, **Konta bankowe**, **Adresy na etykiecie**,
+  **Ustawienia wysyłki** i **Zlecenia** oraz kolejność konfiguracji kanału; nazwy przycisków testu połączenia
+  i pobierania usług odpowiadają panelowi. Test zgodności README pilnuje także równej liczby podsekcji `###`.
+- Usługa dodatkowa „Powiadomienie SMS dla odbiorcy o wydaniu do doręczenia”
+  (`SMS_NOTIFICATION_RECIPIENT_ORDER_ISSUED_FOR_DELIVERY`) w szkicu Zlecenia. Lista przewoźników jej nie raportuje,
+  więc szkic oferuje ją dla każdej usługi z wyjątkiem krajowych usług UPS i UPS Access Point (patrz „Naprawione”);
+  tak jak zwykły SMS wymaga polskiego numeru komórkowego odbiorcy.
+
+### Zmienione
+- Blok punktu odbioru w checkoucie zwalnia sesję klienta po sprawdzeniu tokenu, metody i koszyka, a przed wywołaniem
+  API Polkurier (token mapy, potwierdzenie punktu); inne żądania klienta nie czekają już na odpowiedź API. Wewnętrzna
+  usługa `LiveSessionRelease` przeniesiona do przestrzeni `Polkurier\SyliusPlugin\Sylius\Twig\Component`.
+- Zamówienie nieopłacone, którego Zlecenie nie ma pobrania (metoda płatności nieoznaczona jako pobranie albo pobranie
+  wyłączone ręcznie), wymaga na stronie potwierdzenia zaznaczenia „Zlecenie bez pobrania”; serwer odrzuca utworzenie
+  bez tego potwierdzenia (`unpaid_not_acknowledged`), zanim cokolwiek wyśle. Szkic i karta zamówienia pokazują
+  czerwony alert z metodą płatności i odnośnikiem do **Polkurier → Płatności za pobraniem**.
+- Strona potwierdzenia utworzenia Zlecenia na koncie sandbox pokazuje ostrzeżenie (zamiast informacji), że środowisko
+  testowe korzysta z produkcyjnych kluczy przewoźników. `polkurier:diagnose` przy transporcie `http` z włączonym
+  tworzeniem Zleceń mówi wprost, że akcja wysyła prawdziwe Zlecenia.
+- **Niekompatybilne:** `polkurier_sylius.order_submission.enabled` ma domyślnie wartość `true`. Na transporcie `http`
+  tworzenie Zleceń działa od razu po konfiguracji konta; nadal tylko jawną akcją administratora ze stroną
+  potwierdzenia. `false` wyłącza tworzenie w całej instalacji. Kroki: [`UPGRADE.md`](UPGRADE.md).
+- **Niekompatybilne:** `polkurier:shipments:sync-statuses` kończy się kodem `3`, gdy przebieg wstrzymał host (429, seria
+  błędów) albo profil kanału (błąd uwierzytelnienia); wcześniej `0`. Kroki: [`UPGRADE.md`](UPGRADE.md).
+- Komponenty Live panelu wtyczki (`polkurier_sylius_admin:*`) wymagają roli administratora niezależnie od trasy, która
+  je obsługuje (wcześniej tylko przez firewall aplikacji); bez roli odpowiedź `403`.
+- Tworzenie Zlecenia odświeża blokadę przesyłki po sprawdzeniu okna odbioru, przed zapisem próby i `create_order`;
+  utrata blokady kończy się odmową „zajęte” bez wysłania żądania.
+- Dziennik zmian ustawień kanału zapisuje wpis dopiero po udanym zapisie (wcześniej także przy zapisie odrzuconym) i
+  poprawnie podaje poprzednie środowisko.
+
+### Naprawione
+- Oba SMS-y do odbiorcy nie są oferowane dla usług UPS (`UPS`, `UPS_ES`, `UPS_E`, `UPS_EP`, `UPS_AP_*`): serwis
+  Polkurier przyjmował flagę, ale SMS-a nie zamawiał. Domyślny SMS kanału jest dla nich pomijany, a SMS zapisany
+  wcześniej w szkicu jest błędem `courierservice.<KOD>: not_available`.
+- Usługa `WEEK_COLLECTION` ma etykietę „Dostawa weekendowa (Paczkomat InPost)” zamiast „Odbiór na koniec tygodnia”,
+  a podpowiedź przy błędzie 23 opisuje okno zamówienia (od czwartku 18:00 do piątku 18:00).
+
 ## [0.2.0] - 2026-11-26
 
 ### Dodane

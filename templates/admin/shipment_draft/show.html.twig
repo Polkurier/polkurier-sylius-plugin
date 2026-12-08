@@ -276,6 +276,18 @@
                                         <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'cod'} %}</div>
                                     </div>
                                     <div class="card-body">
+                                        {% if draft.unpaidWithoutCod %}
+                                            {# ADR-0013 change 2026-11-27: creating the order then needs an explicit acknowledgement. #}
+                                            {% set payment_method = order is defined and order.lastPayment is not null ? order.lastPayment.method : null %}
+                                            <div class="alert alert-danger" role="alert" data-polkurier-draft-unpaid-no-cod="{{ draft.codSource.value }}">
+                                                {% if draft.codSource.value == 'manual' %}
+                                                    {{ (t ~ '.unpaid_no_cod.manual')|trans }}
+                                                {% else %}
+                                                    {{ (t ~ '.unpaid_no_cod.unmapped')|trans({'%method%': payment_method is not null ? payment_method.name ~ ' (' ~ payment_method.code ~ ')' : (t ~ '.unpaid_no_cod.method_unknown')|trans}) }}
+                                                    <a href="{{ path('polkurier_sylius_admin_cod_payment_method_index') }}" data-polkurier-draft-unpaid-no-cod-mapping>{{ (t ~ '.unpaid_no_cod.mapping_link')|trans }}</a>
+                                                {% endif %}
+                                            </div>
+                                        {% endif %}
                                         <dl class="row mb-0">
                                             <dt class="col-sm-4 text-secondary">{{ (t ~ '.cod.source')|trans }}</dt>
                                             <dd class="col-sm-8" data-polkurier-draft-cod-source="{{ draft.codSource.value }}">{{ (t ~ '.cod_source.' ~ draft.codSource.value)|trans }}</dd>

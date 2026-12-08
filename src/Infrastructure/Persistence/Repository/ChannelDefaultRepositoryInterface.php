@@ -58,6 +58,11 @@ interface ChannelDefaultRepositoryInterface
      * The in-memory record is synchronised without leaving a dirty changeset. Other managed
      * records of the channel are not refreshed by the bulk UPDATE.
      *
+     * Version contract (SEC-19): every record that loses the marker gets its optimistic-lock version
+     * incremented, so an admin form of the old default opened before the switch is refused when saved
+     * with changes; the promoted record keeps its version. A managed instance of the old default holds
+     * the previous version afterwards and must be refreshed before it is flushed with changes.
+     *
      * @param ChannelDefaultAwareInterface&ResourceInterface $record a persisted record (id and channel set)
      *
      * @throws \LogicException when the record is not persisted yet or has no channel

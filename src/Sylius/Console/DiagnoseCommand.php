@@ -20,7 +20,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * Makes no API call and no write, and prints no secret: no token, login, encryption key or account key; hosts, channel
  * codes, key file path and adapter class names only. With --require-shared-stores (several application servers) a
  * server-local lock or cache store is an error and an unrecognised one a warning. Exit code: 0 when no check ended
- * with an error (warnings are fine), 1 when at least one did.
+ * with an error (warnings are fine), 1 when at least one did; with --fail-on-warning a warning also gives 1
+ * (an unknown result never does).
  *
  * @internal
  */
@@ -38,11 +39,14 @@ final class DiagnoseCommand extends Command
     {
         $this
             ->addOption('require-shared-stores', null, InputOption::VALUE_NONE, 'For deployments with several application servers: a local lock or cache store is an error, an unrecognised one a warning.')
+            ->addOption('fail-on-warning', null, InputOption::VALUE_NONE, 'Exit with 1 also when a check ended with a warning (an unknown result does not count).')
             ->setHelp(<<<'HELP'
                 Checks transport and URL policy, the encryption key, each channel's settings, the status sync cron
                 and whether the lock and cache stores are shared between servers. Nothing is sent and nothing is written.
 
                   php bin/console polkurier:diagnose --require-shared-stores
+
+                Exit code: 0 without errors, 1 with at least one error; --fail-on-warning makes a warning exit with 1 too.
                 HELP);
     }
 
@@ -64,6 +68,11 @@ final class DiagnoseCommand extends Command
         );
         if ($report->hasErrors()) {
             $io->error($summary);
+
+            return Command::FAILURE;
+        }
+        if ((bool) $input->getOption('fail-on-warning') && $report->count(CheckStatus::Warning) > 0) {
+            $io->warning($summary);
 
             return Command::FAILURE;
         }

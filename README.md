@@ -5,9 +5,8 @@
 Integracja [Polkurier.pl](https://www.polkurier.pl) dla sklepów [Sylius](https://sylius.com): tworzenie przesyłek
 z zamówień, mapowanie metod dostawy na usługi przewoźników, etykiety i śledzenie przesyłek.
 
-> **Wersja przedpremierowa 0.2.0.** To wydanie kandydujące i próba generalna przed wersją 1.0.0: sprawdza cały
-> łańcuch dystrybucji i instalację w świeżym sklepie. Plugin ma status
-> przedpremierowy: wersja 1.0.0 powstanie dopiero po sprawdzeniu 0.2.x. Zmiany w wersjach: [`CHANGELOG.md`](CHANGELOG.md).
+> **Wersja przedpremierowa 0.3.0.** Plugin ma status przedpremierowy: wersja 1.0.0 powstanie dopiero po sprawdzeniu
+> 0.3.x w świeżym sklepie i na testowym API. Przed aktualizacją z 0.2.0 przeczytaj [`UPGRADE.md`](UPGRADE.md). Zmiany w wersjach: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Wymagania
 
@@ -23,10 +22,10 @@ Rozszerzenia PHP (źródło: `composer.lock` pluginu i jego zależności — Syl
 Halite; lista zweryfikowana dla wersji z lockfile, nie dla każdej przyszłej wersji zależności):
 
 - **wymagane** (Composer odmówi instalacji bez nich): `ctype`, `dom`, `exif`, `fileinfo`, `filter`, `gd`, `hash`,
-  `intl`, `json`, `mbstring`, `simplexml`, `sodium` (szyfrowanie tokenów API przez Halite), `xml`, a dla
-  połączenia z bazą `pdo_mysql`;
-- **zalecane**: `curl` (szybszy i pewniejszy klient HTTP Symfony i Guzzle niż strumienie PHP), `openssl`
-  (TLS, JWT), `opcache` (wydajność produkcji), `apcu` (cache aplikacji) oraz `iconv`.
+  `intl`, `json`, `mbstring`, `openssl` (JWT w Sylius: `lcobucci/jwt`, `lexik/jwt-authentication-bundle`; także
+  TLS), `simplexml`, `sodium` (szyfrowanie tokenów API przez Halite), `xml`, a dla połączenia z bazą `pdo_mysql`;
+- **zalecane**: `curl` (szybszy i pewniejszy klient HTTP Symfony i Guzzle niż strumienie PHP), `opcache`
+  (wydajność produkcji), `apcu` (cache aplikacji) oraz `iconv`.
 
 Brak `sodium` oznacza brak możliwości zapisania tokenu (patrz [Rozwiązywanie problemów](#rozwiązywanie-problemów)).
 
@@ -37,7 +36,7 @@ composer require polkurier/sylius-plugin
 ```
 
 Plugin nie ma własnej recepty Symfony Flex, więc kroki 2–3 wykonaj ręcznie (tak samo robi to aplikacja testowa
-pluginu w `tests/TestApplication/config`):
+w repozytorium deweloperskim pluginu, `tests/TestApplication/config`; katalogu `tests/` nie ma w paczce Composera):
 
 1. Sprawdź rejestrację bundla w `config/bundles.php` aplikacji sklepu. W sklepie z Symfony Flex (tak jest
    w Sylius-Standard) `composer require` dopisuje ten wpis sam (recepta generowana automatycznie); bez Flex dodaj
@@ -47,7 +46,8 @@ pluginu w `tests/TestApplication/config`):
    Polkurier\SyliusPlugin\PolkurierSyliusPlugin::class => ['all' => true],
    ```
 
-2. Zaimportuj konfigurację pluginu (m.in. elementy panelu administracyjnego i migracje), np. w
+2. Zaimportuj konfigurację pluginu (hooki Twig panelu administracyjnego i bloku punktu odbioru w sklepie;
+   migracje bundle rejestruje sam), np. w
    `config/packages/polkurier_sylius.yaml`:
 
    ```yaml
@@ -126,6 +126,19 @@ zmiany: `CHANGELOG.md`).
 Plugin działa domyślnie w trybie `mock`: nie łączy się z Polkurier, a wyniki (np. test połączenia) są oznaczone
 jako symulowane.
 
+Kanał konfiguruje się w sekcji **Polkurier** panelu, zwykle w tej kolejności:
+
+1. wymagane do utworzenia Zlecenia: [konto Polkurier](#konto-polkurier-per-kanał-panel-administracyjny),
+   [mapowanie metod dostawy](#mapowanie-metod-dostawy-na-usługi-polkurier), [nadawca](#nadawcy)
+   i [szablon paczki](#szablony-paczek);
+2. przy pobraniu: [metody płatności za pobraniem](#płatności-za-pobraniem) i [konto bankowe](#konta-bankowe);
+3. opcjonalnie: [ustawienia wysyłki](#ustawienia-wysyłki) (bez nich obowiązują wartości wbudowane)
+   i [adres na etykiecie](#adresy-na-etykiecie).
+
+Nadawcy, szablony paczek, konta bankowe, adresy na etykiecie i ustawienia wysyłki należą do kanału, a nie do
+środowiska: przełączenie sandbox ↔ produkcja ich nie zmienia. Kanału rekordu nie można zmienić po zapisie, a nazwa
+musi być unikalna w kanale (do 64 znaków). Listy tych ekranów filtruje się po kanale.
+
 ### Konto Polkurier per kanał (panel administracyjny)
 
 **Polkurier → Konta API Polkurier** w panelu Sylius. Każdy kanał ma własne ustawienia z dwoma niezależnymi profilami,
@@ -135,11 +148,14 @@ jako symulowane.
   przy każdym przełączeniu i kompletnego profilu produkcyjnego; plugin nigdy nie przełącza środowiska sam;
 - token jest polem tylko do zapisu: puste pole zachowuje zapisany token, wpisany token go zastępuje, a osobny
   checkbox usuwa; token nie jest wyświetlany ani zwracany przez formularz;
+- gdy ustawienia kanału zapisał w międzyczasie inny administrator, zapis starszego formularza jest odrzucany
+  (komunikat i formularz z aktualnymi wartościami); nic nie zostaje nadpisane po cichu. Tak samo działają formularze
+  nadawców, szablonów paczek, kont bankowych, adresów na etykiecie, mapowań metod dostawy i ustawień wysyłki;
 - adres API musi mieć dokładnie schemat, host i port jednego z `default_urls` albo wskazywać wpis
   z `additional_allowed_hosts` (`host` lub `host:port`) i używać https; http tylko dla dodatkowych hostów
   przy `allow_insecure_http: true`;
-- **Test połączenia** sprawdza zapisany profil wybranego środowiska (`heartbeat`, potem `test_auth_api`) —
-  wyłącznie metody tylko do odczytu; w trybie `mock` wynik jest wyraźnie oznaczony jako symulacja;
+- karta **Test połączenia** (przyciski **Testuj profil sandbox** i **Testuj profil produkcyjny**) sprawdza zapisany
+  profil wybranego środowiska (`heartbeat`, potem `test_auth_api`) — wyłącznie metody tylko do odczytu; w trybie `mock` wynik jest wyraźnie oznaczony jako symulacja;
 - usunięcie kanału usuwa jego ustawienia Polkurier razem z tokenami;
 - zmiany środowiska i poświadczeń trafiają do logu na kanale `polkurier` (bez wartości).
 
@@ -173,7 +189,7 @@ zamówienia w panelu (ze znacznikami „symulacja” i „Sandbox”). Oba bloki
 pod hookami `sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list`
 i `sylius_admin.order.show.content.sections.shipments.item.general`; sklep może je wyłączyć przez `enabled: false`.
 
-1. W ustawieniach Polkurier kanału kliknij **Pobierz usługi** dla konta sandbox i/lub produkcyjnego. Listę usług
+1. W ustawieniach Polkurier kanału kliknij **Pobierz usługi (sandbox)** i/lub **Pobierz usługi (produkcja)**. Listę usług
    pobiera wyłącznie ten przycisk (żądanie tylko do odczytu); wyświetlanie panelu nigdy nie łączy się z Polkurier.
    Pobrana lista jest przechowywana w puli cache (`carrier_catalog`) osobno dla każdego konta i oznaczana jako
    nieaktualna po `stale_after`.
@@ -196,6 +212,89 @@ bez punktu pokazuje błąd). Oznaczenia **metoda wyłączona**,
 **metoda zarchiwizowana** i **metoda odpięta od kanału** ostrzegają, że mapowanie zostało, choć metoda nie jest
 już oferowana; **nieznana mapa punktów** oznacza usługę, której dostawcy mapy plugin nie zna (np. po usunięciu
 wpisu z `additional_point_services`). Usunięcie kanału lub metody dostawy usuwa jej mapowanie.
+
+### Nadawcy
+
+**Polkurier → Nadawcy**. Adres nadawcy trafia do szkicu każdej przesyłki kanału; w szkicu można wybrać innego
+nadawcę tego samego kanału. Kanał bez nadawcy daje w szkicu błąd, który blokuje utworzenie Zlecenia.
+
+- **Nadawca domyślny.** Kanał z nadawcami ma zawsze dokładnie jednego domyślnego: pierwszy zapisany staje się nim
+  sam, zaznaczenie **Domyślny nadawca kanału** przy innym przenosi na niego tę rolę, a jedynego domyślnego nie da się
+  odznaczyć. Po usunięciu domyślnego rolę przejmuje najstarszy pozostały nadawca kanału. Szkic, w którym wybrano
+  usuniętego nadawcę, wraca do domyślnego i pokazuje ostrzeżenie.
+- **Dane.** Osoba kontaktowa, ulica, numer domu, kod pocztowy, miejscowość, e-mail i telefon są wymagane. Ulica
+  z numerem domu i lokalu musi się zmieścić w 35 znakach, polski kod pocztowy ma format `NN-NNN`, a polski telefon
+  9 cyfr (z prefiksem `+48` lub bez). Lista nadawców nie pokazuje osoby, e-maila, telefonu ani ulicy.
+- **Punkt nadania** (opcjonalnie). **Sieć punktu nadania** i **Identyfikator punktu nadania** podaje się razem.
+  Na stronie edycji zapisanego nadawcy karta **Punkt nadania** ma przycisk **Potwierdź punkt**, który sprawdza
+  zapisany punkt w Polkurier. Potwierdzenie obowiązuje tylko w transporcie i środowisku, w którym go dokonano
+  (np. „API Polkurier, sandbox”), a zapis zmienionego punktu lub sieci je zeruje; potwierdzenie w trybie `mock`
+  jest symulacją. Punkt trafia do Zlecenia tylko przy usłudze, która przyjmuje punkt nadania tej sieci — przy innej
+  plugin go pomija. Niepotwierdzony punkt daje w szkicu ostrzeżenie, które nie blokuje.
+
+### Szablony paczek
+
+**Polkurier → Szablony paczek**. Szablon opisuje paczkę, od której zaczyna się szkic: **Typ przesyłki** (koperta,
+paczka, paleta), **Typ opakowania**, wymiary w pełnych centymetrach (do 1000 cm) i wagę w kilogramach (do 2000 kg);
+wymiary i waga muszą być większe od zera. Szablon domyślny działa jak nadawca domyślny (pierwszy zapisany,
+zaznaczenie **Domyślny szablon kanału**, najstarszy pozostały po usunięciu domyślnego).
+
+Szkic bierze z domyślnego szablonu wymiary i typ opakowania. Wagę liczy z zamówienia jako sumę wag wariantów
+produktów, gdy każda sztuka ma wagę („suma wariantów produktów”), a w przeciwnym razie bierze ją z szablonu
+(„waga z szablonu paczki”). Wagi produktów są czytane w jednostce z [ustawień wysyłki](#ustawienia-wysyłki). Kanał
+bez szablonu daje w szkicu błąd paczek, chyba że paczki wpisano w szkicu ręcznie (**Dodaj paczkę**).
+
+### Płatności za pobraniem
+
+**Polkurier → Płatności za pobraniem**. Oznacz w każdym kanale metody płatności Sylius, przy których kurier pobiera
+należność (np. „Płatność przy odbiorze”). Plugin nie zgaduje tego po nazwie ani bramce metody: bez oznaczenia szkic
+zamówienia opłacanego przy odbiorze nie ma pobrania. `polkurier:diagnose` ostrzega (`cod.<KANAŁ>`), gdy kanał
+z ustawieniami Polkurier nie ma żadnej oznaczonej metody.
+
+### Konta bankowe
+
+**Polkurier → Konta bankowe**. Rachunek, na który Polkurier wypłaca pobrania. Jest potrzebny, gdy sposób zwrotu
+pobrania to **Przelew na konto** — wartość wbudowana, zmienia się ją w [ustawieniach wysyłki](#ustawienia-wysyłki).
+Bez rachunku szkic z takim pobraniem ma błąd. Pole szkicu **Rachunek do wypłaty pobrania** pozwala wybrać inne konto
+kanału; bez wyboru obowiązuje konto domyślne.
+
+- **Numer konta**: polski NRB (26 cyfr) albo IBAN z prefiksem `PL`; spacje są dozwolone, cyfry kontrolne są
+  sprawdzane. Numer jest zapisywany bez spacji, a lista kont pokazuje go zamaskowany.
+- Konto domyślne działa jak nadawca domyślny (zaznaczenie **Domyślne konto kanału**).
+
+### Adresy na etykiecie
+
+**Polkurier → Adresy na etykiecie**. Adres drukowany na etykiecie zamiast prawdziwego adresu nadawcy. **Każda
+przesyłka, która go używa, zamawia płatną usługę Polkurier** (według cennika Polkurier). Adres nie ma flagi
+domyślnej: działa dopiero po wyborze w [ustawieniach wysyłki](#ustawienia-wysyłki) kanału albo w szkicu (pole
+**Adres na etykiecie**; **Brak (drukuj adres nadawcy)** wyłącza go dla danej przesyłki).
+
+- Adres dotyczy wyłącznie Polski. Pola i limity są jak u nadawcy, z dwiema różnicami: ulica z numerami może mieć
+  40 znaków, a formularz nie ma kraju.
+- Gdy wybrana usługa nie obsługuje adresu na etykiecie albo wybrany adres usunięto, szkic ma błąd.
+- Adresu wskazanego w ustawieniach wysyłki kanału nie można usunąć — najpierw wybierz tam inny albo żaden. Adres
+  wybrany tylko w szkicach można usunąć; te szkice mają wtedy błąd do czasu wyboru innego adresu.
+
+### Ustawienia wysyłki
+
+**Polkurier → Ustawienia wysyłki**. Wartości, od których startuje każdy szkic kanału; w szkicu można je zmienić.
+Kanał ma najwyżej jeden wiersz ustawień. Bez niego (także po jego usunięciu) obowiązują wartości wbudowane:
+kilogramy, opis `Zamowienie {number}`, bez ubezpieczenia, bez usług dodatkowych i bez adresu na etykiecie,
+pobranie rozliczane standardowo i zwracane przelewem.
+
+- **Jednostka wagi produktów** — kilogramy albo gramy, w jakich sklep wpisuje wagi wariantów. Zła jednostka mnoży
+  albo dzieli wagę każdej paczki przez 1000.
+- **Termin rozliczenia pobrania** (**Standardowy**, **1 dzień roboczy (dopłata)**, **4 dni robocze (dopłata)**)
+  i **Sposób zwrotu pobrania** (**Przelew na konto**, **Przekaz pocztowy**, **Skrzynka pobraniowa (MB)**). Przelew
+  wymaga [konta bankowego](#konta-bankowe).
+- **Szablon opisu zawartości** — `{number}` wstawia numer zamówienia. Polskie litery są zamieniane na litery bez
+  ogonków, inne znaki spoza ASCII są odrzucane; opis z dziewięciocyfrowym numerem musi się zmieścić w 30 bajtach.
+- **Domyślne ubezpieczenie** — **Brak**, **Wartość zamówienia** albo **Stała kwota** (większa od zera, najwyżej
+  1 000 000 zł).
+- **Domyślne usługi dodatkowe** — **Powiadomienie SMS dla odbiorcy** i **Kurier z etykietą**, obie płatne. SMS jest
+  pomijany, gdy odbiorca nie ma polskiego numeru komórkowego, oraz dla krajowych usług UPS i UPS Access Point,
+  które przyjmują flagę SMS, ale niczego nie wysyłają.
+- **Adres na etykiecie** — [adres](#adresy-na-etykiecie) tego kanału, który dostaje każdy szkic (płatna usługa).
 
 ### Punkt odbioru w checkout
 
@@ -244,17 +343,20 @@ Status utworzonych Zleceń (i numer listu przewozowego, jeśli Polkurier nada go
 */15 * * * * www-data cd /var/www/shop && php bin/console polkurier:shipments:sync-statuses --no-interaction --env=prod
 ```
 
-- Jedno Zlecenie jest sprawdzane najwyżej raz na godzinę (rzadziej, gdy jest starsze), aż zostanie doręczone,
-  anulowane albo skończy 45 dni. Ręczne „Odśwież status” w panelu działa niezależnie od polecenia.
+- Jedno Zlecenie jest sprawdzane najwyżej raz na godzinę (rzadziej, gdy jest starsze), aż zostanie anulowane, skończy 45 dni
+  albo doręczenie potwierdzą dwa odczyty kontrolne (24 i 72 godziny po pierwszym statusie „doręczone”). Ręczne „Odśwież status” w panelu działa niezależnie od polecenia.
 - Przebieg trwa najwyżej `status_sync.time_limit` sekund, sprawdza najwyżej `status_sync.batch_limit` Zleceń
   i wysyła najwyżej `status_sync.requests_per_minute` żądań na minutę. Drugi przebieg uruchomiony w trakcie
   pierwszego kończy się od razu. Na transporcie `mock` polecenie sprawdza tylko Zlecenia symulowane, bez ruchu sieciowego.
 - Odpowiedź 429 albo pięć kolejnych błędów połączenia wstrzymuje wywołania do danego hosta API do końca przebiegu;
   błąd uwierzytelnienia wstrzymuje dany kanał i środowisko (sprawdź dane konta w panelu).
+- Ustawienie `status_sync.time_limit` przyjmuje 10–3600 s, a opcja `--time-limit` 1–3600 s.
 - Opcje: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=KOD`, `--environment=sandbox|production`,
   `--dry-run` (tylko liczy Zlecenia do sprawdzenia per kanał i środowisko; bez wywołań API i zapisów).
 - Kod wyjścia: `0` przy każdym zwykłym zakończeniu (także limit czasu, wyłączona synchronizacja, trwający przebieg),
-  `1` gdy wyniku nie udało się zapisać w bazie (szczegóły na kanale logów `polkurier`), `2` przy błędnych opcjach.
+  `1` gdy wyniku nie udało się zapisać w bazie (szczegóły na kanale logów `polkurier`), `2` przy błędnych opcjach,
+  `3` gdy przebieg wstrzymał host (limit 429 albo seria błędów) lub profil kanału (błąd uwierzytelnienia) — Zlecenia
+  tego hosta lub profilu nie zostały sprawdzone. Pojedyncze nieudane sprawdzenia nie zmieniają kodu `0`.
 - Każdy przebieg jest zapisywany w tabeli `polkurier_status_sync_run` (czas, powód zakończenia, liczniki,
   wstrzymane hosty; wiersze starsze niż 30 dni są usuwane przy kolejnym zapisie). Karta statusu Zlecenia w panelu
   pokazuje ostatni przebieg i ostrzega, gdy od 3 godzin żaden się nie zakończył — zwykle oznacza to brak crona.
@@ -263,7 +365,8 @@ Status utworzonych Zleceń (i numer listu przewozowego, jeśli Polkurier nada go
   statusu przenosi je do historii anulowanych Zleceń i przywraca szkic przesyłki (bez wywołania API).
 - Zamiast crona można użyć Symfony Scheduler: zadanie `RecurringMessage::every('15 minutes', new RunCommandMessage('polkurier:shipments:sync-statuses --no-interaction'))`
   w harmonogramie aplikacji sklepu (wymaga `symfony/scheduler` i działającego `messenger:consume`). Plugin nie
-  rejestruje własnego harmonogramu.
+  rejestruje własnego harmonogramu. `RunCommandMessage` domyślnie rzuca wyjątek przy niezerowym kodzie wyjścia, także
+  przy `3`; jeśli wstrzymany host nie ma kończyć się błędem wiadomości, użyj `new RunCommandMessage('…', throwOnFailure: false)`.
 
 ### Ustawienia instalacji
 
@@ -275,7 +378,7 @@ Poniższe ustawienia dotyczą całej instalacji.
 polkurier_sylius:
     transport: mock               # mock (domyślnie) | http — http łączy się z prawdziwym API
     order_submission:             # tworzenie Zleceń (create_order) w prawdziwym API
-        enabled: false            # transport http tworzy Zlecenia tylko po włączeniu; mock zawsze symuluje
+        enabled: true             # false wyłącza tworzenie Zleceń w całej instalacji; mock zawsze symuluje
         application_id: 'ea51f8ec-e0e6-4681-8a6d-ca4e98907b9d' # external_application_id wysyłany z każdym create_order: 1–50 liter, cyfr lub myślników, stały dla instalacji
     timeouts:
         connect: 5                # s, 0.1–30, nie więcej niż total
@@ -309,7 +412,7 @@ polkurier_sylius:
         cache_pool: cache.app     # pula PSR-6 na pobrane listy przewoźników (per konto, 30 dni)
         stale_after: 86400        # s, 60–2592000; po tym czasie panel prosi o odświeżenie listy
     pickup_windows:
-        auto_fetch: true          # szkic przesyłki sam pobiera godziny podjazdu kuriera po otwarciu (cache 30 min, po porażce przerwa 300 s); false: tylko przycisk „Pobierz godziny podjazdu”
+        auto_fetch: true          # szkic przesyłki sam pobiera godziny podjazdu kuriera po otwarciu (cache 30 min, po porażce przerwa 300 s); false: tylko przycisk „Pobierz terminy odbioru”
     additional_point_services: {} # usługi z punktem odbiorcy spoza wbudowanej tabeli: {KOD_USŁUGI: DOSTAWCA_MAPY}
     default_urls:                 # proponowane URL-e profili; dozwolone wyłącznie z tym samym schematem i portem
         sandbox: 'https://api-sandbox.polkurier.pl'
@@ -330,7 +433,8 @@ polkurier_sylius:
 ```
 <!-- polkurier-config-reference:end -->
 
-Blok między znacznikami jest pilnowany testem (`tests/Unit/Documentation/ReadmeConfigurationDriftTest.php`):
+Blok między znacznikami jest pilnowany testem w repozytorium deweloperskim
+(`tests/Unit/Documentation/ReadmeConfigurationDriftTest.php`, poza paczką Composera):
 drzewo kluczy i wartości domyślne muszą zgadzać się z `src/DependencyInjection/Configuration.php`. Zmieniając
 konfigurację, popraw oba miejsca.
 
@@ -339,7 +443,7 @@ konfigurację, popraw oba miejsca.
   dzielą adres proxy i jego limit (`php bin/console polkurier:diagnose` ostrzega przy pustym `trusted_proxies`). Adresy IPv6 są
   liczone per /64 oraz zbiorczo per /56 (`client_lookups.network_limit`); transport `mock` nie jest limitowany.
   Po przekroczeniu czasu połączenia z API wyszukiwanie punktów danego konta robi 30-sekundową przerwę bez wywołań.
-- **Domyślny budżet konta (zmiana w 1.0):** `checkout.account_budget` bez wpisu to 60 % `shop_budget`. Sklep z jednym
+- **Domyślny budżet konta (zmiana w 0.2.0):** `checkout.account_budget` bez wpisu to 60 % `shop_budget`. Sklep z jednym
   kontem Polkurier może więc wykorzystać w checkoucie tylko tyle; ustaw `account_budget` jawnie albo `0`, aby wyłączyć limit konta.
 - **Kilka serwerów aplikacji:** opcje `cache_pool` (także `checkout.cache_pool`) i `lock_factory` muszą wskazywać magazyn współdzielony przez wszystkie
   serwery (np. Redis). Domyślne `cache.app` i `lock.factory` są lokalne — każdy serwer liczyłby limit osobno,
@@ -400,29 +504,38 @@ a przy każdej utworzonej przesyłce osobny przycisk etykiety. Tworzenie, anulow
 statusu to osobne, jawne akcje (formularze POST z tokenem CSRF); Zlecenie nie powstaje samo po złożeniu zamówienia.
 Wyświetlenie strony szkicu ani strony Zlecenia nie tworzy ani nie zmienia niczego w Polkurier — wyjątkiem jest
 automatyczne pobranie godzin podjazdu kuriera po otwarciu szkicu (`pickup_windows.auto_fetch`, tylko odczyt).
+`create_order` niesie stałe pole `platform` identyfikujące wtyczkę (`pl.polkurier.sylius`), dzięki czemu Zlecenia są
+w Polkurier przypisane do wtyczki Sylius.
 
 1. **Szkic.** W karcie przesyłki kliknij **Otwórz szkic Polkurier** (dla przesyłki już oznaczonej jako wysłana:
-   **Przygotuj Zlecenie Polkurier**). Szkic jest wyliczany z zamówienia: usługa z mapowania metody dostawy, nadawca,
-   odbiorca, paczki, pobranie z metody płatności, punkt odbioru wybrany przez klienta. Plugin pozwala utworzyć Zlecenie
+   **Przygotuj Zlecenie Polkurier**). Szkic jest wyliczany z zamówienia i konfiguracji kanału: usługa z mapowania
+   metody dostawy, [nadawca](#nadawcy), odbiorca, paczki ([szablon paczki](#szablony-paczek)), pobranie z metody
+   płatności, punkt odbioru wybrany przez klienta oraz [ustawienia wysyłki](#ustawienia-wysyłki). Plugin pozwala utworzyć Zlecenie
    tylko dla zamówienia w stanie „nowe” lub „zrealizowane” i przesyłki „gotowej” lub „wysłanej”; w innych stanach
    szkic jest tylko do odczytu. Sekcja **Problemy** wypisuje braki i błędy; Zlecenie można utworzyć dopiero, gdy
-   nie ma błędów (ostrzeżenia, np. zamówienie nieopłacone, nie blokują).
+   nie ma błędów (ostrzeżenia nie blokują; zamówienie nieopłacone bez pobrania wymaga potwierdzenia, krok 4).
 2. **Edycja.** Formularz szkicu pozwala zmienić m.in. usługę, nadawcę, ulicę odbiorcy, paczki (**Dodaj paczkę**),
-   pobranie, ubezpieczenie, usługi dodatkowe i pola przewoźnika, adres na etykiecie oraz odbiór przez kuriera
+   pobranie, ubezpieczenie, usługi dodatkowe i pola przewoźnika, [adres na etykiecie](#adresy-na-etykiecie) oraz odbiór przez kuriera
    (**Pobierz terminy odbioru**, **Zapisz odbiór**) i punkt odbioru odbiorcy (**Sprawdź i zapisz punkt**; punkt jest
    sprawdzany w Polkurier). **Zapisz szkic** zapisuje zmiany; **Przywróć** (przy sekcji) i **Przywróć wartości z zamówienia**
-   wracają do danych zamówienia. Zmienione sekcje są oznaczone „Edytowany”. Gdy zamówienie z pobraniem ma kilka
+   wracają do danych zamówienia. Zmienione sekcje są oznaczone „Edytowany”. Usługi dodatkowe (płatne) to: dwa SMS-y
+   do odbiorcy (po nadaniu i przy wydaniu do doręczenia; oba wymagają polskiego numeru komórkowego i nie są dostępne
+   dla UPS), kurier z etykietą, dostawa weekendowa (tylko Paczkomat InPost, od czwartku 18:00 do piątku 18:00), zwrot
+   dokumentów, wniesienie przesyłki, dostawa w sobotę, powiadomienie telefoniczne odbiorcy, opony, doręczenie do rąk
+   własnych i „ostrożnie”. Szkic oferuje tylko usługi, które przewoźnik zgłasza jako dostępne; SMS-ów lista
+   przewoźnika nie raportuje, więc decyduje Polkurier. Gdy zamówienie z pobraniem ma kilka
    przesyłek, kwotę pobrania trzeba wpisać ręcznie dla każdej z nich (inaczej szkic ma błąd „Zamówienie ma kilka
    przesyłek; każda dostałaby kwotę całego zamówienia…”).
 3. **Wycena.** **Zapisz i wyceń** (lub **Wyceń** przy szkicu tylko do odczytu) pyta Polkurier o cenę zapisanego
    szkicu; **Porównaj ceny** wycenia go każdą usługą konta (ceny orientacyjne), a **Wybierz** przy usłudze
    podstawia ją do szkicu. Wycena jest dostępna, gdy szkic ma kompletne dane.
 4. **Utworzenie Zlecenia.** **Zapisz i utwórz Zlecenie…** (przycisk jest tylko wtedy, gdy szkic nie ma błędów, a tworzenie
-   jest włączone: transport `mock` albo `http` z `order_submission.enabled: true`) otwiera stronę potwierdzenia
+   nie zostało wyłączone przez `order_submission.enabled: false`) otwiera stronę potwierdzenia
    z podsumowaniem tego, co zostanie wysłane, i ostrzeżeniem środowiska („PRODUKCJA: to utworzy prawdziwe, płatne
    Zlecenie Polkurier.”). Przycisk **Utwórz Zlecenie** wysyła żądanie jednorazowo; plugin nigdy nie ponawia go
    automatycznie. Dla przesyłki już oznaczonej w Sylius jako wysłana trzeba dodatkowo zaznaczyć potwierdzenie, że
-   paczka nie została nadana inną drogą. Po utworzeniu strona **Przesyłka Polkurier** pokazuje numer Zlecenia, listy
+   paczka nie została nadana inną drogą, a dla zamówienia nieopłaconego bez pobrania — że kurier nie pobierze należności
+   (szkic pokazuje wtedy czerwony alert z metodą płatności). Po utworzeniu strona **Przesyłka Polkurier** pokazuje numer Zlecenia, listy
    przewozowe, cenę, link śledzenia i próby (z identyfikatorem korelacji). Plugin nie zmienia stanu przesyłki ani
    zamówienia w Sylius; list przewozowy zapisuje w polu śledzenia przesyłki Sylius tylko wtedy, gdy jest puste, i nigdy
    go nie nadpisuje (przy innym numerze zostaje numer Sylius, a przycisk **Zapisz numer w Sylius** zapisuje numer
@@ -435,7 +548,7 @@ automatyczne pobranie godzin podjazdu kuriera po otwarciu szkicu (`pickup_window
    zwraca (anulowane Zlecenie, Zlecenie innego konta, etykieta jeszcze niegotowa), kończy się komunikatem
    „niedostępna”.
 6. **Status.** Karta **Status w Polkurier** pokazuje ostatni znany status (`O`, `P`, `OC`, `WP`, `D`, `Z`, `W`, `A`
-   z polskimi opisami). **Odśwież status** sprawdza go od razu (najwyżej raz na 60 s dla jednego Zlecenia); poza tym
+   z opisami w języku panelu). **Odśwież status** sprawdza go od razu (najwyżej raz na 60 s dla jednego Zlecenia); poza tym
    statusy odświeża cron ([Automatyczne sprawdzanie statusów Zleceń](#automatyczne-sprawdzanie-statusów-zleceń)).
 7. **Anulowanie.** **Anuluj Zlecenie** otwiera stronę potwierdzenia: zaznacz „Potwierdzam, że chcę anulować to Zlecenie
    Polkurier.” i kliknij **Anuluj Zlecenie Polkurier**. Anulowanie w Polkurier może nie dotrzeć do przewoźnika
@@ -458,19 +571,34 @@ automatyczne pobranie godzin podjazdu kuriera po otwarciu szkicu (`pickup_window
 Lista prób wywołań API per przesyłka: **Polkurier → Dziennik operacji** ([Diagnostyka](#diagnostyka)). Akcje na
 przesyłce wymagają roli administratora; zakres uprawnień: [Polityka zgodności](#polityka-zgodności).
 
+### Lista Zleceń
+
+**Polkurier → Zlecenia** to przegląd przesyłek Polkurier wszystkich kanałów, tylko do odczytu (od najnowszych).
+Akcje wykonuje się na stronie przesyłki, do której prowadzi numer zamówienia z listy.
+
+- Kolumny: kanał, środowisko, **Stan**, **Numer Zlecenia Polkurier**, listy przewozowe, **Status Polkurier**, ostatnie
+  i następne sprawdzenie statusu oraz **Symulowane** (przesyłka z transportu `mock`).
+- Stany: **Szkic**, **Wysyłanie**, **Utworzone**, **Nieznany wynik**, **Anulowanie w toku**, **Nieznany wynik
+  anulowania**, **Anulowane**; co zrobić w stanach niepewnych — kroki 8 i 9 powyżej.
+- Filtry: kanał, środowisko, stan, status Polkurier, symulowane, zakres dat utworzenia, **Numer zamówienia**
+  i **Numer Zlecenia Polkurier**. Oba numery wyszukują tylko dokładną wartość, nie fragment.
+- Lista nie pokazuje danych odbiorcy.
+
 ## Przejście na produkcję
 
 Plugin domyślnie nie łączy się z Polkurier (`transport: mock`) i nie tworzy prawdziwych Zleceń. Przed uruchomieniem
 na produkcji sprawdź kolejno:
 
-1. **Transport i tworzenie Zleceń.** `polkurier_sylius.transport: http`, a do tworzenia prawdziwych Zleceń także
-   `order_submission.enabled: true`. Po przełączeniu z `mock` na `http` punkty symulowane zapisane w otwartych
+1. **Transport i tworzenie Zleceń.** `polkurier_sylius.transport: http`. Tworzenie Zleceń jest wtedy od razu aktywne
+   (`order_submission.enabled: true` domyślnie); `false` wyłącza je w całej instalacji. Po przełączeniu z `mock` na `http` punkty symulowane zapisane w otwartych
    koszykach przestają być ważne ([Punkt odbioru w checkout](#punkt-odbioru-w-checkout)).
 2. **Profil produkcyjny kanału i token.** W **Polkurier → Konta API Polkurier** uzupełnij dla każdego kanału profil
-   produkcyjny (adres API, login, token), sprawdź go przyciskiem **Test połączenia** albo poleceniem
+   produkcyjny (adres API, login, token), sprawdź go przyciskiem **Testuj profil produkcyjny** albo poleceniem
    `bin/console polkurier:connection:test --channel=KOD --environment=production`.
 3. **Przełączenie środowiska.** Plugin nigdy nie przełącza środowiska sam: wybierz produkcję w ustawieniach kanału
    i zaznacz potwierdzenie przy zapisie. Od tej chwili akcje na przesyłkach tworzą i anulują prawdziwe, płatne Zlecenia.
+   Potwierdzenia punktów nadania obowiązują w jednym transporcie i środowisku, więc potwierdź je ponownie
+   ([Nadawcy](#nadawcy)).
 4. **Klucz szyfrowania.** Plik klucza leży poza repozytorium i bazą, ale jest objęty kopią zapasową (bez niego tokeny
    są nie do odczytania); zalecany jest osobny klucz pluginu zamiast klucza płatności Sylius
    ([Klucz szyfrowania i rotacja](#klucz-szyfrowania-i-rotacja)). Zmiana klucza po zapisaniu tokenów wymaga polecenia
@@ -493,7 +621,10 @@ na produkcji sprawdź kolejno:
    sklep wysyła nagłówek CSP, dopuść host map i pozostałe źródła z tabeli w punkcie „Content Security Policy”
    sekcji [Ustawienia instalacji](#ustawienia-instalacji). Możesz też hostować pliki widżetu na własnym serwerze
    (`points_map.*.script` i `stylesheet` jako ścieżka na hoście sklepu), pamiętając o ich aktualizacji.
-10. **Kontrola końcowa.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=KOD`
+10. **Adres na etykiecie.** Na etykiecie pierwszego Zlecenia każdego przewoźnika sprawdź ulicę z numerem domu i lokalu
+    (wtyczka wysyła osobne pola `street`, `housenumber` i `flatnumber`; sposób składania ich przez każdego przewoźnika
+    nie jest potwierdzony).
+11. **Kontrola końcowa.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=KOD`
     dla każdego kanału oraz pierwsze Zlecenie na koncie sandbox przed przełączeniem na produkcję.
 
 ## Diagnostyka
@@ -505,7 +636,8 @@ W sekcji **Polkurier** w panelu Sylius:
 - **Dziennik operacji** — tylko do odczytu lista prób wywołań API per przesyłka (operacja, wynik, kategoria błędu,
   kody, `correlation_id`), bez danych osobowych i bez wolnego tekstu z odpowiedzi API;
 - **Stan integracji** — zbiorczy widok: transport (`mock` / `http`), środowisko i konto per kanał, ostatni
-  przebieg synchronizacji statusów, wstrzymane hosty API.
+  przebieg synchronizacji statusów, wstrzymane hosty API;
+- **Zlecenia** — przegląd przesyłek Polkurier ze stanem i statusem ([Lista Zleceń](#lista-zleceń)).
 
 ### Polecenia konsoli
 
@@ -514,7 +646,7 @@ Polecenia uruchamiaj jako użytkownik aplikacji (jak `www-data`); komunikaty i l
 | Polecenie | Cel |
 |---|---|
 | `polkurier:shipments:sync-statuses` | sprawdzanie statusów Zleceń z crona (opcje i kody wyjścia: [Automatyczne sprawdzanie statusów Zleceń](#automatyczne-sprawdzanie-statusów-zleceń)) |
-| `polkurier:diagnose [--require-shared-stores]` | kontrola konfiguracji instalacji, m.in. rodzaju magazynów blokad i pul cache (lokalny / współdzielony / nieznany), ustawienia `framework.trusted_proxies` (ostrzeżenie, gdy puste) i czytelności zapisanych tokenów aktualnym kluczem (`encryption.tokens`). Z `--require-shared-stores` magazyn lokalny jest błędem — użyj na instalacji z kilkoma serwerami aplikacji. Kod wyjścia `0` albo `1` przy błędach |
+| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | kontrola konfiguracji instalacji, m.in. rodzaju magazynów blokad i pul cache (lokalny / współdzielony / nieznany), ustawienia `framework.trusted_proxies` (ostrzeżenie, gdy puste), metod płatności oznaczonych jako pobranie w każdym kanale (`cod.<KANAŁ>`, ostrzeżenie, gdy brak) i czytelności zapisanych tokenów aktualnym kluczem (`encryption.tokens`). Z `--require-shared-stores` magazyn lokalny jest błędem — użyj na instalacji z kilkoma serwerami aplikacji. Kod wyjścia `0` albo `1` przy błędach; z `--fail-on-warning` także przy ostrzeżeniach (wynik „nieznany” się nie liczy). Na świeżej instalacji, przed pierwszym przebiegiem `sync-statuses`, sprawdzenie synchronizacji statusów jest ostrzeżeniem |
 | `polkurier:connection:test --channel=KOD [--environment=sandbox\|production]` | test połączenia zapisanego profilu kanału (`heartbeat`, `test_auth_api` — tylko odczyt); bez `--environment` aktywne środowisko kanału. Na transporcie `mock` wynik jest oznaczony jako symulacja. Kod wyjścia `0` (sukces), `1` (test nieudany), `2` (błędne opcje, nieznany kanał lub kanał bez ustawień Polkurier) |
 | `polkurier:retention:purge [--days=N] [--dry-run]` | retencja danych odbiorców i prób odczytu (patrz [Retencja danych](#retencja-danych)) |
 | `polkurier:encryption:rotate-key --new-key=ŚCIEŻKA [--dry-run]` | ponowne szyfrowanie tokenów nowym kluczem (patrz [Klucz szyfrowania i rotacja](#klucz-szyfrowania-i-rotacja)) |
@@ -536,6 +668,10 @@ monolog:
             max_files: 14
             channels: ['polkurier']
 ```
+
+Do alertów wystarczą: niezerowy kod wyjścia crona `polkurier:shipments:sync-statuses` (`1` lub `3`),
+`polkurier:diagnose --fail-on-warning` uruchamiane okresowo oraz wpisy od poziomu `warning` na kanale `polkurier`
+(np. osobny handler Monolog z `level: warning` i `channels: ['polkurier']` wysyłający powiadomienie).
 
 Zwykły handler `main` w sklepie nadal może zapisywać ten kanał; jeśli nie chcesz duplikatów, dodaj do niego
 `channels: ['!polkurier']`. Log nie rotuje się sam — bez `rotating_file` (albo `logrotate`) plik rośnie bez końca.
@@ -638,12 +774,14 @@ traktuj dostęp do pluginu jako dostęp do wszystkich kanałów.
 
 Kroki po `composer update polkurier/sylius-plugin` (i wersje niekompatybilne): [`UPGRADE.md`](UPGRADE.md).
 Zmiany w wersjach: [`CHANGELOG.md`](CHANGELOG.md). Zaktualizuj tylko ten pakiet (`composer update polkurier/sylius-plugin
---with-dependencies` w razie potrzeby), nie cały projekt.
+--with-dependencies` w razie potrzeby), nie cały projekt. Powrót do poprzedniej wersji opisuje sekcja „Wycofanie
+aktualizacji” w [`UPGRADE.md`](UPGRADE.md) (migracje cofa się przed zmianą pakietu).
 
 ## Odinstalowanie
 
 > **Uwaga: nieodwracalna utrata danych.** Usunięcie tabel kasuje konta Polkurier kanałów (zaszyfrowane tokeny),
-> mapowania metod dostawy, nadawców, szablony paczek, powiązania przesyłek ze Zleceniami Polkurier, historię prób
+> mapowania metod dostawy, nadawców, szablony paczek, konta bankowe, adresy na etykiecie, ustawienia wysyłki,
+> oznaczenia płatności za pobraniem, powiązania przesyłek ze Zleceniami Polkurier, historię prób
 > i przebiegów synchronizacji. Zrób kopię bazy przed rozpoczęciem. Samych Zleceń w Polkurier to nie anuluje.
 
 1. Wyłącz crony z `polkurier:shipments:sync-statuses` i `polkurier:retention:purge` oraz ewentualne zadanie Schedulera.
@@ -671,7 +809,7 @@ Zmiany w wersjach: [`CHANGELOG.md`](CHANGELOG.md). Zaktualizuj tylko ten pakiet 
 | Karta statusu Zlecenia ostrzega, że od 3 godzin nie zakończył się żaden przebieg; statusy się nie zmieniają | Nie działa cron (albo działa jako zły użytkownik / w złym środowisku). Uruchom ręcznie `bin/console polkurier:shipments:sync-statuses --dry-run`, sprawdź wpis crona i `status_sync.enabled` |
 | Statusy przestają się odświeżać, w logu odpowiedź 429 albo wstrzymany host | Bezpiecznik limitu API wstrzymuje host na co najmniej 60 s (do 15 min przy kolejnych odmowach) dla wszystkich kanałów sklepu; limit Polkurier liczy się na adres IP. Poczekaj; zmniejsz `status_sync.requests_per_minute`, jeśli ten sam adres IP obsługuje inne systemy |
 | Lista usług w mapowaniu jest pusta albo „niesprawdzona” po czyszczeniu cache | Pobrane listy przewoźników leżą w puli `carrier_catalog.cache_pool` (domyślnie `cache.app`), która ginie z cache aplikacji. Kliknij **Pobierz usługi** ponownie; w produkcji wskaż trwałą, współdzieloną pulę (np. Redis) |
-| Test połączenia zawsze „sukces”, ale nic nie dociera do Polkurier | Transport `mock` (domyślny) — wyniki są symulowane. Ustaw `polkurier_sylius.transport: http` i wyczyść cache; na `http` utworzenie Zlecenia wymaga dodatkowo `order_submission.enabled: true` |
+| Test połączenia zawsze „sukces”, ale nic nie dociera do Polkurier | Transport `mock` (domyślny) — wyniki są symulowane. Ustaw `polkurier_sylius.transport: http` i wyczyść cache |
 | Zapis tokenu w panelu kończy się błędem szyfrowania | Brak lub nieczytelny plik klucza (`polkurier_sylius.encryption.key_path`, domyślnie `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`) albo brak rozszerzenia `sodium`. Wygeneruj klucz: `bin/console sylius:payment:generate-key`; sprawdź prawa odczytu dla użytkownika aplikacji |
 | Zapisane tokeny nie dają się odczytać po zmianie serwera lub klucza | Użyty został inny klucz niż przy zapisie. Przywróć oryginalny plik klucza z kopii zapasowej albo wpisz tokeny ponownie |
 | Limit 429 i rozjazd limitów przy kilku serwerach aplikacji | `cache_pool` i `lock_factory` muszą wskazywać magazyn współdzielony; sprawdź `polkurier:diagnose --require-shared-stores` |

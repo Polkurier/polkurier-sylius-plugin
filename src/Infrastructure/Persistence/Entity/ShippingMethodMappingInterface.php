@@ -8,15 +8,18 @@ use Sylius\Component\Channel\Model\ChannelInterface;
 use Sylius\Component\Shipping\Model\ShippingMethodInterface;
 use Sylius\Resource\Model\ResourceInterface;
 use Sylius\Resource\Model\TimestampableInterface;
+use Sylius\Resource\Model\VersionedInterface;
 
 /**
  * Assignment of a Sylius shipping method in one channel to a Polkurier service delivering to a
  * recipient pickup point (ADR-0008) or to the door (ADR-0011 P8). Registered as the Sylius resource
  * "polkurier_sylius.shipping_method_mapping".
  *
+ * Versioned (Doctrine optimistic lock): an admin save based on an outdated version is refused (SEC-19).
+ *
  * @internal
  */
-interface ShippingMethodMappingInterface extends ResourceInterface, TimestampableInterface
+interface ShippingMethodMappingInterface extends ResourceInterface, TimestampableInterface, VersionedInterface
 {
     public function getChannel(): ?ChannelInterface;
 

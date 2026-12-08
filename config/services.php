@@ -165,7 +165,6 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Twig\BankAccountExtension;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\CarrierCatalogComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ChannelSettingsFormComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ConnectionTestComponent;
-use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\LiveSessionRelease;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ShipmentDraftPickupComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ShipmentDraftRecipientPointComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ShipmentDraftServiceComparisonComponent;
@@ -197,6 +196,7 @@ use Polkurier\SyliusPlugin\Sylius\Shop\Twig\Component\PickupPointComponent;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\PickupPointExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\PickupPointRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Validator\PickupPointChosenValidator;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Psr\Clock\ClockInterface;
 use Sylius\Bundle\UiBundle\Twig\Component\ResourceFormComponent;
 use Sylius\Component\Payment\Encryption\Encrypter;
@@ -249,7 +249,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([service('logger')])
         ->tag('monolog.logger', ['channel' => 'polkurier'])
         ->tag('doctrine.orm.entity_listener', ['entity' => ChannelSettings::class, 'event' => 'prePersist'])
-        ->tag('doctrine.orm.entity_listener', ['entity' => ChannelSettings::class, 'event' => 'preUpdate']);
+        ->tag('doctrine.orm.entity_listener', ['entity' => ChannelSettings::class, 'event' => 'postUpdate']);
 
     // Services delivering to a recipient pickup point and their map provider (ADR-0008, decision 4).
     $services->set('polkurier_sylius.point_service_registry', PointServiceRegistry::class)
@@ -508,6 +508,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(CartPickupPointSelector::class),
             service('security.csrf.token_manager'),
             service('polkurier_sylius.checkout.points_map_assets'),
+            service(LiveSessionRelease::class),
             service(SimulatedPickupPointCatalog::class)->nullOnInvalid(),
         ])
         ->call('setLiveResponder', [service('ux.live_component.live_responder')])
@@ -725,7 +726,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             ->tag('kernel.event_listener', ['event' => sprintf('polkurier_sylius.%s.post_delete', $resource), 'method' => 'onPostDelete']);
     }
 
-    // SEC-5: role gate on every polkurier_sylius_admin_* route; priority 7 = after the router (32) and the firewall (8).
+    // SEC-5: role gate on every polkurier_sylius_admin_* route and (comprehensive audit SEC-04) every
+    // polkurier_sylius_admin:* live component; priority 7 = after the router (32) and the firewall (8).
     $services->set(AdminRouteAccessListener::class)
         ->args([service('security.authorization_checker')])
         ->tag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'onKernelRequest', 'priority' => 7]);
@@ -1472,7 +1474,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ])
         ->tag('controller.service_arguments');
 
-    // Closes the admin session before a live action of the draft page calls the API (ADR-0014 W7b-D5).
+    // Closes the admin or customer session before a live action calls the API (ADR-0014 W7b-D5, ADR-0009).
     $services->set(LiveSessionRelease::class)
         ->args([service('request_stack')]);
 

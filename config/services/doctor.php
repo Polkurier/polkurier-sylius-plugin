@@ -7,12 +7,14 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 use Polkurier\SyliusPlugin\Application\Doctor\ChannelSettingsOverview;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\ApiUrlPolicyCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\ChannelSettingsCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\CodMappingCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\EncryptionKeyCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\StatusSyncCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\StoreCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\TokenReadabilityCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\TransportModeCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\TrustedProxiesCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\CodMappingOverview;
 use Polkurier\SyliusPlugin\Application\Doctor\RunDiagnostics;
 use Polkurier\SyliusPlugin\Application\Doctor\StoreClassifier;
 use Polkurier\SyliusPlugin\Application\Port\CredentialGaps;
@@ -20,6 +22,7 @@ use Polkurier\SyliusPlugin\Application\Port\StoredTokenStore;
 use Polkurier\SyliusPlugin\Application\Port\TokenCipher;
 use Polkurier\SyliusPlugin\Application\Status\StatusSyncHealthCheck;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineChannelSettingsOverview;
+use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCodMappingOverview;
 use Polkurier\SyliusPlugin\Sylius\Console\DiagnoseCommand;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -36,6 +39,13 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             param('polkurier_sylius.model.channel_settings.class'),
         ]);
     $services->alias(ChannelSettingsOverview::class, 'polkurier_sylius.channel_settings_overview');
+
+    $services->set('polkurier_sylius.cod_mapping_overview', DoctrineCodMappingOverview::class)
+        ->args([
+            service('doctrine.orm.entity_manager'),
+            param('polkurier_sylius.model.cod_payment_method.class'),
+        ]);
+    $services->alias(CodMappingOverview::class, 'polkurier_sylius.cod_mapping_overview');
 
     $services->set(StoreClassifier::class);
 
@@ -64,6 +74,11 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([
             service(ChannelSettingsOverview::class),
             service(CredentialGaps::class),
+        ]);
+    $services->set('polkurier_sylius.doctor.cod_mapping', CodMappingCheck::class)
+        ->args([
+            service(ChannelSettingsOverview::class),
+            service(CodMappingOverview::class),
         ]);
     $services->set('polkurier_sylius.doctor.status_sync', StatusSyncCheck::class)
         ->args([
@@ -100,6 +115,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             'encryption_key' => service('polkurier_sylius.doctor.encryption_key'),
             'token_readability' => service('polkurier_sylius.doctor.token_readability'),
             'channel_settings' => service('polkurier_sylius.doctor.channel_settings'),
+            'cod_mapping' => service('polkurier_sylius.doctor.cod_mapping'),
             'status_sync' => service('polkurier_sylius.doctor.status_sync'),
             'trusted_proxies' => service('polkurier_sylius.doctor.trusted_proxies'),
             ...$storeChecks,

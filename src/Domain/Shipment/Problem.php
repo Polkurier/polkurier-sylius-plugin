@@ -115,8 +115,9 @@ final class Problem
     public const UNSUPPORTED = 'unsupported';
 
     /**
-     * Request level (P13 S2): the recipient SMS notification needs a Polish mobile number of the recipient
-     * (service validator, `docs/api-contracts.md` Q25); reported on `courierservice.SMS_NOTIFICATION_RECIPIENT`.
+     * Request level (P13 S2): a recipient SMS notification needs a Polish mobile number of the recipient
+     * (service validator, `docs/api-contracts.md` Q25); reported on `courierservice.<code>` of each SMS service
+     * the request orders (AdditionalService::requiresRecipientMobile()).
      */
     public const RECIPIENT_NOT_MOBILE = 'recipient_not_mobile';
 

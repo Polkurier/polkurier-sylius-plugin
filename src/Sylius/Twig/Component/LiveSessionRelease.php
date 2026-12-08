@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component;
+namespace Polkurier\SyliusPlugin\Sylius\Twig\Component;
 
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
- * Closes the admin session before a live action calls the Polkurier API (ADR-0014 W7b-D5).
+ * Closes the current session (admin or customer) before a live action calls the Polkurier API (ADR-0014 W7b-D5, ADR-0009).
  *
- * Shared by the live islands of the shipment draft page (pickup windows, service comparison and quote): PHP sessions
- * are locked for the whole request, so without this every other request of the same administrator would wait up to
- * the API timeout. The session is saved, not destroyed; a later read (CSRF token in the template, a flash message)
- * reopens it.
+ * Shared by the live components of the admin shipment draft page and of the shop checkout pickup point block: PHP
+ * sessions are locked for the whole request, so without this every other request of the same user would wait up to
+ * the API timeout. A saved session releases the file lock; it is not destroyed, and a later read (CSRF token in the
+ * template, a flash message) reopens it.
  *
  * @internal
  */

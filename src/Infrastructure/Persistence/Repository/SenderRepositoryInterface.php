@@ -33,6 +33,11 @@ interface SenderRepositoryInterface extends RepositoryInterface, ChannelDefaultR
      * conditional UPDATE makes sure a confirmation never lands on a point that was not checked
      * (ADR-0011 P10). Entities already loaded in the unit of work are not refreshed.
      *
+     * It deliberately leaves the optimistic-lock version (SEC-19) untouched: it writes only the
+     * confirmation columns, which the sender form never sends, and guards itself with its own
+     * compare-and-set on the provider and point id. An edit form opened before the confirmation
+     * therefore still saves, and keeps the confirmation unless it changes the point.
+     *
      * @param int                $id          sender id
      * @param string             $provider    point network that was checked
      * @param string             $pointId     point id that was checked

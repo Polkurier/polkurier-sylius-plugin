@@ -15,7 +15,7 @@ enum CreateShipmentRefusal: string
     /** Submission is switched off for the http transport (D7). */
     case Disabled = 'disabled';
 
-    /** Another request holds the lock of this shipment. */
+    /** Another request holds the lock of this shipment, or the lock could not be kept until the attempt was recorded. */
     case Busy = 'busy';
 
     /** The order or the Sylius shipment is in a state that does not allow a Polkurier order (ADR-0014 D1), also when re-read in the lock (SEC-2, L-7). */
@@ -32,6 +32,9 @@ enum CreateShipmentRefusal: string
 
     /** The request differs from the one the admin confirmed. */
     case Changed = 'changed';
+
+    /** The order is not paid, the request has no cash on delivery and the admin did not acknowledge it (ADR-0013 change 2026-11-27). */
+    case UnpaidNotAcknowledged = 'unpaid_not_acknowledged';
 
     /** The transport, environment or account of the channel differs from the one the admin confirmed (SEC-2, M-2). */
     case AccountChanged = 'account_changed';

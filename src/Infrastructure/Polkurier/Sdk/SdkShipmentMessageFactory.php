@@ -36,6 +36,8 @@ use Polkurier\Webservice\Enum\Order\ShipmentTypeEnum;
  * - the catalog flag `END_OF_WEEK_COLLECTION` becomes `WEEK_COLLECTION`, which `create_order` reads;
  * - carrier-specific `additional_fields` go out as given (names and values were checked by the validator);
  * - `external_*` identifiers are never set here: they belong to the submission use case (R6).
+ * - `platform` (`pl.polkurier.sylius`) goes only with `create_order`, through createForSubmission() and
+ *   PlatformTaggedOrder; valuation sends the plain SDK order.
  *
  * The request is expected to have passed ShipmentRequestValidator. A value the wire cannot carry is
  * still refused here, before anything is sent, with an exception naming only the field.
@@ -60,7 +62,29 @@ final class SdkShipmentMessageFactory
      */
     public function create(ShipmentRequest $request): CreateOrderMessage
     {
-        $order = new Order(
+        return $this->build($request, Order::class);
+    }
+
+    /**
+     * Builds the `create_order` message: the same order as create(), tagged with the plugin's `platform`.
+     *
+     * @param ShipmentRequest $request a request free of validator errors
+     *
+     * @return CreateOrderMessage the payload `create_order` takes, its order a PlatformTaggedOrder
+     *
+     * @throws InvalidShipmentRequestException when a value cannot be put on the wire (phone, postcode, COD, service flag)
+     */
+    public function createForSubmission(ShipmentRequest $request): CreateOrderMessage
+    {
+        return $this->build($request, PlatformTaggedOrder::class);
+    }
+
+    /**
+     * @param class-string<Order> $orderClass the SDK order or a subclass adding fields of its own
+     */
+    private function build(ShipmentRequest $request, string $orderClass): CreateOrderMessage
+    {
+        $order = new $orderClass(
             courier: $request->getServiceCode(),
             shipmentType: ShipmentTypeEnum::from($request->getShipmentType()->value),
             packs: array_map(self::pack(...), $request->getParcels()),

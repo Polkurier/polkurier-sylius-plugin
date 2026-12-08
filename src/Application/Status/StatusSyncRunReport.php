@@ -43,6 +43,16 @@ final class StatusSyncRunReport
     ) {
     }
 
+    /**
+     * Whether the run was degraded: an API host was stopped (rate limit or a series of failures) or a profile was
+     * stopped (authentication failure). Such a run left orders unchecked for a reason a cron monitor should see; a run
+     * whose only problem is single failed checks is not degraded.
+     */
+    public function isDegraded(): bool
+    {
+        return [] !== $this->stoppedHosts || [] !== $this->stoppedProfiles;
+    }
+
     /** Orders of the batch the run did not get to (time limit, stopped hosts or a store failure). */
     public function notReached(): int
     {

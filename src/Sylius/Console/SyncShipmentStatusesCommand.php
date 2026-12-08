@@ -23,8 +23,10 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * for a cron entry every 15 minutes; a run that finds another one in progress ends at once. Takes no URL, path or
  * credential: every call goes to the host of the channel's profile, through the same guards as the admin. The output
  * holds counters, channel codes, environments and API hosts only; for a host the run stopped it also shows how long the
- * rate-limit guard keeps blocking it (ApiHostGuardInspector, read-only; absent on the mock transport). Exit code: 0 for every normal end (also a time
- * limit, a disabled sync or a run already in progress), 1 when a result could not be stored, 2 for invalid options.
+ * rate-limit guard keeps blocking it (ApiHostGuardInspector, read-only; absent on the mock transport). Exit code: 0 for
+ * every normal end (also a time limit, a disabled sync, a run already in progress or failed checks that stopped
+ * nothing), 1 when a result could not be stored, 2 for invalid options, 3 when a host or a profile was stopped (a
+ * degraded run, so a cron monitor can alert on it).
  *
  * @internal
  */
@@ -32,6 +34,9 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final class SyncShipmentStatusesCommand extends Command
 {
     public const NAME = 'polkurier:shipments:sync-statuses';
+
+    /** Exit code of a degraded run: a host was stopped (429 or a series of failures) or a profile (authentication). */
+    public const EXIT_DEGRADED = 3;
 
     /** Upper bounds of the options, so a typo cannot start a run of hours. */
     private const MAX_LIMIT = 1000;
@@ -58,7 +63,11 @@ final class SyncShipmentStatusesCommand extends Command
 
                   */15 * * * * php bin/console polkurier:shipments:sync-statuses --no-interaction
 
-                Each order is checked at most hourly (less often as it ages) until it is delivered, cancelled or 45 days old.
+                Each order is checked at most hourly (less often as it ages) until it is cancelled, 45 days old, or delivered
+                and confirmed by two more checks (24 h and 72 h later).
+
+                Exit code: 0 for a normal end, 1 when a result could not be stored, 2 for invalid options, 3 when a host
+                or a profile was stopped during the run (rate limit, a series of failures or an authentication failure).
                 HELP);
     }
 
@@ -86,7 +95,11 @@ final class SyncShipmentStatusesCommand extends Command
         );
         $this->print($io, $report);
 
-        return StatusSyncStop::StoreFailure === $report->stop ? Command::FAILURE : Command::SUCCESS;
+        return match (true) {
+            StatusSyncStop::StoreFailure === $report->stop => Command::FAILURE,
+            $report->isDegraded() => self::EXIT_DEGRADED,
+            default => Command::SUCCESS,
+        };
     }
 
     private function print(SymfonyStyle $io, StatusSyncRunReport $report): void
@@ -133,6 +146,11 @@ final class SyncShipmentStatusesCommand extends Command
         $summary = sprintf('Run %s (%s): %s.', $report->correlationId, $mode, $report->stop->value);
         if (StatusSyncStop::StoreFailure === $report->stop) {
             $io->error($summary . ' A result could not be stored; see the "polkurier" log channel.');
+
+            return;
+        }
+        if ($report->isDegraded()) {
+            $io->warning($summary . ' The run was degraded: exit code ' . self::EXIT_DEGRADED . '.');
 
             return;
         }

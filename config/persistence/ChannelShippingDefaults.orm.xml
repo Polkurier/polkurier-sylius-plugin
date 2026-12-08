@@ -25,6 +25,8 @@
         <field name="codReturn" column="cod_return" type="string" length="2" nullable="true"
                enum-type="Polkurier\SyliusPlugin\Domain\Shipment\CodReturn" />
 
+        <field name="version" column="version" type="integer" version="true" />
+
         <field name="createdAt" column="created_at" type="datetime">
             <gedmo:timestampable on="create" />
         </field>

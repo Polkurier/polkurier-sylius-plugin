@@ -29,6 +29,8 @@
 
         <field name="defaultMarker" column="default_marker" type="boolean" nullable="true" />
 
+        <field name="version" column="version" type="integer" version="true" />
+
         <field name="createdAt" column="created_at" type="datetime">
             <gedmo:timestampable on="create" />
         </field>

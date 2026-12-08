@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity;
 use Sylius\Component\Channel\Model\ChannelInterface;
 use Sylius\Resource\Model\ResourceInterface;
 use Sylius\Resource\Model\TimestampableInterface;
+use Sylius\Resource\Model\VersionedInterface;
 
 /**
  * Address printed on the label instead of the sender's real one (`cover_address`, ADR-0011 P11a), one of
@@ -17,9 +18,11 @@ use Sylius\Resource\Model\TimestampableInterface;
  * inherit, choose another or explicitly send none. No country and no point: the API block has neither,
  * and the address is always Polish (WireLimits, SDK OrderValidator). Holds personal data; never logged.
  *
+ * Versioned (Doctrine optimistic lock): an admin save based on an outdated version is refused (SEC-19).
+ *
  * @internal
  */
-interface CoverAddressInterface extends ResourceInterface, TimestampableInterface
+interface CoverAddressInterface extends ResourceInterface, TimestampableInterface, VersionedInterface
 {
     public function getChannel(): ?ChannelInterface;
 

@@ -10,6 +10,7 @@ use Polkurier\SyliusPlugin\Domain\Shipment\ShipmentType;
 use Sylius\Component\Channel\Model\ChannelInterface;
 use Sylius\Resource\Model\ResourceInterface;
 use Sylius\Resource\Model\TimestampableInterface;
+use Sylius\Resource\Model\VersionedInterface;
 
 /**
  * Parcel template of one channel (ADR-0011 D5): shipment and pack type, dimensions in whole
@@ -17,9 +18,11 @@ use Sylius\Resource\Model\TimestampableInterface;
  * weight. Several per channel, one default. Registered as the Sylius resource
  * "polkurier_sylius.parcel_template".
  *
+ * Versioned (Doctrine optimistic lock): an admin save based on an outdated version is refused (SEC-19).
+ *
  * @internal
  */
-interface ParcelTemplateInterface extends ResourceInterface, TimestampableInterface, ChannelDefaultAwareInterface
+interface ParcelTemplateInterface extends ResourceInterface, TimestampableInterface, ChannelDefaultAwareInterface, VersionedInterface
 {
     /**
      * @throws \LogicException when a saved template would move to another channel (an unsaved one may change)

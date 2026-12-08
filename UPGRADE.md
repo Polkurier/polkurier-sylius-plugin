@@ -40,9 +40,69 @@ Jako użytkownik aplikacji (np. `www-data`), z katalogu sklepu:
 6. Jeśli nowa wersja ma nową konfigurację (`polkurier_sylius.*`), porównaj ją z referencją w sekcji „Ustawienia
    instalacji” README; wszystkie nowe klucze mają wartości domyślne.
 
+## Wycofanie aktualizacji
+
+Gdy nowa wersja nie działa w sklepie, wróć do poprzedniej w tej kolejności. Metody `down()` migracji są w kodzie
+**nowej** wersji, więc migracje cofa się przed zmianą pakietu.
+
+1. Wyłącz crony z `polkurier:shipments:sync-statuses` i `polkurier:retention:purge` oraz ewentualne zadanie Schedulera.
+   Zrób kopię bazy (niezależnie od kopii sprzed aktualizacji, bo od niej mogły powstać nowe Zlecenia).
+2. Ustal migracje pluginu dodane przez nową wersję: `bin/console doctrine:migrations:status` i
+   `doctrine:migrations:list` (przestrzeń nazw `Polkurier\SyliusPlugin\Migrations`); nowe są te, których nie było
+   w poprzedniej wersji (`CHANGELOG.md` i sekcja „Zmiany niekompatybilne” wymieniają je przy wydaniu).
+3. Zdecyduj o każdej z nich:
+   - migracje wyłącznie dodające kolumnę z wartością domyślną są zgodne ze starszym kodem i mogą zostać — należą do
+     nich kolumny `version` blokady optymistycznej (`Version20261127120000` i `Version20261208140000`): starszy kod
+     ich nie czyta, a nowe wiersze dostają `DEFAULT 1`;
+   - pozostałe cofnij, od najnowszej do najstarszej:
+
+     ```bash
+     bin/console doctrine:migrations:execute --down 'Polkurier\SyliusPlugin\Migrations\VersionRRRRMMDDGGMMSS'
+     ```
+
+     Cofnięcie migracji usuwającej tabelę lub kolumnę z danymi przerywa się z nazwą tabeli; po kopii bazy uruchom je
+     ze zmienną `POLKURIER_ALLOW_DESTRUCTIVE_DOWN=1` (tylko wartość `1`). Dane z tych kolumn i tabel zostaną utracone.
+4. Zainstaluj poprzednią wersję pakietu (dokładny numer, np. `composer require polkurier/sylius-plugin:0.2.0`),
+   a potem wykonaj stałe kroki 2–5 z tego pliku (bez migracji): `assets:install`, `cache:clear`, ewentualna
+   przebudowa frontendu, `lint:container` i `polkurier:diagnose`.
+5. Włącz crony z powrotem. Zlecenia utworzone w Polkurier w czasie działania nowej wersji zostają w Polkurier;
+   ich powiązania z zamówieniami są w bazie, dopóki nie cofniesz migracji, która je dodała.
+
+Prostszą drogą przy dopuszczalnym przestoju jest przywrócenie kopii bazy sprzed aktualizacji razem z poprzednią
+wersją pakietu — kosztem utraty zmian zapisanych od aktualizacji (w tym powiązań nowych Zleceń, które trzeba wtedy
+sprawdzić w panelu Polkurier).
+
 ## Zmiany niekompatybilne
 
 Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANGELOG.md` z odnośnikiem.
+
+### Wersja `0.3.0`
+
+1. **Tworzenie Zleceń na transporcie `http` jest domyślnie włączone** (`order_submission.enabled: true`). Po
+   aktualizacji przycisk **Zapisz i utwórz Zlecenie…** pojawia się od razu w sklepach z `transport: http`. Jeśli sklep
+   ma na razie tylko czytać z API (statusy, etykiety, wyceny), ustaw jawnie:
+
+   ```yaml
+   polkurier_sylius:
+       order_submission:
+           enabled: false
+   ```
+
+2. **Kod wyjścia `3` w `polkurier:shipments:sync-statuses`.** Przebieg, który wstrzymał host (429, seria błędów) albo
+   profil kanału (błąd uwierzytelnienia), kończy się kodem `3` zamiast `0`. Cron z `MAILTO` albo monitoring „kod ≠ 0”
+   zacznie wtedy alarmować — to zamierzone. Zadanie Symfony Scheduler z `RunCommandMessage` rzuci przy kodzie `3`
+   `RunCommandFailedException`; jeśli to niepożądane, utwórz wiadomość z `throwOnFailure: false`.
+3. **Nowe migracje** (kolumna `version`, blokada optymistyczna): `Version20261127120000` w
+   `polkurier_channel_settings` i `Version20261208140000` w tabelach kont bankowych, nadawców, adresów na etykiecie,
+   mapowań metod dostawy, ustawień wysyłki i szablonów paczek. Wykonaj `doctrine:migrations:migrate` ze stałych
+   kroków; istniejące wiersze dostają wersję `1`. Cofnięcie usuwa tylko licznik wersji.
+4. **Własne szablony formularzy panelu.** Jeśli sklep nadpisuje szablony `templates/admin/<zasób>/form.html.twig`
+   pluginu, musi renderować `{{ form_widget(form.version) }}` (motyw panelu Sylius wypisuje w `form_end` tylko token
+   CSRF). Bez tego pola każdy zapis ze zmianami jest odrzucany jako nieaktualny.
+5. **Interfejsy modeli.** `BankAccountInterface`, `SenderInterface`, `CoverAddressInterface`,
+   `ShippingMethodMappingInterface`, `ChannelShippingDefaultsInterface`, `ParcelTemplateInterface` rozszerzają
+   `Sylius\Resource\Model\VersionedInterface` — dotyczy tylko sklepów z własną implementacją modelu. Własny kod, który po `makeDefault()` zmienia w tej samej jednostce pracy rekord tracący
+   znacznik domyślności, musi go najpierw odświeżyć (`refresh()`), bo jego wersja w bazie wzrosła.
 
 ### Wersja `0.2.0` (R10, przed 1.0)
 
@@ -77,8 +137,8 @@ które nie wynikają z zasad R10 powyżej:
    `Polkurier\SyliusPlugin\Migrations`; uruchom je (krok stały 1) po skopiowaniu kopii bazy. Migracja
    `Version20261124210000` usuwa stare kolumny `parcel_*` i ulicy z `polkurier_shipment`, wcześniej kopiując ich
    wartości do kolumn JSON — wdrażaj kod razem z tą migracją, bo starszy kod czyta usunięte kolumny.
-10. **Tworzenie Zleceń na transporcie `http` jest domyślnie wyłączone.** Ustaw `order_submission.enabled: true`, gdy
-    sklep ma tworzyć Zlecenia w prawdziwym API; do tego czasu transport `mock` symuluje, a `http` nie tworzy Zleceń.
+10. **Tworzenie Zleceń na transporcie `http` było w `0.2.0` domyślnie wyłączone.** Wymagało
+    `order_submission.enabled: true`; od następnej wersji to wartość domyślna (wyżej).
 11. **Crony.** Dodaj `polkurier:shipments:sync-statuses` (co 15 min) i `polkurier:retention:purge` (raz na dobę) —
     README, „Automatyczne sprawdzanie statusów Zleceń” i „Retencja danych”. Bez pierwszego statusy zmieniają się tylko
     po ręcznym odświeżeniu.

@@ -109,8 +109,9 @@ polkurier_sylius:
             unreadable: 'The stored pickup point data is unreadable. Check the point with the customer before creating the shipment.'
         additional_service:
             SMS_NOTIFICATION_RECIPIENT: 'SMS notification for the recipient'
+            SMS_NOTIFICATION_RECIPIENT_ORDER_ISSUED_FOR_DELIVERY: 'SMS notification for the recipient when out for delivery'
             COURIER_WITH_LABEL: 'Courier brings the label'
-            WEEK_COLLECTION: 'End-of-week collection'
+            WEEK_COLLECTION: 'Weekend delivery (InPost parcel locker)'
             ROD: 'Return of documents'
             BRINGING_DELIVERED_PARCEL: 'Bringing the delivered parcel'
             SATURDAY_DELIVERY: 'Saturday delivery'
@@ -377,7 +378,7 @@ polkurier_sylius:
                 not_configured: 'is not configured'
                 order_not_new: 'The order state does not allow a Polkurier order (only new and fulfilled do)'
                 shipment_not_ready: 'The shipment state does not allow a Polkurier order (only ready and shipped do)'
-                unpaid: 'The order is not paid'
+                unpaid: 'The order is not paid and the Polkurier order has no cash on delivery'
                 uncertain_split: 'The street could not be split into street and number with certainty'
                 stale_override: 'The recipient data on the order changed after the manual edit; the recipient edit was ignored.'
                 multiple_shipments: 'The order has several shipments; each would get the full order total. Enter the amount of this shipment'
@@ -468,6 +469,12 @@ polkurier_sylius:
                 inherited: 'channel default'
                 chosen: 'set in the draft'
                 channel_default: 'Channel default: %value%'
+            unpaid_no_cod:
+                manual: 'The order is not paid and cash on delivery was switched off by hand in the draft. The courier will not collect the amount; creating the order needs a confirmation.'
+                unmapped: 'The order is not paid and the payment method %method% is not marked as cash on delivery in this channel, so the order has no cash on delivery. Creating the order needs a confirmation.'
+                method_unknown: '(none)'
+                mapping_link: 'Polkurier → Cash on delivery'
+                badge: 'Unpaid, no cash on delivery'
             cod_source:
                 none: 'No cash on delivery'
                 payment_method: 'From the payment method of the order'
@@ -577,7 +584,7 @@ polkurier_sylius:
             title: 'Create order in Polkurier'
             production_warning: 'PRODUCTION: this creates a real, paid order in Polkurier.'
             simulated_note: 'Simulated by the mock transport; nothing was sent to Polkurier.'
-            sandbox_note: 'Sandbox account: the order is created in the Polkurier test environment.'
+            sandbox_note: 'Sandbox account: the order is created in the Polkurier test environment. That environment uses the carriers'' production keys, so the parcel may be registered with the carrier; cancel test orders once checked.'
             environment_unknown: 'The active environment of this channel could not be determined.'
             section:
                 summary: 'What will be sent'
@@ -603,6 +610,9 @@ polkurier_sylius:
             submit: 'Create order'
             back: 'Back to draft'
             shipped_acknowledge: 'The Sylius shipment is already marked as shipped. I confirm that this parcel has not been sent another way and a Polkurier order should be created.'
+            no_cod_warning: 'The order is not paid (payment state: %state%, method: %method%) and the order has no cash on delivery. The courier will not collect the amount from the recipient. If the customer chose to pay on delivery, go back to the draft and enable cash on delivery, or mark this method as cash on delivery in the channel.'
+            no_cod_method_unknown: 'unknown'
+            no_cod_acknowledge: 'I confirm that the Polkurier order is to be created without cash on delivery.'
         shipment_submission:
             title: 'Polkurier shipment'
             label: 'Polkurier order'

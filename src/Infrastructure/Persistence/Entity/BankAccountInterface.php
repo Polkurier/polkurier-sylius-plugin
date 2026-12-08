@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity;
 use Sylius\Component\Channel\Model\ChannelInterface;
 use Sylius\Resource\Model\ResourceInterface;
 use Sylius\Resource\Model\TimestampableInterface;
+use Sylius\Resource\Model\VersionedInterface;
 
 /**
  * Cash on delivery payout bank account of one channel (ADR-0011 D6, D7; slice P7): several per
@@ -16,9 +17,11 @@ use Sylius\Resource\Model\TimestampableInterface;
  * The number is stored in plain text (D7), normalised to the 26-digit NRB when valid; it is masked
  * in lists (BankAccountMask) and never logged.
  *
+ * Versioned (Doctrine optimistic lock): an admin save based on an outdated version is refused (SEC-19).
+ *
  * @internal
  */
-interface BankAccountInterface extends ResourceInterface, TimestampableInterface, ChannelDefaultAwareInterface
+interface BankAccountInterface extends ResourceInterface, TimestampableInterface, ChannelDefaultAwareInterface, VersionedInterface
 {
     /**
      * @throws \LogicException when a saved account would move to another channel (an unsaved one may change)

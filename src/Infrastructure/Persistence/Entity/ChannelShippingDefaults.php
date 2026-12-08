@@ -20,10 +20,15 @@ use Sylius\Resource\Model\TimestampableTrait;
  * as scalars through the repository (DoctrineShippingConfiguration), never as this entity. A new row
  * starts with the built-in values, so saving the form unchanged keeps the pre-P9 behaviour.
  *
+ * The version (OptimisticLockVersionTrait) is a Doctrine optimistic lock (SEC-19): the admin form posts the version
+ * it was opened with, so a save based on values another administrator has meanwhile changed fails instead of
+ * silently overwriting them.
+ *
  * @internal
  */
 class ChannelShippingDefaults implements ChannelShippingDefaultsInterface
 {
+    use OptimisticLockVersionTrait;
     use TimestampableTrait;
 
     private ?int $id = null;

@@ -11,6 +11,7 @@ use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PickupPointActionOutcome;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PickupPointRequirement;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PointsMapAssets;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\ShipmentPointCheck;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\Component\Core\Model\OrderInterface;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Sylius\Component\Order\Context\CartContextInterface;
@@ -41,6 +42,10 @@ use Symfony\UX\LiveComponent\DefaultActionTrait;
  * - selectPoint() stores the point the customer confirmed on the map.
  *
  * With the `mock` transport the sections list the simulated points instead of the map widget.
+ *
+ * Both actions close the customer's session once the CSRF token, the method and the cart are checked and before
+ * the API is called (LiveSessionRelease, PERF-01): PHP sessions are locked for the whole request, so otherwise
+ * the customer's other requests (page loads, cart, checkout steps) would wait up to the API timeout.
  *
  * @internal
  */
@@ -82,6 +87,7 @@ final class PickupPointComponent
         private readonly CartPickupPointSelector $selector,
         private readonly CsrfTokenManagerInterface $csrfTokens,
         private readonly PointsMapAssets $mapAssets,
+        private readonly LiveSessionRelease $session,
         private readonly ?SimulatedPickupPointCatalog $simulatedPoints = null,
     ) {
     }
@@ -183,6 +189,9 @@ final class PickupPointComponent
 
     /**
      * Common start of both actions: the CSRF check, the method of the block and the customer's cart.
+     * On success the session is released, so the caller's API call does not hold its lock. This is safe because
+     * the shop writes no flash message here, SessionCartSubscriber rewrites the same cart id on kernel.response
+     * (which reopens the session) and the point is stored under database pessimistic locks. Early exits keep it open.
      *
      * @return OrderInterface|null the cart, or null when the action ends here with its outcome set
      *
@@ -205,6 +214,8 @@ final class PickupPointComponent
 
             return null;
         }
+
+        $this->session->release();
 
         return $cart;
     }

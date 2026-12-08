@@ -38,6 +38,9 @@ class SenderRepository extends EntityRepository implements SenderRepositoryInter
         return $sender;
     }
 
+    /**
+     * Conditional UPDATE of the confirmation columns only; the version is not bumped (SEC-19), see the interface.
+     */
     public function confirmPointIfUnchanged(int $id, string $provider, string $pointId, string $label, \DateTimeImmutable $confirmedAt, string $scope): bool
     {
         $affected = $this->getEntityManager()->createQueryBuilder()

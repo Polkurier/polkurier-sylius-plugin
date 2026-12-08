@@ -82,10 +82,7 @@ final class ShipmentRequestValidator
         }
 
         array_push($problems, ...$this->validateAdditionalServices($request->getAdditionalServices()));
-        if (in_array(AdditionalService::SmsNotificationRecipient->value, $request->getAdditionalServices(), true) &&
-            !WireFormat::isPolishMobile($request->getRecipient()->getPhone(), $request->getRecipient()->getCountryCode())) {
-            $problems[] = new Problem('courierservice.' . AdditionalService::SmsNotificationRecipient->value, Problem::RECIPIENT_NOT_MOBILE);
-        }
+        array_push($problems, ...$this->validateServiceRules($request));
         array_push($problems, ...$this->validateAdditionalFields($request->getAdditionalFields()));
 
         $pickup = $request->getPickup();
@@ -273,6 +270,34 @@ final class ShipmentRequestValidator
                 $problems[] = new Problem('additional_fields.' . $name, Problem::UNSUPPORTED);
             } elseif ('' !== trim($value) && !$definition->accepts($value)) {
                 $problems[] = new Problem('additional_fields.' . $name, Problem::OUT_OF_RANGE);
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * Rules of the whitelisted services that do not depend on the carrier list: a recipient SMS needs a Polish mobile
+     * number, and a flag the service would silently drop for the request's product (the recipient SMS on UPS) is not
+     * available there.
+     *
+     * @return list<Problem>
+     */
+    private function validateServiceRules(ShipmentRequest $request): array
+    {
+        $recipient = $request->getRecipient();
+        $mobile = null;
+        $problems = [];
+        foreach (array_unique($request->getAdditionalServices()) as $code) {
+            $service = AdditionalService::tryFrom($code);
+            if (null === $service) {
+                continue;
+            }
+            if ($service->isSkippedBy($request->getServiceCode())) {
+                $problems[] = new Problem('courierservice.' . $service->value, Problem::NOT_AVAILABLE);
+            } elseif ($service->requiresRecipientMobile() &&
+                !($mobile ??= WireFormat::isPolishMobile($recipient->getPhone(), $recipient->getCountryCode()))) {
+                $problems[] = new Problem('courierservice.' . $service->value, Problem::RECIPIENT_NOT_MOBILE);
             }
         }
 

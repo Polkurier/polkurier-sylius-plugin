@@ -27,6 +27,8 @@
         <field name="email" column="email" type="string" length="128" />
         <field name="phone" column="phone" type="string" length="32" />
 
+        <field name="version" column="version" type="integer" version="true" />
+
         <field name="createdAt" column="created_at" type="datetime">
             <gedmo:timestampable on="create" />
         </field>

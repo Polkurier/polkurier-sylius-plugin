@@ -14,6 +14,9 @@
                 <input type="hidden" name="_method" value="{{ hookable_metadata.configuration.method }}"/>
             {% endif %}
             {{ form_errors(form) }}
+            {# Optimistic-lock version the page was opened with (SEC-07). Rendered explicitly: the Sylius admin theme's
+               form_end renders only the CSRF token. Outside data-live-ignore, but a re-render keeps the submitted value. #}
+            {{ form_widget(form.version) }}
 
             <div id="polkurier-channel-settings-channel" data-live-ignore>
                 {{ form_row(form.channel) }}

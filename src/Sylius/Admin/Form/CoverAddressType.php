@@ -27,6 +27,10 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  * is used only when chosen in the channel shipping defaults or in a draft) and the channel is read-only
  * once the template is saved.
  *
+ * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
+ * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
+ * meanwhile is refused instead of overwriting them.
+ *
  * @internal
  */
 final class CoverAddressType extends AbstractType
@@ -47,6 +51,7 @@ final class CoverAddressType extends AbstractType
         $persisted = $address instanceof CoverAddressInterface && null !== $address->getId();
 
         $builder
+            ->add('version', OptimisticLockVersionType::class)
             ->add('channel', EntityType::class, [
                 'class' => $this->channelClass,
                 'label' => 'sylius.ui.channel',
