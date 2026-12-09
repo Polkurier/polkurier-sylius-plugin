@@ -88,4 +88,13 @@ interface ChannelShippingDefaultsInterface extends ResourceInterface, Timestampa
      * @param list<string> $codes stored as NULL when empty
      */
     public function setDefaultServices(array $codes): void;
+
+    /**
+     * Whether the shop's shipping step of this channel shows the carrier logo next to shipping methods mapped
+     * to a Polkurier service (ADR-0020). The only field that does not feed shipment drafts; off after
+     * installation and for a channel without a row, so an upgrade never changes the checkout unasked.
+     */
+    public function isCarrierLogosEnabled(): bool;
+
+    public function setCarrierLogosEnabled(bool $enabled): void;
 }

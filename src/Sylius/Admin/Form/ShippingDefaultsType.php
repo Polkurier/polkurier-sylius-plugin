@@ -19,6 +19,7 @@ use Sylius\Component\Channel\Model\ChannelInterface;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\EnumType;
 use Symfony\Component\Form\Extension\Core\Type\MoneyType;
@@ -49,6 +50,9 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  * The default additional services (P13 S2) are a multiple checkbox choice limited to the services a channel may
  * enable by default (AdditionalService::isChannelDefaultCandidate()); the entity stores their codes. Empty means
  * none, because every service is paid.
+ *
+ * The carrier logos switch (ADR-0020) is the only field that does not feed the drafts: it turns the carrier logo
+ * next to Polkurier-mapped shipping methods on the channel's shop shipping step on or off (off by default).
  *
  * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
  * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
@@ -147,6 +151,11 @@ final class ShippingDefaultsType extends AbstractType
             )),
             'choice_label' => static fn (string $code): string => 'polkurier_sylius.ui.additional_service.' . $code,
             'invalid_message' => 'polkurier_sylius.shipping_defaults.default_services_invalid',
+        ]);
+        $builder->add('carrierLogosEnabled', CheckboxType::class, [
+            'label' => 'polkurier_sylius.form.shipping_defaults.carrier_logos',
+            'help' => 'polkurier_sylius.form.shipping_defaults.carrier_logos_help',
+            'required' => false,
         ]);
         $this->addCoverAddress($builder, $defaults instanceof ChannelShippingDefaultsInterface ? $defaults->getChannel()?->getId() : null);
 

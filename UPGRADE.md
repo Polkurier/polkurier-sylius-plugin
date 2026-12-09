@@ -14,7 +14,7 @@ Jako użytkownik aplikacji (np. `www-data`), z katalogu sklepu:
    bin/console doctrine:migrations:migrate --no-interaction
    ```
 
-2. Zasoby publiczne pluginu (skrypt checkoutu):
+2. Zasoby publiczne pluginu (skrypt checkoutu, loga przewoźników):
 
    ```bash
    bin/console assets:install
@@ -53,7 +53,8 @@ Gdy nowa wersja nie działa w sklepie, wróć do poprzedniej w tej kolejności. 
 3. Zdecyduj o każdej z nich:
    - migracje wyłącznie dodające kolumnę z wartością domyślną są zgodne ze starszym kodem i mogą zostać — należą do
      nich kolumny `version` blokady optymistycznej (`Version20261127120000` i `Version20261208140000`): starszy kod
-     ich nie czyta, a nowe wiersze dostają `DEFAULT 1`;
+     ich nie czyta, a nowe wiersze dostają `DEFAULT 1`; podobnie kolumna `carrier_logos_enabled`
+     (`Version20261209020000`, `DEFAULT 0`);
    - pozostałe cofnij, od najnowszej do najstarszej:
 
      ```bash
@@ -75,6 +76,17 @@ sprawdzić w panelu Polkurier).
 ## Zmiany niekompatybilne
 
 Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANGELOG.md` z odnośnikiem.
+
+### Wersja `0.4.0`
+
+1. **Nowa migracja `Version20261209020000`** dodaje kolumnę `carrier_logos_enabled` w
+   `polkurier_channel_shipping_defaults`. Istniejące kanały dostają `0`, czyli loga przewoźników w checkoucie są
+   wyłączone, dopóki administrator nie zaznaczy ich w ustawieniach wysyłki. Cofnięcie usuwa wybór i wymaga
+   `POLKURIER_ALLOW_DESTRUCTIVE_DOWN`, jak pozostałe kolumny ustawień tej tabeli.
+2. **Własny szablon `templates/admin/shipping_defaults/form.html.twig`** musi renderować pole
+   `form.carrierLogosEnabled`; bez niego opcji nie da się włączyć, a każdy zapis ją wyłącza.
+3. **`ChannelShippingDefaultsInterface`** ma nowe metody `isCarrierLogosEnabled()` i `setCarrierLogosEnabled()` —
+   dotyczy tylko sklepów z własną implementacją modelu.
 
 ### Wersja `0.3.0`
 
@@ -145,13 +157,13 @@ które nie wynikają z zasad R10 powyżej:
 12. **Sklep za proxy.** Ustaw `framework.trusted_proxies` (i `trusted_headers`); inaczej wszyscy klienci dzielą adres
     proxy i jego limit wyszukiwań punktów (`polkurier:diagnose` ostrzega).
 13. **Adres API na innym porcie.** Wpis w `additional_allowed_hosts` dla hosta z niestandardowym portem musi mieć
-    postać `host:port` (CHANGELOG, SEC-7); http tylko z `allow_insecure_http: true`.
+    postać `host:port`; http tylko z `allow_insecure_http: true`.
 14. **Zależności i frontend.** Plugin wymaga `symfony/clock` ^7.4 i `symfony/polyfill-php84`, a sekcja `conflict`
     blokuje starsze `symfony/ux-live-component`, `symfony/ux-icons`, `twig/twig`, `twig/html-extra`
     i `symfony/http-client`. Po aktualizacji przebuduj frontend panelu (krok stały 4) i uruchom `assets:install`
     (skrypt checkoutu).
 
 Uwaga dla autorów własnych implementacji portów pluginu: od wersji `0.2.0` interfejs
-`ShipmentCancellationStore` ma nową metodę `acknowledgeRemoteCancellation()` (szczegóły: `CHANGELOG.md`). Interfejs
+`ShipmentCancellationStore` ma nową metodę `acknowledgeRemoteCancellation()` (przenosi do historii Zlecenie anulowane po stronie Polkurier). Interfejs
 `ApiHostGuardInspector` i klasa `HostGuardState` są teraz w przestrzeni `Polkurier\SyliusPlugin\Application\Port`
 (wcześniej `Polkurier\SyliusPlugin\Infrastructure\Polkurier\Guard`) — popraw importy we własnym kodzie.

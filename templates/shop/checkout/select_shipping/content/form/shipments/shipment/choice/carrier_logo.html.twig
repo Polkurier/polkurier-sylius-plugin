@@ -1,0 +1,11 @@
+{# Bundled logo of the Polkurier carrier serving this shipping method in the order's channel (ADR-0020). Same-origin
+   static file, never inlined; nothing is rendered when the channel leaves carrier logos off in its shipping defaults,
+   the method has no mapping or its service has no known brand. #}
+{% set method = hookable_metadata.context.method|default(null) %}
+{% set order = hookable_metadata.context.order|default(null) %}
+{% set brand = polkurier_sylius_carrier_logo(order.channel.code|default(null), method.code|default(null)) %}
+{% if brand is not null %}
+    <img src="{{ asset('bundles/polkuriersyliusplugin/carrier-logos/' ~ brand.value ~ '.svg') }}"
+         alt="{{ brand.label }}" width="64" height="24" loading="lazy" decoding="async"
+         class="flex-shrink-0 align-self-center" data-polkurier-carrier-logo="{{ brand.value }}">
+{% endif %}

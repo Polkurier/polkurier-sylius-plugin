@@ -1032,6 +1032,8 @@ polkurier_sylius:
             cover_address_none: 'Brak (drukuj adres nadawcy)'
             default_services: 'Domyślne usługi dodatkowe'
             default_services_help: 'Usługi zamawiane w każdej przesyłce kanału, o ile przewoźnik je oferuje; każda jest płatna. Puste oznacza brak. Powiadomienie SMS jest pomijane, gdy odbiorca nie ma polskiego numeru komórkowego.'
+            carrier_logos: 'Loga przewoźników w checkoucie'
+            carrier_logos_help: 'Pokazuje logo przewoźnika przy metodach dostawy zmapowanych na usługę Polkurier w kroku dostawy sklepu tego kanału. Domyślnie wyłączone.'
             description_template: 'Szablon opisu zawartości'
             description_template_help: 'Tekst wysyłany jako zawartość paczki. Numer zamówienia wstaw znacznikiem %placeholder%. Polskie litery są zamieniane na ASCII, inne znaki spoza ASCII są niedozwolone. Wynik jest przycinany do %max% bajtów przy dziewięciocyfrowym numerze zamówienia.'
             insurance_mode: 'Domyślne ubezpieczenie'

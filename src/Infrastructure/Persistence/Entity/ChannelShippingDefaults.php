@@ -18,7 +18,8 @@ use Sylius\Resource\Model\TimestampableTrait;
  * The channel is a unique foreign key with ON DELETE CASCADE, so the row disappears with the channel
  * and never moves to another one once saved. Written by the admin panel; the shipment draft reads it
  * as scalars through the repository (DoctrineShippingConfiguration), never as this entity. A new row
- * starts with the built-in values, so saving the form unchanged keeps the pre-P9 behaviour.
+ * starts with the built-in values, so saving the form unchanged keeps the pre-P9 behaviour. The carrier logo switch
+ * (ADR-0020) is the one field read by the shop instead of the draft, through the mapping repository.
  *
  * The version (OptimisticLockVersionTrait) is a Doctrine optimistic lock (SEC-19): the admin form posts the version
  * it was opened with, so a save based on values another administrator has meanwhile changed fails instead of
@@ -51,6 +52,8 @@ class ChannelShippingDefaults implements ChannelShippingDefaultsInterface
 
     /** @var list<string>|null */
     private ?array $defaultServices = null;
+
+    private bool $carrierLogosEnabled = false;
 
     public function getId(): ?int
     {
@@ -150,5 +153,15 @@ class ChannelShippingDefaults implements ChannelShippingDefaultsInterface
     public function setDefaultServices(array $codes): void
     {
         $this->defaultServices = [] === $codes ? null : array_values($codes);
+    }
+
+    public function isCarrierLogosEnabled(): bool
+    {
+        return $this->carrierLogosEnabled;
+    }
+
+    public function setCarrierLogosEnabled(bool $enabled): void
+    {
+        $this->carrierLogosEnabled = $enabled;
     }
 }

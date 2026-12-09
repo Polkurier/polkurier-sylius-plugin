@@ -1032,6 +1032,8 @@ polkurier_sylius:
             cover_address_none: 'None (print the sender address)'
             default_services: 'Default additional services'
             default_services_help: 'Services ordered with every shipment of the channel when the carrier offers them; each one is paid. Empty means none. The SMS notification is skipped when the recipient has no Polish mobile number.'
+            carrier_logos: 'Carrier logos at checkout'
+            carrier_logos_help: 'Shows the carrier logo next to shipping methods mapped to a Polkurier service on the shop shipping step of this channel. Off by default.'
             description_template: 'Contents description template'
             description_template_help: 'Text sent as the parcel contents. Use %placeholder% for the order number. Polish letters are transliterated, other non-ASCII characters are not allowed. The result is cut to %max% bytes with a nine-digit order number.'
             insurance_mode: 'Default insurance'

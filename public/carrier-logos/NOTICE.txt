@@ -1,0 +1,11 @@
+Carrier logos
+=============
+
+The SVG files in this directory are the logos of parcel carriers (DPD, DHL, UPS,
+FedEx, GLS, InPost, Pocztex, Orlen Paczka, Geis, Raben, SUUS). They are trademarks
+of their respective owners and are included in this package with permission, solely
+to identify the carrier in the shop checkout.
+
+These files are NOT covered by the MIT licence of this plugin. Do not reuse,
+modify or redistribute them for any other purpose without the permission of the
+respective trademark owners.

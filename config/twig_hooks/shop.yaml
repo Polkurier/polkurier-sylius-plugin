@@ -4,6 +4,12 @@ sylius_twig_hooks:
             polkurier_pickup_point:
                 template: '@PolkurierSyliusPlugin/shop/checkout/select_shipping/pickup_point.html.twig'
                 priority: -100
+        # Carrier logo between the method name (details, 100) and its fee (0) on every shipping method card (ADR-0020).
+        # Renders nothing unless the channel's shipping defaults turn carrier logos on (off by default).
+        'sylius_shop.checkout.select_shipping.content.form.shipments.shipment.choice':
+            polkurier_carrier_logo:
+                template: '@PolkurierSyliusPlugin/shop/checkout/select_shipping/content/form/shipments/shipment/choice/carrier_logo.html.twig'
+                priority: 50
         'sylius_shop.checkout#javascripts':
             polkurier_pickup_point:
                 template: '@PolkurierSyliusPlugin/shop/checkout/javascripts.html.twig'

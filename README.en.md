@@ -5,9 +5,8 @@
 [Polkurier.pl](https://www.polkurier.pl) integration for [Sylius](https://sylius.com) shops: creating shipments
 from orders, mapping shipping methods to carrier services, labels and shipment tracking.
 
-> **Pre-release version 0.3.0.** The plugin has pre-release status: version 1.0.0 will be created only after 0.3.x has
-> been verified in a fresh shop and on the test API. Before upgrading from 0.2.0, read [`UPGRADE.md`](UPGRADE.md). Changes between versions: [`CHANGELOG.md`](CHANGELOG.md)
-> (written in Polish, like [`UPGRADE.md`](UPGRADE.md)).
+> **Pre-release version (0.x).** Until 1.0.0, a new minor version (e.g. 0.3 → 0.4) may contain breaking changes.
+> Read [`UPGRADE.md`](UPGRADE.md) before every upgrade (it is written in Polish, like [`CHANGELOG.md`](CHANGELOG.md)).
 
 ## Requirements
 
@@ -285,7 +284,7 @@ address** field; **None (print the sender address)** turns it off for that shipm
 **Polkurier → Shipping defaults**. The values every draft of the channel starts from; they can be changed in the draft.
 A channel has at most one row of defaults. Without it (also after deleting it) the built-in values apply: kilograms,
 the description `Zamowienie {number}`, no insurance, no additional services and no label address, cash on delivery
-settled on the standard term and returned by bank transfer.
+settled on the standard term and returned by bank transfer, no carrier logos at checkout.
 
 - **Unit of product weights** — kilograms or grams, in which the shop enters variant weights. A wrong unit multiplies
   or divides the weight of every parcel by 1000.
@@ -300,6 +299,8 @@ settled on the standard term and returned by bank transfer.
   The SMS is skipped when the recipient has no Polish mobile number and for the domestic UPS services and UPS Access
   Point, which accept the SMS flag but send nothing.
 - **Label address** — a [label address](#label-addresses) of this channel that every draft gets (a paid service).
+- **Carrier logos at checkout** — the only option that concerns the shop, not the draft: turns on the
+  [carrier logo](#carrier-logos-at-checkout) next to the shipping methods on the channel's shipping step. Off by default.
 
 ### Pickup point at checkout
 
@@ -338,6 +339,16 @@ Limitations:
   and of completion works;
 - code that completes an order bypassing checkout (e.g. an import or Sylius fixtures with orders
   loaded after the mappings were created) gets a refusal of the `complete` transition for a pickup point method without a valid point.
+
+### Carrier logos at checkout
+
+Once **Carrier logos at checkout** is ticked in the channel's [shipping defaults](#shipping-defaults), the shipping step
+of that channel shows the carrier logo next to every shipping method mapped to a Polkurier service, between the method
+name and its price. The option is off by default; a channel without shipping defaults (also after deleting them) shows
+no logos. The logo follows the service of the mapping in the given channel: DPD, DHL, UPS, FedEx, GLS, InPost, Pocztex,
+ORLEN Paczka, Geis (also ETL), Raben and Suus. Methods without a mapping and services of no known brand (e.g. Ambro)
+show no logo. The logos ship with the plugin (`assets:install`, installation step 6) and are loaded from the shop's own
+domain; there is nothing to upload and no CSP change.
 
 ### Automatic order status checks
 
@@ -482,7 +493,8 @@ configuration, fix both places.
   | `img-src` | `https://tile.openstreetmap.org`, `https://www.polkurier.pl` (icons), `data:` |
 
   `'unsafe-inline'` in `style-src` and `data:` in `img-src` are not yet confirmed by Polkurier — check the
-  browser console after enabling the policy. The plugin's checkout script uses no inline code.
+  browser console after enabling the policy. The plugin's checkout script uses no inline code. Carrier logos come
+  from the shop's own domain (`img-src 'self'`).
 - **Privacy:** after the **Choose a point on the map** click the customer's browser connects directly to the Polkurier
   map host (which sees the client's IP address and the typed search phrase) and to the OpenStreetMap servers
   (map tiles), Google Fonts (the font) and `www.polkurier.pl` (icons). Take this into account in the shop's privacy
@@ -805,7 +817,8 @@ Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Both files are written
    MySQL/MariaDB. Do not use `doctrine:migrations:migrate first` — it would also roll back the Sylius migrations.
 3. Remove the configuration import (`config/packages/polkurier_sylius.yaml`), the routes import
    (`config/routes/polkurier_sylius.yaml`) and the entry in `config/bundles.php`.
-4. `composer remove polkurier/sylius-plugin`, then `bin/console cache:clear`.
+4. `composer remove polkurier/sylius-plugin`, then `bin/console cache:clear`. Remove the public assets directory
+   `public/bundles/polkuriersyliusplugin/` (checkout script, carrier logos) if `assets:install` did not remove it.
 5. If any `polkurier_*` table remains (e.g. after a manually rolled back migration), drop it only after
    checking `SHOW TABLES LIKE 'polkurier\_%'`. The encryption key file is shared with Sylius payments —
    do not delete it.
@@ -822,6 +835,8 @@ Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Both files are written
 | Saved tokens cannot be read after a server or key change | A different key was used than the one used when saving. Restore the original key file from the backup or type the tokens again |
 | A 429 limit and diverging limits with several application servers | `cache_pool` and `lock_factory` must point to a shared store; check `polkurier:diagnose --require-shared-stores` |
 | The shipping step shows the pickup point block for every method | The plugin assets are missing: `bin/console assets:install` |
+| No carrier logo next to the shipping methods | Tick **Carrier logos at checkout** in the channel's shipping defaults; only methods mapped to a service of a known brand get a logo |
+| A broken image is shown instead of the carrier logo next to a shipping method | The plugin assets are missing after an upgrade: `bin/console assets:install`; the server must send `.svg` files as `image/svg+xml` |
 | After updating `symfony/ux-live-component` the panel does not react to clicks | Rebuild the shop frontend (e.g. `yarn build`) |
 
 When reporting a problem, include the error's `correlation_id` and the plugin version; do not paste tokens or recipient data.
@@ -835,3 +850,6 @@ directly.
 ## License
 
 MIT — `LICENSE`. Parts derived from the Sylius Plugin Skeleton: copyright Sylius Sp. z o.o. (MIT).
+
+Carrier logos (`public/carrier-logos/`) are trademarks of their respective owners, included with permission only to
+identify the carrier in the shop checkout; they are not covered by the MIT licence (`public/carrier-logos/NOTICE.txt`).

@@ -193,6 +193,8 @@ use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PointsMapAssets;
 use Polkurier\SyliusPlugin\Sylius\Shop\EventListener\CheckoutCompletionPickupPointListener;
 use Polkurier\SyliusPlugin\Sylius\Shop\Form\Extension\SelectShippingTypeExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\Component\PickupPointComponent;
+use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CarrierLogoExtension;
+use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CarrierLogoRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\PickupPointExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\PickupPointRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Validator\PickupPointChosenValidator;
@@ -494,6 +496,16 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // Valid point of each shipment on the checkout order summary: one points query per order (ADR-0009, decision 15).
     $services->set(PickupPointRuntime::class)
         ->args([service(PickupPointRequirement::class)])
+        ->tag('twig.runtime')
+        ->tag('kernel.reset', ['method' => 'reset']);
+
+    // Carrier logo next to each Polkurier-mapped method on the shipping step of channels that turn logos on in their
+    // shipping defaults: one query per channel (ADR-0020).
+    $services->set('polkurier_sylius.twig.extension.carrier_logo', CarrierLogoExtension::class)
+        ->tag('twig.extension');
+
+    $services->set(CarrierLogoRuntime::class)
+        ->args([service('polkurier_sylius.repository.shipping_method_mapping')])
         ->tag('twig.runtime')
         ->tag('kernel.reset', ['method' => 'reset']);
 

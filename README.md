@@ -5,8 +5,8 @@
 Integracja [Polkurier.pl](https://www.polkurier.pl) dla sklepów [Sylius](https://sylius.com): tworzenie przesyłek
 z zamówień, mapowanie metod dostawy na usługi przewoźników, etykiety i śledzenie przesyłek.
 
-> **Wersja przedpremierowa 0.3.0.** Plugin ma status przedpremierowy: wersja 1.0.0 powstanie dopiero po sprawdzeniu
-> 0.3.x w świeżym sklepie i na testowym API. Przed aktualizacją z 0.2.0 przeczytaj [`UPGRADE.md`](UPGRADE.md). Zmiany w wersjach: [`CHANGELOG.md`](CHANGELOG.md).
+> **Wersja przedpremierowa (0.x).** Do wydania 1.0.0 nowa wersja minor (np. 0.3 → 0.4) może zawierać zmiany
+> niekompatybilne. Przed każdą aktualizacją przeczytaj [`UPGRADE.md`](UPGRADE.md).
 
 ## Wymagania
 
@@ -280,7 +280,7 @@ domyślnej: działa dopiero po wyborze w [ustawieniach wysyłki](#ustawienia-wys
 **Polkurier → Ustawienia wysyłki**. Wartości, od których startuje każdy szkic kanału; w szkicu można je zmienić.
 Kanał ma najwyżej jeden wiersz ustawień. Bez niego (także po jego usunięciu) obowiązują wartości wbudowane:
 kilogramy, opis `Zamowienie {number}`, bez ubezpieczenia, bez usług dodatkowych i bez adresu na etykiecie,
-pobranie rozliczane standardowo i zwracane przelewem.
+pobranie rozliczane standardowo i zwracane przelewem, bez logo przewoźników w checkoucie.
 
 - **Jednostka wagi produktów** — kilogramy albo gramy, w jakich sklep wpisuje wagi wariantów. Zła jednostka mnoży
   albo dzieli wagę każdej paczki przez 1000.
@@ -295,6 +295,8 @@ pobranie rozliczane standardowo i zwracane przelewem.
   pomijany, gdy odbiorca nie ma polskiego numeru komórkowego, oraz dla krajowych usług UPS i UPS Access Point,
   które przyjmują flagę SMS, ale niczego nie wysyłają.
 - **Adres na etykiecie** — [adres](#adresy-na-etykiecie) tego kanału, który dostaje każdy szkic (płatna usługa).
+- **Loga przewoźników w checkoucie** — jedyna opcja, która dotyczy sklepu, nie szkicu: włącza
+  [logo przewoźnika](#loga-przewoźników-w-checkout) przy metodach dostawy w kroku dostawy kanału. Domyślnie wyłączona.
 
 ### Punkt odbioru w checkout
 
@@ -333,6 +335,15 @@ Ograniczenia:
   i finalizacji;
 - kod, który finalizuje zamówienie z pominięciem checkoutu (np. import albo fixtures Syliusa z zamówieniami
   ładowane po utworzeniu mapowań), dla metody punktowej bez ważnego punktu dostaje odmowę przejścia `complete`.
+
+### Loga przewoźników w checkout
+
+Po zaznaczeniu **Loga przewoźników w checkoucie** w [ustawieniach wysyłki](#ustawienia-wysyłki) kanału krok dostawy
+tego kanału pokazuje logo przewoźnika przy każdej metodzie dostawy zmapowanej na usługę Polkurier, między nazwą
+metody a ceną. Opcja jest domyślnie wyłączona; kanał bez ustawień wysyłki (także po ich usunięciu) nie pokazuje logo.
+Logo wynika z usługi w mapowaniu danego kanału: DPD, DHL, UPS, FedEx, GLS, InPost, Pocztex, ORLEN Paczka, Geis (także
+ETL), Raben i Suus. Metody bez mapowania i usługi bez znanej marki (np. Ambro) nie mają logo. Loga są dołączone do
+pluginu (`assets:install`, krok 6 instalacji) i ładowane z domeny sklepu; nie trzeba ich wgrywać ani zmieniać CSP.
 
 ### Automatyczne sprawdzanie statusów Zleceń
 
@@ -477,7 +488,8 @@ konfigurację, popraw oba miejsca.
   | `img-src` | `https://tile.openstreetmap.org`, `https://www.polkurier.pl` (ikony), `data:` |
 
   `'unsafe-inline'` w `style-src` i `data:` w `img-src` nie są jeszcze potwierdzone przez Polkurier — sprawdź
-  konsolę przeglądarki po włączeniu polityki. Skrypt checkoutu wtyczki nie używa kodu inline.
+  konsolę przeglądarki po włączeniu polityki. Skrypt checkoutu wtyczki nie używa kodu inline. Loga przewoźników
+  pochodzą z domeny sklepu (`img-src 'self'`).
 - **Prywatność:** po kliknięciu **Wybierz punkt na mapie** przeglądarka klienta łączy się bezpośrednio z hostem
   map Polkurier (który widzi adres IP klienta i wpisaną frazę wyszukiwania) oraz z serwerami OpenStreetMap
   (kafelki mapy), Google Fonts (czcionka) i `www.polkurier.pl` (ikony). Uwzględnij to w polityce prywatności
@@ -797,7 +809,8 @@ aktualizacji” w [`UPGRADE.md`](UPGRADE.md) (migracje cofa się przed zmianą p
    MySQL/MariaDB. Nie używaj `doctrine:migrations:migrate first` — cofnęłoby także migracje Syliusa.
 3. Usuń import konfiguracji (`config/packages/polkurier_sylius.yaml`), import tras
    (`config/routes/polkurier_sylius.yaml`) i wpis w `config/bundles.php`.
-4. `composer remove polkurier/sylius-plugin`, potem `bin/console cache:clear`.
+4. `composer remove polkurier/sylius-plugin`, potem `bin/console cache:clear`. Usuń katalog zasobów publicznych
+   `public/bundles/polkuriersyliusplugin/` (skrypt checkoutu, loga przewoźników), jeśli `assets:install` go nie usunął.
 5. Jeśli któraś tabela `polkurier_*` została (np. przy migracji cofniętej ręcznie), usuń ją dopiero po
    sprawdzeniu `SHOW TABLES LIKE 'polkurier\_%'`. Plik klucza szyfrowania jest wspólny z płatnościami Sylius —
    nie usuwaj go.
@@ -814,6 +827,8 @@ aktualizacji” w [`UPGRADE.md`](UPGRADE.md) (migracje cofa się przed zmianą p
 | Zapisane tokeny nie dają się odczytać po zmianie serwera lub klucza | Użyty został inny klucz niż przy zapisie. Przywróć oryginalny plik klucza z kopii zapasowej albo wpisz tokeny ponownie |
 | Limit 429 i rozjazd limitów przy kilku serwerach aplikacji | `cache_pool` i `lock_factory` muszą wskazywać magazyn współdzielony; sprawdź `polkurier:diagnose --require-shared-stores` |
 | Krok dostawy pokazuje blok punktu odbioru dla każdej metody | Brak zasobów pluginu: `bin/console assets:install` |
+| Przy metodach dostawy nie widać logo przewoźnika | Zaznacz **Loga przewoźników w checkoucie** w ustawieniach wysyłki kanału; logo dostają tylko metody zmapowane na usługę znanej marki |
+| Przy metodzie dostawy widać zepsutą ikonę zamiast logo przewoźnika | Brak zasobów pluginu po aktualizacji: `bin/console assets:install`; serwer musi wysyłać pliki `.svg` jako `image/svg+xml` |
 | Po aktualizacji `symfony/ux-live-component` panel nie reaguje na kliknięcia | Przebuduj frontend sklepu (np. `yarn build`) |
 
 Zgłaszając problem, podaj `correlation_id` błędu i wersję pluginu; nie wklejaj tokenów ani danych odbiorców.
@@ -827,3 +842,6 @@ bezpośrednio.
 ## Licencja
 
 MIT — `LICENSE`. Fragmenty pochodzące z Sylius Plugin Skeleton: copyright Sylius Sp. z o.o. (MIT).
+
+Loga przewoźników (`public/carrier-logos/`) są znakami towarowymi ich właścicieli, dołączonymi za zgodą wyłącznie
+do oznaczenia przewoźnika w checkoucie sklepu; nie są objęte licencją MIT (`public/carrier-logos/NOTICE.txt`).

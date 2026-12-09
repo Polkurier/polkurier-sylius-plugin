@@ -52,4 +52,18 @@ interface ShippingMethodMappingRepositoryInterface extends RepositoryInterface
      * @return list<array{code: string, name: string|null}>
      */
     public function findDistinctServices(): array;
+
+    /**
+     * Service codes of all shipping method mappings of one channel whose shipping defaults turn carrier logos on,
+     * keyed by shipping method code, read in one query without hydrating entities. The shop checkout picks a
+     * carrier logo for every offered method from it (ADR-0020), so the shipping step costs one query per channel
+     * instead of one per method, whether the logos are on or off.
+     *
+     * @param string $channelCode code of the order's channel
+     *
+     * @return array<string, string> shipping method code => Polkurier service code; methods without a mapping are
+     *                               absent, and the result is empty when the channel has no shipping defaults or
+     *                               they leave carrier logos off
+     */
+    public function findCarrierLogoServiceCodesByChannelCode(string $channelCode): array;
 }

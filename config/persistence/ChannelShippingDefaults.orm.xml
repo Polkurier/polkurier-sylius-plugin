@@ -37,6 +37,13 @@
         <!-- Additional services the channel's drafts inherit (ADR-0011 P13 S2): NULL = none. -->
         <field name="defaultServices" column="default_services" type="json" nullable="true" />
 
+        <!-- Carrier logos at the shop's shipping step of the channel (ADR-0020): off by default. -->
+        <field name="carrierLogosEnabled" column="carrier_logos_enabled" type="boolean">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
+
         <!-- SET NULL: deleting the template stops the channel default; the admin panel refuses it first (P11a). -->
         <many-to-one field="coverAddress" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\CoverAddressInterface">
             <join-column name="default_cover_address_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />

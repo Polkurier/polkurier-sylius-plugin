@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository;
 
 use Doctrine\ORM\QueryBuilder;
+use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelShippingDefaultsInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ShippingMethodMappingInterface;
 use Sylius\Bundle\ResourceBundle\Doctrine\ORM\EntityRepository;
 
@@ -96,5 +97,30 @@ class ShippingMethodMappingRepository extends EntityRepository implements Shippi
             static fn (array $row): array => ['code' => (string) $row['serviceCode'], 'name' => $row['serviceName']],
             $rows,
         );
+    }
+
+    public function findCarrierLogoServiceCodesByChannelCode(string $channelCode): array
+    {
+        /** @var list<array{methodCode: string|null, serviceCode: string|null}> $rows */
+        $rows = $this->createQueryBuilder('o')
+            ->select('shippingMethod.code AS methodCode', 'o.serviceCode AS serviceCode')
+            ->innerJoin('o.channel', 'channel')
+            ->innerJoin('o.shippingMethod', 'shippingMethod')
+            // No shipping defaults row means the built-in values, which leave the logos off.
+            ->innerJoin(ChannelShippingDefaultsInterface::class, 'defaults', 'WITH', 'defaults.channel = channel AND defaults.carrierLogosEnabled = true')
+            ->andWhere('channel.code = :channelCode')
+            ->andWhere('o.serviceCode IS NOT NULL')
+            ->setParameter('channelCode', $channelCode)
+            ->getQuery()
+            ->getArrayResult();
+
+        $codes = [];
+        foreach ($rows as $row) {
+            if (null !== $row['methodCode'] && null !== $row['serviceCode']) {
+                $codes[$row['methodCode']] = $row['serviceCode'];
+            }
+        }
+
+        return $codes;
     }
 }
