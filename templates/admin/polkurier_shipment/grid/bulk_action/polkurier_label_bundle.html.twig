@@ -1,0 +1,15 @@
+{#
+ Bulk action of the Polkurier "Zlecenia" list (ADR-0028 K1, K14): sends the checked shipments to the bulk page in labels
+ mode (`source=shipments`; the ids are Polkurier shipment ids). A plain GET form; Sylius' own bulk-delete.js
+ (`data-bulk-delete`) appends the checked row ids as `ids[]` on submit and submits the form natively, `data-check-all-action`
+ enables the button once a row is checked. No plugin JavaScript, no state change.
+#}
+{% if is_granted('ROLE_ADMINISTRATION_ACCESS') %}
+    <form method="get" action="{{ path('polkurier_sylius_admin_bulk_shipments') }}" data-bulk-delete="index" data-polkurier-bulk-labels>
+        <input type="hidden" name="source" value="shipments">
+        <button type="submit" class="btn btn-outline-primary" disabled data-check-all-action="index">
+            {{ ux_icon('tabler:printer', {class: 'icon'}) }}
+            {{ action.label|default('polkurier_sylius.ui.bulk_shipments.labels_action')|trans }}
+        </button>
+    </form>
+{% endif %}

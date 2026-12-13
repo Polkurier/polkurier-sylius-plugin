@@ -9,6 +9,7 @@ use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\PolkurierShipmentRepositoryInterface;
 use Polkurier\SyliusPlugin\Sylius\Admin\Grid\Filter\ExactValueFilter;
+use Sylius\Bundle\GridBundle\Builder\Action\Action;
 use Sylius\Bundle\GridBundle\Builder\Field\DateTimeField;
 use Sylius\Bundle\GridBundle\Builder\Field\StringField;
 use Sylius\Bundle\GridBundle\Builder\Field\TwigField;
@@ -30,8 +31,10 @@ use Sylius\Component\Grid\Attribute\AsGrid;
  * shown and not even read: the repository selects a partial object (PolkurierShipmentRepositoryInterface::
  * createListQueryBuilder()). Filters accept only technical values, because they end up in URLs: channel,
  * environment, state, status code, simulation, a date range and the exact Sylius order number or Polkurier order
- * number (ExactValueFilter, never a free-text search). There are no actions and no bulk actions (those belong to
- * R7b); the route exposes `index` only (config/routes/admin.yaml).
+ * number (ExactValueFilter, never a free-text search). There are no item actions; the only bulk action sends the
+ * checked rows to the bulk page in "labels mode" (ADR-0028 K1, K14, K22; a plain GET form, see
+ * templates/admin/polkurier_shipment/grid/bulk_action/polkurier_label_bundle.html.twig). The route exposes `index`
+ * only (config/routes/admin.yaml).
  *
  * Collaborates with the operation log field templates (channel, order link) and ExactValueFilter, registered in
  * config/services/shipment_list.php and config/services/operation_log.php.
@@ -42,6 +45,10 @@ use Sylius\Component\Grid\Attribute\AsGrid;
 final class PolkurierShipmentGrid
 {
     public const NAME = 'polkurier_sylius_admin_polkurier_shipment';
+
+    public const BULK_ACTION = 'polkurier_label_bundle';
+
+    public const BULK_TEMPLATE = '@PolkurierSyliusPlugin/admin/polkurier_shipment/grid/bulk_action/polkurier_label_bundle.html.twig';
 
     private const FIELD_TEMPLATES = '@PolkurierSyliusPlugin/admin/shipment_list/grid/field/';
 
@@ -114,6 +121,11 @@ final class PolkurierShipmentGrid
                     ->setLabel(self::LABELS . 'simulated'),
                 DateTimeField::create('updatedAt', 'Y-m-d H:i:s')
                     ->setLabel(self::LABELS . 'updated_at'),
+            )
+            ->addAction(
+                Action::create(self::BULK_ACTION, self::BULK_ACTION)
+                    ->setLabel('polkurier_sylius.ui.bulk_shipments.labels_action'),
+                'bulk',
             )
             ->withFilters(
                 EntityFilter::create('channel', $this->channelClass, fields: [PolkurierShipmentRepositoryInterface::ALIAS_CHANNEL . '.id'])

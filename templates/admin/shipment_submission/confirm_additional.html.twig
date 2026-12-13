@@ -1,0 +1,96 @@
+{# Confirmation page before an additional parcel (ADR-0024 S3, ADR-0013 D13): the created order stays, the shipment gets a draft for the next order. Calls no API. #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set t = 'polkurier_sylius.ui.shipment_submission.additional' %}
+{% set st = 'polkurier_sylius.ui.shipment_submission' %}
+
+{% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}</h1>
+                        <div class="text-secondary">
+                            <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}">{{ order.number }}</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-shipment-additional-page>
+                <div class="row row-cards">
+                    {% if production %}
+                        <div class="col-12">
+                            <div class="alert alert-danger mb-0" role="alert" data-polkurier-additional-production>{{ (t ~ '.production_warning')|trans }}</div>
+                        </div>
+                    {% endif %}
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-additional-section="summary">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.summary')|trans }}</h3></div>
+                            <div class="card-body">
+                                <dl class="row mb-0">
+                                    <dt class="col-sm-3 text-secondary">{{ (st ~ '.order_number')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-additional-order-number>{{ record.orderNumber }}</dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (st ~ '.waybills')|trans }}</dt>
+                                    <dd class="col-sm-9" data-polkurier-additional-waybills>
+                                        {% if record.waybills is empty %}
+                                            <span class="text-secondary">{{ (st ~ '.none')|trans }}</span>
+                                        {% else %}
+                                            {{ record.waybills|join(', ') }}
+                                        {% endif %}
+                                    </dd>
+                                    <dt class="col-sm-3 text-secondary">{{ (st ~ '.service')|trans }}</dt>
+                                    <dd class="col-sm-9">{{ record.serviceCode }}</dd>
+                                    {% if other_orders is not empty %}
+                                        <dt class="col-sm-3 text-secondary">{{ (t ~ '.other_orders')|trans }}</dt>
+                                        <dd class="col-sm-9" data-polkurier-additional-other-orders="{{ other_orders|length }}">
+                                            {{ other_orders|map(other => other.record.orderNumber ?? '—')|join(', ') }}
+                                        </dd>
+                                    {% endif %}
+                                </dl>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card" data-polkurier-additional-section="confirm">
+                            <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.confirm')|trans }}</h3></div>
+                            <div class="card-body">
+                                <ul class="mb-3" data-polkurier-additional-consequences>
+                                    <li data-polkurier-additional-consequence="first_stays">{{ (t ~ '.consequence.first_stays')|trans({'%number%': record.orderNumber}) }}</li>
+                                    <li data-polkurier-additional-consequence="paid_separately">{{ (t ~ '.consequence.paid_separately')|trans }}</li>
+                                    <li data-polkurier-additional-consequence="cod_insurance">{{ (t ~ '.consequence.cod_insurance')|trans }}</li>
+                                    <li data-polkurier-additional-consequence="parcels">{{ (t ~ '.consequence.parcels')|trans }}</li>
+                                </ul>
+                                <p class="mb-0 text-secondary" data-polkurier-additional-alternative>{{ (t ~ '.alternative')|trans }}</p>
+                            </div>
+                            <div class="card-footer">
+                                <form method="post" class="d-inline" action="{{ path('polkurier_sylius_admin_shipment_additional', {id: shipment.id}) }}" data-polkurier-additional-form>
+                                    <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_token_id) }}">
+                                    <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
+                                    <label class="form-check mb-3">
+                                        <input type="checkbox" class="form-check-input" name="confirmed" value="1" required data-polkurier-additional-confirmed>
+                                        <span class="form-check-label">{{ (t ~ '.confirm_label')|trans }}</span>
+                                    </label>
+                                    <button type="submit" class="btn btn-primary" data-polkurier-additional-submit>{{ (t ~ '.submit')|trans }}</button>
+                                </form>
+                                <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: shipment.id}) }}" class="btn btn-outline-secondary ms-2" data-polkurier-additional-back>{{ (t ~ '.back')|trans }}</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

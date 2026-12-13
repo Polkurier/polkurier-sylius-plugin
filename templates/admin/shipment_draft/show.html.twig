@@ -12,6 +12,8 @@
  #}
 {% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
 
+{# ADR-0029: last Polkurier refusal (DraftRefusalView) or null; absent in render contexts that do not build it. #}
+{% set refusal = refusal|default(null) %}
 {% set request = draft.request %}
 {% set sender = request.sender %}
 {% set recipient = request.recipient %}
@@ -34,7 +36,12 @@
     pickup_windows: 'polkurier-pickup-windows-form',
     point: 'polkurier-recipient-point-form',
     point_restore: 'polkurier-recipient-point-restore-form',
+    bank_verification: 'polkurier-bank-verification-form',
 } %}
+{# Latest bank-account refusal or verification of an editable COD draft (ADR-0021 W3); the button only for refusal 35 of a BA return and only while order submission is enabled. #}
+{% set bank_signal = bank_account_signal|default(null) %}
+{% set bank_verifiable = bank_signal is not null and has_form and cod is not null and cod.return.requiresBankAccount and cod.bankAccount is not null and bank_signal.kind.value == 'BANK_ACCOUNT_NOT_VERIFIED' and create_enabled|default(false) %}
+{% set bv = 'polkurier_sylius.ui.bank_verification' %}
 
 {% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
 
@@ -63,7 +70,7 @@
     </div>
 {% endmacro %}
 
-{% macro party_rows(party, t) %}
+{% macro party_rows(party, t, refusal = null, prefix = '') %}
     <dl class="row mb-0">
         <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.person')|trans }}</dt>
         <dd class="col-sm-8">{{ party.person }}</dd>
@@ -74,9 +81,11 @@
         <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.street')|trans }}</dt>
         <dd class="col-sm-8">{{ party.address.joined }}</dd>
         <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.postcode')|trans }}</dt>
-        <dd class="col-sm-8">{{ party.postcode }}</dd>
+        {% set refused_postcode = refusal is not null and refusal.refuses(prefix ~ '.postcode') %}
+        <dd class="col-sm-8{{ refused_postcode ? ' text-danger fw-bold' : '' }}"{% if refused_postcode %} data-polkurier-draft-refused="{{ prefix }}.postcode"{% endif %}>{{ party.postcode }}</dd>
         <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.city')|trans }}</dt>
-        <dd class="col-sm-8">{{ party.city }}</dd>
+        {% set refused_city = refusal is not null and refusal.refuses(prefix ~ '.city') %}
+        <dd class="col-sm-8{{ refused_city ? ' text-danger fw-bold' : '' }}"{% if refused_city %} data-polkurier-draft-refused="{{ prefix }}.city"{% endif %}>{{ party.city }}</dd>
         <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.country')|trans }}</dt>
         <dd class="col-sm-8">{{ party.countryCode }}</dd>
         <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.email')|trans }}</dt>
@@ -112,12 +121,51 @@
                             <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}" data-polkurier-draft-order>{{ order.number }}</a>
                         </div>
                     </div>
+                    {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_back_to_bulk.html.twig' with {shipment_id: shipment.id} only %}
                 </div>
             </div>
         </div>
 
         <div class="page-body">
             <div class="container-xl" data-polkurier-shipment-draft-page>
+                {# Newer plugin release (ADR-0023): rendered from memory, the release source is read after the page loads. #}
+                {{ component('polkurier_sylius_admin:plugin_update_notice') }}
+                {% if other_orders_count|default(0) > 0 %}
+                    {# ADR-0024: the shipment already has live Polkurier orders; this draft prepares an additional one. #}
+                    <div class="alert alert-info" role="status" data-polkurier-draft-additional="{{ other_orders_count }}">
+                        <h4 class="alert-title">{{ (t ~ '.additional.title')|trans }}</h4>
+                        <div class="text-secondary">{{ (t ~ '.additional.text')|trans({'%count%': other_orders_count}) }}</div>
+                    </div>
+                {% endif %}
+                {# ADR-0029: why Polkurier refused the last create_order; the text is the API's own, so it is autoescaped and never translated. #}
+                {% if refusal is not null %}
+                    {% set rt = 'polkurier_sylius.ui.refusal' %}
+                    <div class="alert alert-warning" role="alert" data-polkurier-draft-refusal>
+                        <h4 class="alert-title">{{ (rt ~ '.title')|trans }}</h4>
+                        {% if refusal.reason is not null %}
+                            <div data-polkurier-draft-refusal-reason="{{ refusal.reason.value }}">{{ refusal.reason.translationKey|trans }}</div>
+                            {% if refusal.reason.value == 'carrier_unavailable' %}
+                                <div class="mt-1"><a href="{{ path('polkurier_sylius_admin_shipping_method_mapping_index') }}" data-polkurier-draft-refusal-mapping>{{ (rt ~ '.mapping_link')|trans }}</a></div>
+                            {% endif %}
+                        {% endif %}
+                        <div class="mt-1"><span class="text-secondary">{{ (rt ~ '.text')|trans }}:</span> <span class="fst-italic" data-polkurier-draft-refusal-text>{{ refusal.text }}</span></div>
+                        {% if refusal.fieldPaths is not empty %}
+                            <div class="mt-1" data-polkurier-draft-refusal-fields>
+                                <span class="text-secondary">{{ (rt ~ '.fields')|trans }}:</span>
+                                {% for path in refusal.fieldPaths %}
+                                    {% set anchor = path starts with 'sender.' ? 'polkurier-draft-sender' : (path starts with 'cover_address.' ? 'polkurier-draft-cover-address' : (path == 'external_transport_security' or path starts with 'additional_fields.' ? 'polkurier-draft-additional-fields' : 'polkurier-draft-recipient')) %}
+                                    <a href="#{{ anchor }}" data-polkurier-draft-refusal-field="{{ path }}">{% set label_key = t ~ '.field.' ~ path %}{{ label_key|trans == label_key ? path : label_key|trans }}</a>{{ loop.last ? '' : ',' }}
+                                {% endfor %}
+                            </div>
+                            {% if refusal.reason is null %}
+                                <div class="text-secondary small mt-1" data-polkurier-draft-refusal-incomplete>{{ (rt ~ '.fields_incomplete')|trans }}</div>
+                            {% endif %}
+                        {% endif %}
+                        {% if refusal.at is not null %}
+                            <div class="text-secondary small mt-1" data-polkurier-draft-refusal-meta>{{ refusal.at|date('Y-m-d H:i:s') }}{% if refusal.correlationId is not empty %}, {{ (rt ~ '.correlation_id')|trans }}: <code>{{ refusal.correlationId }}</code>{% endif %}</div>
+                        {% endif %}
+                    </div>
+                {% endif %}
                 <div class="row row-cards">
                     <div class="col-lg-8">
                         {% if has_form %}
@@ -183,7 +231,7 @@
                                             <span class="text-warning">{{ (t ~ '.not_configured')|trans }}</span>
                                         {% else %}
                                             <div class="mb-2"><strong>{{ draft.senderName }}</strong></div>
-                                            {{ _self.party_rows(sender, t) }}
+                                            {{ _self.party_rows(sender, t, refusal, 'sender') }}
                                         {% endif %}
                                         {% if has_form %}
                                             <div class="row mt-3 pt-3 border-top">
@@ -214,7 +262,7 @@
                                         {% if has_form %}
                                             {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_recipient_fields.html.twig' %}
                                         {% else %}
-                                            {{ _self.party_rows(recipient, t) }}
+                                            {{ _self.party_rows(recipient, t, refusal, 'recipient') }}
                                         {% endif %}
                                     </div>
                                 </div>
@@ -312,6 +360,29 @@
                                                 </dd>
                                             {% endif %}
                                         </dl>
+                                        {% if bank_signal is not null and cod is not null %}
+                                            {% if bank_signal.kind.value == 'verified' %}
+                                                <div class="alert alert-success mt-3 mb-0" role="status" data-polkurier-bank-verification-alert="verified">{{ (bv ~ '.alert.verified')|trans }}</div>
+                                            {% elseif bank_verifiable %}
+                                                <div class="alert alert-warning mt-3 mb-0" role="alert" data-polkurier-bank-verification-alert="not_verified">
+                                                    <div>{{ (bv ~ '.alert.not_verified')|trans }}</div>
+                                                    <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                                        <button type="submit" form="{{ form_ids.bank_verification }}" class="btn btn-warning btn-sm" data-polkurier-bank-verification-start>{{ (bv ~ '.alert.verify')|trans }}</button>
+                                                        <span class="text-secondary small">{{ (bv ~ '.alert.panel_alternative')|trans }}</span>
+                                                    </div>
+                                                </div>
+                                            {% else %}
+                                                <div class="alert alert-warning mt-3 mb-0" role="alert" data-polkurier-bank-verification-alert="{{ bank_signal.kind.value == 'BANK_ACCOUNT_REQUIRED' ? 'required' : 'panel' }}">
+                                                    {{ (bv ~ (bank_signal.kind.value == 'BANK_ACCOUNT_REQUIRED' ? '.alert.required' : '.alert.not_verified_panel'))|trans }}
+                                                    {% if bank_accounts_link|default(false) %}
+                                                        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                                            <a href="{{ path('polkurier_sylius_admin_bank_account_index') }}" class="btn btn-warning btn-sm" data-polkurier-bank-verification-accounts-link>{{ (bv ~ '.alert.accounts_link')|trans }}</a>
+                                                            <span class="text-secondary small">{{ (bv ~ (bank_signal.kind.value == 'BANK_ACCOUNT_REQUIRED' ? '.alert.accounts_link_required' : '.alert.accounts_link_not_verified'))|trans }}</span>
+                                                        </div>
+                                                    {% endif %}
+                                                </div>
+                                            {% endif %}
+                                        {% endif %}
                                         {% if has_form %}
                                             <div class="mt-3 pt-3 border-top">
                                                 {{ _self.bubble_field(form.codEnabled) }}
@@ -462,6 +533,10 @@
                                 }) }}
                             {% endif %}
 
+                            {% if other_orders|default([]) is not empty %}
+                                {% include '@PolkurierSyliusPlugin/admin/shipment_submission/_other_orders.html.twig' with {other_orders: other_orders, shipment_id: draft.shipmentId, label_csrf_token_id: label_csrf_token_id} only %}
+                            {% endif %}
+
                             {% if cancelled_orders is defined and cancelled_orders is not empty %}
                                 <div class="card" data-polkurier-draft-section="cancelled_orders">
                                     <div class="card-header"><h3 class="card-title">{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.title'|trans }}</h3></div>
@@ -520,6 +595,11 @@
                     {% if has_form %}
                         <form method="post" id="{{ form_ids.compare }}" action="{{ path('polkurier_sylius_admin_shipment_draft_compare', {id: draft.shipmentId}) }}" data-polkurier-draft-compare-form>
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token(compare_csrf_token_id) }}">
+                        </form>
+                    {% endif %}
+                    {% if bank_verifiable %}
+                        <form method="post" id="{{ form_ids.bank_verification }}" action="{{ path('polkurier_sylius_admin_shipment_bank_verification_start', {id: draft.shipmentId}) }}" data-polkurier-bank-verification-start-form>
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token(bank_verification_csrf_token_id) }}">
                         </form>
                     {% endif %}
                     {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_recipient_point.html.twig' with {part: 'forms'} %}

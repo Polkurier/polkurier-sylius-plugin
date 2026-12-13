@@ -92,6 +92,59 @@ polkurier_sylius_admin_shipment_create:
     requirements:
         id: '\d+'
 
+# Bulk shipping (ADR-0028): review page without API calls (GET, ids[] = Sylius order ids or shipments[] = Polkurier rows),
+# one bulk create run per POST, one combined label PDF per account group per POST.
+polkurier_sylius_admin_bulk_shipments:
+    path: /%sylius_admin.path_name%/polkurier/bulk/shipments
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\BulkShipmentsPageAction
+
+polkurier_sylius_admin_bulk_shipments_create:
+    path: /%sylius_admin.path_name%/polkurier/bulk/shipments/create
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\BulkCreateShipmentsAction
+
+polkurier_sylius_admin_bulk_shipments_labels:
+    path: /%sylius_admin.path_name%/polkurier/bulk/shipments/labels
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadLabelBundleAction
+
+# Payout account verification of a draft refused with BANK_ACCOUNT_NOT_VERIFIED (ADR-0021 W3): POST actions, GET pages without API calls.
+polkurier_sylius_admin_shipment_bank_verification_start:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/bank-verification/start
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\StartBankAccountVerificationAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_bank_verification_statement:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/bank-verification/statement
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShowBankAccountStatementAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_bank_verification_send:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/bank-verification/send
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\SendBankAccountVerificationCodeAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_bank_verification_code:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/bank-verification/code
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShowBankAccountVerificationCodeAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_bank_verification_confirm:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/bank-verification/confirm
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmBankAccountVerificationAction
+    requirements:
+        id: '\d+'
+
 polkurier_sylius_admin_shipment_draft_quote:
     path: /%sylius_admin.path_name%/polkurier/shipments/{id}/draft/quote
     methods: [POST]
@@ -274,6 +327,43 @@ polkurier_sylius_admin_bank_account:
     type: sylius.resource
     prefix: /%sylius_admin.path_name%/polkurier
 
+# Payout account verification of a local bank account (ADR-0022): the same actions as the shipment draft's, POST steps
+# with CSRF, GET pages without API calls. The `/verification/` suffix cannot collide with the resource's /{id}/edit.
+polkurier_sylius_admin_bank_account_verification_start:
+    path: /%sylius_admin.path_name%/polkurier/bank-accounts/{id}/verification/start
+    methods: [POST]
+    controller: polkurier_sylius.bank_verification.bank_account.start_action
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_bank_account_verification_statement:
+    path: /%sylius_admin.path_name%/polkurier/bank-accounts/{id}/verification/statement
+    methods: [GET]
+    controller: polkurier_sylius.bank_verification.bank_account.statement_action
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_bank_account_verification_send:
+    path: /%sylius_admin.path_name%/polkurier/bank-accounts/{id}/verification/send
+    methods: [POST]
+    controller: polkurier_sylius.bank_verification.bank_account.send_action
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_bank_account_verification_code:
+    path: /%sylius_admin.path_name%/polkurier/bank-accounts/{id}/verification/code
+    methods: [GET]
+    controller: polkurier_sylius.bank_verification.bank_account.code_action
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_bank_account_verification_confirm:
+    path: /%sylius_admin.path_name%/polkurier/bank-accounts/{id}/verification/confirm
+    methods: [POST]
+    controller: polkurier_sylius.bank_verification.bank_account.confirm_action
+    requirements:
+        id: '\d+'
+
 # Channel shipping defaults (slice P9): weight unit, description template and default insurance; one row per
 # channel, plain CRUD, no bulk actions.
 polkurier_sylius_admin_shipping_defaults:
@@ -395,3 +485,27 @@ polkurier_sylius_admin_shipment_remote_cancellation_acknowledge:
     controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\AcknowledgeRemoteCancellationAction
     requirements:
         id: '\d+'
+
+# Additional parcel (ADR-0024): confirmation page (GET, no API call) and the detach action (POST), then the page of a
+# detached order. {order} is the UUID shape of SubmissionIdentity::ORDER_ID_PATTERN.
+polkurier_sylius_admin_shipment_additional_confirm:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/additional
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmStartAdditionalOrderAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_additional:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/additional
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\StartAdditionalOrderAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_order_show:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/orders/{order}
+    methods: [GET]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShowShipmentOrderAction
+    requirements:
+        id: '\d+'
+        order: '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'

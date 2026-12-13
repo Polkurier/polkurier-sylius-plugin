@@ -80,10 +80,9 @@ final class ResolveCancellation
     ): ResolveCancellationReport {
         $now = $this->clock->now();
 
-        $record = $this->submissions->lookup($shipmentId)->record;
+        $record = $this->submissions->lookupOrder($shipmentId, $postedExternalOrderId);
         if (null === $record ||
-            ShipmentRecord::STATE_CANCEL_UNKNOWN !== $record->effectiveState($now) ||
-            !hash_equals($record->externalOrderId, $postedExternalOrderId)) {
+            ShipmentRecord::STATE_CANCEL_UNKNOWN !== $record->effectiveState($now)) {
             return $this->refused(ResolveCancellationRefusal::NotCancelUnknown, $shipmentId, $correlationId);
         }
         if (!$acknowledged) {
@@ -120,7 +119,7 @@ final class ResolveCancellation
             'tracking' => $tracking?->value,
         ]);
 
-        return new ResolveCancellationReport($outcome, $correlationId, null, $record->orderNumber, $tracking);
+        return new ResolveCancellationReport($outcome, $correlationId, null, $record->orderNumber, $tracking, $record->detached);
     }
 
     private function refused(ResolveCancellationRefusal $refusal, int $shipmentId, string $correlationId, ?ShipmentRecord $record = null): ResolveCancellationReport

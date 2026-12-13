@@ -21,7 +21,6 @@ use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionConflictException;
-use Polkurier\SyliusPlugin\Application\Submission\SubmissionIdentity;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -33,8 +32,9 @@ use Symfony\Component\Lock\LockFactory;
  * Lives in the Application layer between the Sylius admin POST action and the OrderQuery port, next to the automatic
  * checks that share its store (ShipmentStatusStore) and rules (StatusPollingPolicy). It takes the same per-shipment
  * lock as CreateShipment and CancelShipment without waiting. Guards refuse without calling or recording anything:
- * the lock, a row that is not `created` with the posted external_order_id, and less than MIN_INTERVAL_SECONDS since
- * the last manual refresh. A profile that no longer points to the host, account and transport of the create attempt
+ * the lock, no live `created` order of this shipment with the posted external_order_id (its slot or a detached order,
+ * ADR-0024; an id of another shipment's order is refused), and less than MIN_INTERVAL_SECONDS since the last manual
+ * refresh of that order. A profile that no longer points to the host, account and transport of the create attempt
  * (RecordedProfileGuard; a simulated order is refreshed only on the mock transport, a real one only on http) is
  * recorded as a failed check without calling the API. Otherwise one `get_orders` call looks the order up by its
  * external_* pair, with the recorded order number, and only a single row with that number counts.
@@ -67,9 +67,6 @@ final class RefreshShipmentStatus implements DueStatusChecker
 
     /** Value of the `trigger` log field for the cron run. */
     public const TRIGGER_AUTOMATIC = 'automatic';
-
-    /** Margin subtracted from the submission time for `date_from`: the service's time zone and clock are not ours. */
-    private const DATE_FROM_MARGIN = '-1 day';
 
     private readonly RecordedProfileGuard $guard;
 
@@ -161,10 +158,9 @@ final class RefreshShipmentStatus implements DueStatusChecker
     private function guardedRefresh(int $shipmentId, string $channelCode, string $postedExternalOrderId, ?int $adminUserId, array $log, ?\Closure $mayCall): StatusRefreshReport
     {
         $now = $this->clock->now();
-        $record = $this->submissions->lookup($shipmentId)->record;
-        if (null === $record ||
-            ShipmentRecord::STATE_CREATED !== $record->effectiveState($now) ||
-            !hash_equals($record->externalOrderId, $postedExternalOrderId)) {
+        // Addressed by the pair (shipment, external_order_id): the slot's order or a detached one of this shipment.
+        $record = $this->submissions->lookupOrder($shipmentId, $postedExternalOrderId);
+        if (null === $record || ShipmentRecord::STATE_CREATED !== $record->effectiveState($now)) {
             return $this->refused(StatusRefreshRefusal::NotCreated, $log);
         }
         $log['environment'] = $record->environment->value;
@@ -192,7 +188,7 @@ final class RefreshShipmentStatus implements DueStatusChecker
         $log['host'] = $recorded->host;
 
         try {
-            $criteria = $this->criteria($record, $record->orderNumber);
+            $criteria = OrderLookupCriteria::forRecord($record, $record->orderNumber);
         } catch (\InvalidArgumentException) {
             // A stored external_* pair that no longer has a valid shape cannot be looked up.
             return $this->failed($record, $recorded->host, $recorded->accountKey, StatusCheckFailure::Configuration, new AttemptFailure(ApiErrorCategory::Configuration), $adminUserId, $now, $log);
@@ -402,23 +398,6 @@ final class RefreshShipmentStatus implements DueStatusChecker
         }
 
         return null;
-    }
-
-    /**
-     * The lookup of the order's external_* pair with its recorded number, as the automatic checks build it.
-     *
-     * @throws \InvalidArgumentException when the stored external_* pair has an invalid shape
-     */
-    private function criteria(ShipmentRecord $record, string $orderNumber): OrderLookupCriteria
-    {
-        $description = $record->requestSnapshot['description'] ?? '';
-
-        return new OrderLookupCriteria(
-            new SubmissionIdentity($record->externalApplicationId, $record->externalOrderId),
-            $record->submittedAt->modify(self::DATE_FROM_MARGIN),
-            \is_string($description) ? $description : '',
-            $orderNumber,
-        );
     }
 
     /**

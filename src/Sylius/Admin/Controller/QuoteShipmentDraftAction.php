@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftQuoter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
@@ -16,7 +16,8 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * POST only, with a CSRF token bound to the shipment id, and only for administrators (checked by
  * ShipmentDraftAccess before the shipment is loaded). Prices the saved draft through ShipmentDraftQuoter
  * (shared with the "save and quote" intent of the draft form) and redirects back to the draft page (post/redirect/get) with a flash
- * message. Submitted form data other than the token is never read; the draft is rebuilt from the order.
+ * message. Submitted form data other than the token is never read; the draft is rebuilt from the order. The session lock
+ * is released before the API call (ADR-0019 PERF-07); the flash added afterwards reopens the session.
  *
  * @internal
  */
@@ -28,17 +29,16 @@ final class QuoteShipmentDraftAction
         private readonly ShipmentDraftAccess $access,
         private readonly ShipmentDraftQuoter $quoter,
         private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id): RedirectResponse
     {
         $shipment = $this->access->shipmentForPost($request, $id);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
+        $this->sessionRelease->release();
         $this->quoter->quote($request, $shipment, $channelCode);
 
         return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));

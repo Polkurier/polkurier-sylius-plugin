@@ -25,6 +25,7 @@ final class CancelReport
      * @param bool                $simulated     whether the mock transport answered
      * @param string|null         $orderNumber   number of the order the action was about, when known
      * @param TrackingClear|null  $tracking      effect on `sylius_shipment.tracking` (Cancelled only; null when not attempted: simulated, no waybill, failed write)
+     * @param bool                $detached      whether the order was a detached one (ADR-0024), so the shipment's draft and other orders are untouched
      *
      * @throws \InvalidArgumentException when the fields do not fit the outcome
      */
@@ -37,6 +38,7 @@ final class CancelReport
         public readonly bool $simulated = false,
         public readonly ?string $orderNumber = null,
         public readonly ?TrackingClear $tracking = null,
+        public readonly bool $detached = false,
     ) {
         if ((CancelOutcome::Refused === $outcome) !== (null !== $refusal)) {
             throw new \InvalidArgumentException('Only a refused cancellation carries a refusal reason, and it always does.');

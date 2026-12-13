@@ -1,0 +1,47 @@
+{# ADR-0024: the other live Polkurier orders of the same Sylius shipment, on the draft page and on every order page. Needs `other_orders` (list of ShipmentSubmissionView), `shipment_id` and `label_csrf_token_id`. #}
+{% set oo_t = 'polkurier_sylius.ui.shipment_submission.other_orders' %}
+<div class="card mb-3" data-polkurier-submission-section="other_orders">
+    <div class="card-header"><h3 class="card-title">{{ (oo_t ~ '.title')|trans }}</h3></div>
+    <div class="table-responsive">
+        <table class="table table-vcenter card-table" data-polkurier-other-orders>
+            <thead>
+                <tr>
+                    <th>{{ (oo_t ~ '.order_number')|trans }}</th>
+                    <th>{{ (oo_t ~ '.waybill')|trans }}</th>
+                    <th>{{ (oo_t ~ '.state')|trans }}</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for other in other_orders %}
+                    {% set other_record = other.record %}
+                    <tr data-polkurier-other-order="{{ other_record.externalOrderId }}">
+                        <td data-polkurier-other-order-number>{{ other_record.orderNumber ?? '—' }}</td>
+                        <td data-polkurier-other-order-waybill>{{ other.firstWaybill ?? '—' }}</td>
+                        <td>
+                            <span class="badge {{ other.created ? 'bg-green-lt' : 'bg-orange-lt' }}" data-polkurier-other-order-state="{{ other.state }}">{{ ('polkurier_sylius.ui.shipment_submission.state.' ~ other.state)|trans }}</span>
+                            {% if other.created %}
+                                {% include '@PolkurierSyliusPlugin/admin/shipment_submission/_status_badge.html.twig' with {view: other} only %}
+                            {% endif %}
+                            {% if other_record.simulated %}
+                                <span class="badge bg-yellow-lt" data-polkurier-other-order-simulated>{{ 'polkurier_sylius.ui.shipment_submission.simulated'|trans }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            <div class="d-flex flex-wrap justify-content-end gap-2">
+                                <a class="btn btn-sm btn-outline-secondary" href="{{ other_record.detached ? path('polkurier_sylius_admin_shipment_order_show', {id: shipment_id, order: other_record.externalOrderId}) : path('polkurier_sylius_admin_shipment_draft_show', {id: shipment_id}) }}" data-polkurier-other-order-link>{{ (oo_t ~ '.open')|trans }}</a>
+                                {% if other.created %}
+                                    <form method="post" action="{{ path('polkurier_sylius_admin_shipment_label', {id: shipment_id}) }}" data-turbo="false" data-polkurier-label-form>
+                                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(label_csrf_token_id) }}">
+                                        <input type="hidden" name="external_order_id" value="{{ other_record.externalOrderId }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-primary" data-polkurier-other-order-label>{{ 'polkurier_sylius.ui.shipment_submission.download_label'|trans }}</button>
+                                    </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>

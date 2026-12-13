@@ -19,17 +19,23 @@ use Polkurier\SyliusPlugin\Application\Retention\RetentionBatch;
  *   cancellation and may return to draft for a re-shipment that needs its override and fingerprint;
  * - deletion of attempt rows of read operations (`status_sync`, `get_orders`, `get_label`) started before the cutoff.
  *
- * Final states (the only rows ever anonymised):
+ * Rows that qualify (the only ones ever anonymised), all by the cutoff:
  * - `cancelled` inactive history rows, by `cancelled_at`;
- * - `created` rows whose last read status is delivered (`D`), returned (`Z`) or cancelled in Polkurier (`A`) and whose
- *   automatic checks have stopped (`status_next_check_at` NULL), by `status_changed_at` (when the plugin first read that
- *   status). A row still polled, or without a status change time, is not final.
+ * - `created` rows whose last read status is delivered (`D`), returned (`Z`) or cancelled in Polkurier (`A`) and that
+ *   are not scheduled for a check (`status_next_check_at` NULL or overdue by more than the period), by
+ *   `status_changed_at` (when the plugin first read that status). A row without a status change time does not qualify;
+ * - other `created` rows (any other status code, empty or none) that are not scheduled for a check, by the last of
+ *   `status_checked_at`, `resolved_at`, `submitted_at` that is set: orders nobody checks any more, also when the status
+ *   cron is stopped. They lose all three columns like a delivered one;
+ * - `draft` rows untouched for the period (`updated_at`, else `created_at`): only `recipient_override` and
+ *   `recipient_fingerprint` become NULL, the draft itself (parcels, description, point, sender) stays and can still be
+ *   shipped.
  *
  * Cancelled history rows normally hold no frozen request or override anyway: moving an order to history clears them at
- * cancellation (the override stays on the draft row, which is never touched: working data of the Sylius order). The
+ * cancellation (the override stays on the draft row until the draft itself has been untouched for the period). The
  * `cancelled` branch is kept for rows written before that.
  *
- * Never touched: rows in `draft`, `submitting`, `unknown`, `cancelling`, `cancel_unknown`; attempts of `create_order`,
+ * Never touched: rows in `submitting`, `unknown`, `cancelling`, `cancel_unknown`; attempts of `create_order`,
  * `cancel_order`, `release` and `resolve`; read attempts of an order whose Polkurier row is in `submitting`, `unknown`,
  * `cancelling` or `cancel_unknown` (the release and the cancellation check read the last `get_orders` row).
  * Each write re-checks the whole condition, so a row that changed state after it was selected is left alone.

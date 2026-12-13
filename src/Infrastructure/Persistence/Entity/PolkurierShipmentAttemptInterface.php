@@ -52,6 +52,11 @@ interface PolkurierShipmentAttemptInterface extends ResourceInterface
     public function getApiStatusCode(): ?int;
 
     /**
+     * RefusalReason value of a recognised code-less create_order refusal (ADR-0029); null otherwise.
+     */
+    public function getRefusalReason(): ?string;
+
+    /**
      * @return list<string>|null
      */
     public function getFieldPaths(): ?array;

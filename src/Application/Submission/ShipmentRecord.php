@@ -18,6 +18,11 @@ use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
  * cancelled. A cancelled order is not an active row any more (it moves to an inactive history row and
  * the shipment returns to `draft`, ADR-0013 R6b G2).
  *
+ * Since ADR-0024 a shipment may also hold detached orders: inactive rows of earlier orders that stay live
+ * (`created`, `cancelling`, `cancel_unknown`) after the admin started an additional parcel. Such a row is read by
+ * ShipmentSubmissionStore::lookupOrder() and detachedOrdersOf() and carries `detached` = true; find() and lookup()
+ * only ever return the shipment's slot (the active row).
+ *
  * @internal
  */
 final class ShipmentRecord
@@ -60,6 +65,9 @@ final class ShipmentRecord
      * @param bool|null            $paid                  the API's `is_paid`
      * @param \DateTimeImmutable|null $cancelRequestedAt when the last cancellation intent was recorded, `cancelling` and `cancel_unknown` only (R6b)
      * @param ShipmentStatusSnapshot $status                 last known Polkurier status and the next automatic check, empty until the first check (R8)
+     * @param bool                 $detached              true for a detached order (inactive row, ADR-0024), false for the shipment's slot
+     * @param string|null          $requestFingerprint    fingerprint of the frozen request (ADR-0024 H9: compared with a new draft's request); null when not stored
+     * @param string|null          $refusalText           cleaned API text of the last create_order refusal (ADR-0029), `unknown` rows; null otherwise
      */
     public function __construct(
         public readonly int $shipmentId,
@@ -85,6 +93,9 @@ final class ShipmentRecord
         public readonly ?bool $paid = null,
         public readonly ?\DateTimeImmutable $cancelRequestedAt = null,
         public readonly ShipmentStatusSnapshot $status = new ShipmentStatusSnapshot(),
+        public readonly bool $detached = false,
+        public readonly ?string $requestFingerprint = null,
+        public readonly ?string $refusalText = null,
     ) {
     }
 

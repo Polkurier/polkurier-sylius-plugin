@@ -10,7 +10,8 @@ namespace Polkurier\SyliusPlugin\Application\Tracking;
  * Written, AlreadySet, KeptOther and NotEligible mirror TrackingWrite. The others mean the writer was not
  * called: NotCreated (no readable `created` Polkurier row), Simulated (a mock order never reaches the
  * tracking code, F7), NoWaybill (the order has no waybill yet), Busy (another action holds the shipment
- * lock) and Failed (the write threw; the Polkurier order itself is unaffected).
+ * lock), Failed (the write threw; the Polkurier order itself is unaffected) and Secondary (ADR-0024 H10: an older
+ * live, non-simulated order of the same shipment has a waybill, so Sylius keeps that number; the panel shows this one).
  *
  * @internal
  */
@@ -25,6 +26,7 @@ enum TrackingSyncOutcome: string
     case NoWaybill = 'no_waybill';
     case Busy = 'busy';
     case Failed = 'failed';
+    case Secondary = 'secondary';
 
     /** Maps a writer result onto the sync outcome of the same name. */
     public static function fromWrite(TrackingWrite $write): self

@@ -22,8 +22,10 @@ use Twig\Environment;
  *
  * GET only, administrators only (ShipmentDraftAccess). Shows which order would be cancelled, the
  * environment and the warnings (production, the Sylius shipment already shipped, the carrier may not
- * learn of the cancellation), and carries the form that POSTs to the cancel action. A shipment that
- * is not `created` (or whose row cannot be read) goes back to the draft page with a flash. It never
+ * learn of the cancellation), and carries the form that POSTs to the cancel action. The query parameter
+ * `order` names a detached order of the shipment instead of its slot (ADR-0024, read by the pair shipment and
+ * order); the back link then leads to that order's page. An order that is not `created` (or whose row cannot be
+ * read) goes back to the draft page with a flash. It never
  * calls the Polkurier API; the page shows order data, so the response is private and no-store.
  *
  * @internal
@@ -51,7 +53,9 @@ final class ConfirmCancelShipmentAction
         $shipment = $this->access->shipment($id);
         $now = $this->clock->now();
 
-        $record = $this->submissions->lookup($id)->record;
+        // ADR-0024: `?order=` names a detached order of this shipment; without it the page is about the shipment's slot.
+        $orderId = (string) $request->query->get('order', '');
+        $record = '' === $orderId ? $this->submissions->lookup($id)->record : $this->submissions->lookupOrder($id, $orderId);
         if (null === $record || ShipmentRecord::STATE_CREATED !== $record->effectiveState($now)) {
             $session = $request->getSession();
             if ($session instanceof FlashBagAwareSessionInterface) {
@@ -72,6 +76,8 @@ final class ConfirmCancelShipmentAction
             'production' => $view->isProduction(),
             'shipped' => ShipmentInterface::STATE_SHIPPED === $shipment->getState(),
             'csrf_token_id' => self::CSRF_TOKEN_PREFIX . $id,
+            'back_route' => $record->detached ? 'polkurier_sylius_admin_shipment_order_show' : 'polkurier_sylius_admin_shipment_draft_show',
+            'back_parameters' => $record->detached ? ['id' => $id, 'order' => $record->externalOrderId] : ['id' => $id],
         ]));
         $response->headers->set('Cache-Control', 'private, no-store');
 

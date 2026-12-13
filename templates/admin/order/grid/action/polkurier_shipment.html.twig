@@ -1,0 +1,68 @@
+{#
+ Quick action of the Sylius admin order list (ADR-0026): opens the Polkurier shipment page of the row's order, coloured by
+ the state of the shipment; a dropdown when the order has several shipments. Rendered by the grid (variables: grid, action,
+ data = the Order row). Shows nothing without the admin role or without a shipment worth opening. No recipient data.
+
+ Markup contract (the Behat suite relies on it): the outer element carries `data-polkurier-order-list-action` and
+ `data-polkurier-order-list-targets`; every link carries `data-polkurier-order-list-link` with `-kind`, `-shipment` and
+ `-state`, and the order number, when known, sits in an element `data-polkurier-order-list-number`.
+#}
+{% macro text(target) %}
+    {%- if target.kind.value == 'order' -%}
+        {%- set state = ('polkurier_sylius.ui.shipment_list.state.' ~ target.polkurierState)|trans -%}
+        {%- if target.orderNumber is not null -%}
+            {{- 'polkurier_sylius.ui.order_list.order_numbered'|trans({'%number%': target.orderNumber, '%state%': state}) -}}
+        {%- else -%}
+            {{- 'polkurier_sylius.ui.order_list.order'|trans({'%state%': state}) -}}
+        {%- endif -%}
+    {%- elseif target.kind.value == 'additional_draft' -%}
+        {{- 'polkurier_sylius.ui.order_list.additional_draft'|trans -}}
+    {%- elseif target.kind.value == 'blocked' -%}
+        {{- 'polkurier_sylius.ui.order_list.blocked'|trans -}}
+    {%- else -%}
+        {{- 'polkurier_sylius.ui.order_list.draft'|trans -}}
+    {%- endif -%}
+    {%- if target.additionalOrders > 0 %} ({{ 'polkurier_sylius.ui.order_list.additional'|trans({'%count%': target.additionalOrders}) }}){% endif -%}
+    {%- if target.simulated %} ({{ 'polkurier_sylius.ui.order_list.simulated'|trans }}){% endif -%}
+{% endmacro %}
+
+{% macro link_data(target) %}
+    data-polkurier-order-list-link data-polkurier-order-list-kind="{{ target.kind.value }}" data-polkurier-order-list-shipment="{{ target.shipmentId }}" data-polkurier-order-list-state="{{ target.polkurierState|default('') }}"
+{%- endmacro %}
+
+{% import _self as m %}
+
+{% if is_granted('ROLE_ADMINISTRATION_ACCESS') %}
+    {% set targets = polkurier_sylius_order_list_targets(data, grid.data|default(null)) %}
+    {% if targets|length == 1 %}
+        {% set target = targets|first %}
+        {% set text = m.text(target) %}
+        <span data-polkurier-order-list-action data-polkurier-order-list-targets="1">
+            <a class="btn btn-icon text-{{ target.tone }}" href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: target.shipmentId}) }}" {{ m.link_data(target) }} data-bs-toggle="tooltip" data-bs-title="{{ text }}">
+                {{ ux_icon('tabler:truck') }}
+                <span class="visually-hidden">{{ text }}{% if target.orderNumber is not null %} <span data-polkurier-order-list-number>{{ target.orderNumber }}</span>{% endif %}</span>
+            </a>
+        </span>
+    {% elseif targets|length > 1 %}
+        {% set tone = 'secondary' %}
+        {% for candidate in ['danger', 'warning', 'info', 'success'] %}
+            {% if tone == 'secondary' and candidate in targets|map(t => t.tone) %}
+                {% set tone = candidate %}
+            {% endif %}
+        {% endfor %}
+        <div class="dropdown" data-polkurier-order-list-action data-polkurier-order-list-targets="{{ targets|length }}">
+            <button type="button" class="btn btn-icon text-{{ tone }}" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="{{ 'polkurier_sylius.ui.order_list.menu'|trans }}">
+                {{ ux_icon('tabler:truck') }}
+                <span class="visually-hidden">{{ 'polkurier_sylius.ui.order_list.menu'|trans }}</span>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end">
+                {% for target in targets %}
+                    <a class="dropdown-item" href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: target.shipmentId}) }}" {{ m.link_data(target) }}>
+                        <span class="text-{{ target.tone }}">{{ ux_icon('tabler:truck') }}</span>
+                        {{ 'polkurier_sylius.ui.order_list.shipment'|trans({'%id%': target.shipmentId}) }}: {{ m.text(target) }}{% if target.orderNumber is not null %} <span class="visually-hidden" data-polkurier-order-list-number>{{ target.orderNumber }}</span>{% endif %}
+                    </a>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+{% endif %}

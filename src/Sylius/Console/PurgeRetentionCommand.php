@@ -18,10 +18,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *
  * Thin Sylius-side adapter: validates the options, runs PurgeRetainedData once and prints its counts. Meant for a
  * daily cron entry; without it nothing is ever purged. Anonymises the recipient data of Polkurier orders that reached
- * a final state more than --days ago and deletes the read attempts (status checks, order checks, label downloads)
- * older than that; the create and cancel attempts and every open order stay (see RetentionStore). With --dry-run it
- * only counts. The output holds counts, the period and the cutoff date only. Exit code: 0 when the run ended, 1 when
- * the database refused a step (the batches committed before it stay), 2 for invalid options.
+ * a final state, or that nobody has checked (created orders) or edited (drafts) for more than --days, and deletes the
+ * read attempts (status checks, order checks, label downloads) older than that; the create and cancel attempts and
+ * every open order stay (see RetentionStore). With --dry-run it only counts. The output holds counts, the period and
+ * the cutoff date only. Exit code: 0 when the run ended, 1 when the database refused a step (the batches committed
+ * before it stay), 2 for invalid options.
  *
  * @internal
  */
@@ -47,11 +48,12 @@ final class PurgeRetentionCommand extends Command
 
                 Clears the frozen request and the recipient override of orders delivered or returned, once their status
                 checks have stopped, and the frozen request of orders cancelled in Polkurier (their override stays until
-                the cancellation is acknowledged, as the order may be shipped again). A cancelled order keeps no frozen
-                request or override in its history row (cleared at cancellation; this also covers older rows). The
-                override of a draft, including one returned after a cancellation, is working data of the Sylius order
-                and stays. Deletes status, order-check and label attempts older than the period. Orders in progress or
-                of unknown outcome and the create and cancel attempts are never touched.
+                the cancellation is acknowledged, as the order may be shipped again). Also clears all three of a created
+                order that has not been checked for the period, even when the status cron is not running. A draft
+                untouched for the period loses its overridden address (the draft itself stays). A cancelled order keeps
+                no frozen request or override in its history row (cleared at cancellation; this also covers older rows).
+                Deletes status, order-check and label attempts older than the period. Orders in progress or of unknown
+                outcome and the create and cancel attempts are never touched.
                 HELP);
     }
 

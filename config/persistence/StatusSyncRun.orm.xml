@@ -8,7 +8,7 @@
     <entity name="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\StatusSyncRun"
             table="polkurier_status_sync_run">
         <indexes>
-            <!-- "Newest run of a transport" for the admin's status card, and the retention delete. -->
+            <!-- "Newest run of a transport" for the admin's status card; the retention delete scans the small table. -->
             <index name="polkurier_status_sync_run_simulated_finished" columns="simulated,finished_at" />
         </indexes>
 

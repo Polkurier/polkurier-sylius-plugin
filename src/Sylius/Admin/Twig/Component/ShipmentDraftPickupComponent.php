@@ -96,7 +96,7 @@ final class ShipmentDraftPickupComponent
 
             return;
         }
-        $channelCode = self::channelCode($shipment);
+        $channelCode = $this->channelCode($shipment);
         $draft = $this->drafts->forShipment($shipment);
         $this->draft = $draft;
 
@@ -161,14 +161,14 @@ final class ShipmentDraftPickupComponent
         $shipment = $this->access->shipment((int) $this->shipmentId);
         $this->editable = ShipmentDraftPageRenderer::isEditable($shipment) && !$this->access->isSubmitted((int) $this->shipmentId);
         $this->draft = $this->drafts->forShipment($shipment);
-        $this->windows = $this->available->forDraft($this->draft, self::channelCode($shipment));
+        $this->windows = $this->available->forDraft($this->draft, $this->channelCode($shipment));
     }
 
     private function run(string $token, bool $refresh): void
     {
         $this->autoFetch = false;
         $shipment = $this->access->shipmentForToken((int) $this->shipmentId, $token, FetchPickupWindowsAction::CSRF_TOKEN_PREFIX);
-        $channelCode = self::channelCode($shipment);
+        $channelCode = $this->channelCode($shipment);
         $draft = $this->drafts->forShipment($shipment);
         $this->draft = $draft;
 
@@ -184,13 +184,8 @@ final class ShipmentDraftPickupComponent
         return FetchPickupWindowsAction::CSRF_TOKEN_PREFIX . (int) $this->shipmentId;
     }
 
-    private static function channelCode(ShipmentInterface $shipment): string
+    private function channelCode(ShipmentInterface $shipment): string
     {
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
-
-        return $channelCode;
+        return $this->access->channelCodeOf($shipment);
     }
 }

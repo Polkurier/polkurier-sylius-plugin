@@ -6,13 +6,15 @@ namespace Polkurier\SyliusPlugin\Application\Api\Exception;
 
 use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\ApiOperation;
+use Polkurier\SyliusPlugin\Application\Api\RefusalReason;
 
 /**
  * The request data was rejected, either by the SDK before sending or by the API
  * (VALIDATION_ERROR, PARAMETER_INVALID).
  *
  * Only the wire paths of the offending fields are kept (e.g. "recipient.postcode"); validation
- * messages are dropped because they may quote the submitted values.
+ * messages are dropped because they may quote the submitted values. A create_order address refusal (ADR-0029, K4)
+ * may also carry the recognised RefusalReason, set by the transport adapter only when text and field keys agree.
  *
  * @internal
  */
@@ -22,7 +24,8 @@ final class ValidationFailedException extends PolkurierApiException
     public const NOTHING_STORED_ERROR_CODE = 'VALIDATION_ERROR';
 
     /**
-     * @param list<string> $fieldPaths sanitized wire paths of the rejected fields
+     * @param list<string>       $fieldPaths sanitized wire paths of the rejected fields
+     * @param RefusalReason|null $reason     recognised address refusal reason, if any
      */
     public function __construct(
         ?ApiOperation $operation,
@@ -31,6 +34,7 @@ final class ValidationFailedException extends PolkurierApiException
         ?string $apiErrorCode = null,
         ?int $apiStatusCode = null,
         private readonly array $fieldPaths = [],
+        private readonly ?RefusalReason $reason = null,
     ) {
         parent::__construct($operation, $requestSent, $correlationId, $apiErrorCode, $apiStatusCode);
     }
@@ -48,6 +52,12 @@ final class ValidationFailedException extends PolkurierApiException
         return $this->fieldPaths;
     }
 
+    /** Recognised address refusal reason (ADR-0029, K4), or null when only the field paths are known. */
+    public function getReason(): ?RefusalReason
+    {
+        return $this->reason;
+    }
+
     protected function provesNothingWasApplied(): bool
     {
         return self::NOTHING_STORED_ERROR_CODE === $this->getApiErrorCode();
@@ -55,6 +65,11 @@ final class ValidationFailedException extends PolkurierApiException
 
     protected function describeDetails(): array
     {
-        return [] === $this->fieldPaths ? [] : ['fields ' . implode('|', $this->fieldPaths)];
+        $details = [] === $this->fieldPaths ? [] : ['fields ' . implode('|', $this->fieldPaths)];
+        if (null !== $this->reason) {
+            $details[] = 'reason ' . $this->reason->value;
+        }
+
+        return $details;
     }
 }

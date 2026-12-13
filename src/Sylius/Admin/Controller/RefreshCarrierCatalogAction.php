@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Carrier\RefreshCarrierCatalog;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ProfileActionResultPresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -20,6 +21,9 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * (post/redirect/get) with a flash message: the number of services, a warning when an empty answer
  * was ignored or entries were dropped, a note for simulated lists and the correlation id on failure.
  *
+ * The session lock is released (LiveSessionRelease) after the guard and before the API call; the flash message
+ * added afterwards reopens the session.
+ *
  * @internal
  */
 final class RefreshCarrierCatalogAction
@@ -31,12 +35,14 @@ final class RefreshCarrierCatalogAction
         private readonly RefreshCarrierCatalog $refreshCarrierCatalog,
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly ProfileActionResultPresenter $presenter,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id, string $environment): RedirectResponse
     {
         [$channelCode, $apiEnvironment] = $this->guard->resolve($request, $id, $environment, self::CSRF_TOKEN_PREFIX);
+        $this->sessionRelease->release();
 
         $result = $this->presenter->carrierCatalog(($this->refreshCarrierCatalog)($channelCode, $apiEnvironment));
 

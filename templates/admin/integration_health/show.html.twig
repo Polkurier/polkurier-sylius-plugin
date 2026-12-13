@@ -67,6 +67,8 @@
 
         <div class="page-body">
             <div class="container-xl" data-polkurier-integration-health>
+                {# Newer plugin release (ADR-0023): rendered from memory, the release source is read after the page loads. #}
+                {{ component('polkurier_sylius_admin:plugin_update_notice') }}
                 <div class="row row-cards">
                     <div class="col-lg-6">
                         <div class="card" data-polkurier-health-card="transport">
@@ -121,6 +123,7 @@
                                                 <th class="text-end">{{ (t ~ '.runs.due')|trans }}</th>
                                                 <th class="text-end">{{ (t ~ '.runs.checked')|trans }}</th>
                                                 <th class="text-end">{{ (t ~ '.runs.failed')|trans }}</th>
+                                                <th class="text-end">{{ (t ~ '.runs.not_reached')|trans }}</th>
                                                 <th>{{ (t ~ '.runs.correlation_id')|trans }}</th>
                                             </tr>
                                         </thead>
@@ -140,6 +143,7 @@
                                                     <td class="text-end">{{ run.due }}</td>
                                                     <td class="text-end">{{ run.checked }}</td>
                                                     <td class="text-end">{{ run.failed }}</td>
+                                                    <td class="text-end">{{ run.notReached }}</td>
                                                     <td><code>{{ run.correlationId }}</code></td>
                                                 </tr>
                                             {% endfor %}

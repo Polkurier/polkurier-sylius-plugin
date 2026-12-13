@@ -34,9 +34,15 @@
             <div class="row" data-polkurier-default-services>
                 <div class="col-12">{{ form_row(form.defaultServices) }}</div>
             </div>
-            {# The only field that concerns the shop instead of the shipment drafts (ADR-0020). #}
+            {# The fields that concern the shop instead of the shipment drafts (ADR-0020, ADR-0025, ADR-0027). #}
             <div class="row" data-polkurier-carrier-logos>
                 <div class="col-12">{{ form_row(form.carrierLogosEnabled) }}</div>
+            </div>
+            <div class="row" data-polkurier-customer-tracking>
+                <div class="col-12">{{ form_row(form.customerTrackingEnabled) }}</div>
+            </div>
+            <div class="row" data-polkurier-customer-status-emails>
+                <div class="col-12">{{ form_row(form.customerStatusEmails) }}</div>
             </div>
         </div>
     </div>

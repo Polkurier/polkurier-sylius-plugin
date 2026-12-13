@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Submission;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 
 /**
@@ -35,6 +36,6 @@ final class ConfirmationTarget
      */
     public static function key(ApiProfile $profile, bool $simulated): string
     {
-        return hash('sha256', ($simulated ? 'mock' : 'http') . "\0" . SubmissionAccountKey::of($profile));
+        return hash('sha256', ($simulated ? ApiTransport::Mock : ApiTransport::Http)->value . "\0" . SubmissionAccountKey::of($profile));
     }
 }

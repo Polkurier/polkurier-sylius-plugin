@@ -23,6 +23,7 @@ final class RecordedStatusSyncRun
      * @param int                  $due           due orders listed
      * @param int                  $checked       checks that stored a status
      * @param int                  $failed        checks recorded as failed or deferred
+     * @param int                  $notReached    listed orders the run did not get to (time limit or store failure)
      */
     public function __construct(
         public readonly string $correlationId,
@@ -33,6 +34,7 @@ final class RecordedStatusSyncRun
         public readonly int $due,
         public readonly int $checked,
         public readonly int $failed,
+        public readonly int $notReached = 0,
     ) {
     }
 }

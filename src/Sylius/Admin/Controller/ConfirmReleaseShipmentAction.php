@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptOperation;
 use Polkurier\SyliusPlugin\Application\Submission\ReleaseEligibility;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
+use Polkurier\SyliusPlugin\Application\Submission\UnknownOutcomeKind;
 use Polkurier\SyliusPlugin\Sylius\Admin\Submission\ShipmentSubmissionView;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -22,7 +23,8 @@ use Twig\Environment;
  * Admin page "confirm releasing the shipment" for a submission of unknown outcome (R6 S3, ADR-0013).
  *
  * GET only, administrators only. Shows what was sent, the external order id to look for in the Polkurier
- * panel, the environment, the last `get_orders` check and the verdict of ReleaseEligibility, and carries
+ * panel, the environment, the last `get_orders` check, the verdict of ReleaseEligibility and the UnknownOutcomeKind
+ * of the last create_order failure (ADR-0029, K4: CARRIER_ERROR / ORDER_OUTCOME_UNKNOWN), and carries
  * the form that POSTs to ReleaseShipmentAction. A shipment whose outcome is not unknown (or whose row
  * cannot be read) goes back to the draft page with a flash. It never calls the Polkurier API; the page
  * shows the frozen request, so the response is private and no-store.
@@ -57,6 +59,7 @@ final class ConfirmReleaseShipmentAction
         }
 
         $lastCheck = $this->submissions->lastAttempt($id, $record->externalOrderId, AttemptOperation::GetOrders);
+        $kind = UnknownOutcomeKind::ofFailure($this->submissions->lastAttempt($id, $record->externalOrderId, AttemptOperation::CreateOrder)?->failure);
 
         $response = new Response($this->twig->render('@PolkurierSyliusPlugin/admin/shipment_submission/confirm_release.html.twig', [
             'shipment' => $shipment,
@@ -64,7 +67,8 @@ final class ConfirmReleaseShipmentAction
             'view' => ShipmentSubmissionView::of($record, [], $now),
             'record' => $record,
             'last_check' => $lastCheck,
-            'verdict' => $this->eligibility->verdict($record, $lastCheck, $now),
+            'verdict' => $this->eligibility->verdict($record, $lastCheck, $now, $kind),
+            'unknown_kind' => $kind,
             'csrf_token_id' => ReleaseShipmentAction::CSRF_TOKEN_PREFIX . $id,
         ]));
         $response->headers->set('Cache-Control', 'private, no-store');

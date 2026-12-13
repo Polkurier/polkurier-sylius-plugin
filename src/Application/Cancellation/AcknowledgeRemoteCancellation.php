@@ -74,10 +74,9 @@ final class AcknowledgeRemoteCancellation
     {
         $now = $this->clock->now();
 
-        $record = $this->submissions->lookup($shipmentId)->record;
+        $record = $this->submissions->lookupOrder($shipmentId, $postedExternalOrderId);
         if (null === $record ||
             ShipmentRecord::STATE_CREATED !== $record->effectiveState($now) ||
-            !hash_equals($record->externalOrderId, $postedExternalOrderId) ||
             PolkurierOrderStatus::Cancelled !== $record->status->status()) {
             return $this->refused(AcknowledgeRemoteCancellationRefusal::NotRemotelyCancelled, $shipmentId, $correlationId);
         }
@@ -114,7 +113,7 @@ final class AcknowledgeRemoteCancellation
             'tracking' => $tracking?->value,
         ]);
 
-        return new AcknowledgeRemoteCancellationReport($correlationId, null, $record->orderNumber, $tracking);
+        return new AcknowledgeRemoteCancellationReport($correlationId, null, $record->orderNumber, $tracking, $record->detached);
     }
 
     private function refused(

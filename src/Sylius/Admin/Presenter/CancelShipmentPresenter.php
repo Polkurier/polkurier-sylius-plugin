@@ -40,7 +40,7 @@ final class CancelShipmentPresenter
         $parameters = ['%id%' => $report->correlationId, '%number%' => $orderNumber ?? $report->orderNumber ?? ''];
 
         if (CancelOutcome::Cancelled === $report->outcome) {
-            $message = $this->translator->trans(self::KEY . 'cancelled', $parameters, self::DOMAIN);
+            $message = $this->translator->trans(self::KEY . ($report->detached ? 'cancelled_detached' : 'cancelled'), $parameters, self::DOMAIN);
             $message .= match ($report->tracking) {
                 TrackingClear::Cleared => ' ' . $this->translator->trans(self::KEY . 'tracking_cleared', $parameters, self::DOMAIN),
                 TrackingClear::Shipped => ' ' . $this->translator->trans(self::KEY . 'tracking_kept_shipped', $parameters, self::DOMAIN),

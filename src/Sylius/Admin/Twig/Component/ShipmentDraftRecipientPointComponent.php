@@ -112,10 +112,7 @@ final class ShipmentDraftRecipientPointComponent
 
             return null;
         }
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         $draft = $this->drafts->forShipment($shipment);
         $this->draft = $draft;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sanitizer;
 
+use Polkurier\SyliusPlugin\Domain\Shipment\BankAccountMask;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
 
@@ -28,6 +29,13 @@ final class WireValueSanitizer
     private const MAX_STATUS_CODE = 999999;
 
     private const MAX_RETRY_AFTER_SECONDS = 3600;
+
+    /** 26 digits (Polish NRB, optionally with `PL`) or an IBAN: two letters, two check digits, 10-30 characters. */
+    private const BANK_ACCOUNT_PATTERN = '/^(?:(?:PL)?\d{26}|[A-Z]{2}\d{2}[A-Z0-9]{10,30})\z/';
+
+    private const MAX_BANK_ACCOUNT_LENGTH = 64;
+
+    private const MAX_BANK_ACCOUNTS = 10;
 
     public function __construct(private readonly ClockInterface $clock = new NativeClock())
     {
@@ -66,6 +74,41 @@ final class WireValueSanitizer
         }
 
         return array_keys($accepted);
+    }
+
+    /**
+     * Masked form of the bank accounts an API refusal names (`unverified_bank_accounts`, API 1.18.0).
+     *
+     * The API lists canonical keys: 26 digits for a Polish account, an IBAN with its country code for a foreign
+     * one. Only values of that shape pass (spaces, hyphens and a `PL` prefix tolerated); they are deduplicated by
+     * their digits, capped and returned masked, so a full account number never leaves the transport adapter.
+     *
+     * @param mixed $accounts the raw value of the response field
+     *
+     * @return list<string> masks such as `•••• 1234`
+     */
+    public function bankAccountMasks(mixed $accounts): array
+    {
+        if (!is_array($accounts)) {
+            return [];
+        }
+
+        $masks = [];
+        foreach ($accounts as $account) {
+            if (!is_string($account) || strlen($account) > self::MAX_BANK_ACCOUNT_LENGTH) {
+                continue;
+            }
+            $normalised = strtoupper((string) preg_replace('/[\s-]+/', '', $account));
+            if (1 !== preg_match(self::BANK_ACCOUNT_PATTERN, $normalised)) {
+                continue;
+            }
+            $masks[(string) preg_replace('/\D+/', '', $normalised)] = BankAccountMask::mask($normalised);
+            if (count($masks) >= self::MAX_BANK_ACCOUNTS) {
+                break;
+            }
+        }
+
+        return array_values($masks);
     }
 
     /**

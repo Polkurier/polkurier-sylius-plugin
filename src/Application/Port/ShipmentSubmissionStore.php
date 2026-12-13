@@ -9,6 +9,8 @@ use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptOperation;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptRecord;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
+use Polkurier\SyliusPlugin\Application\Submission\DetachedOrders;
+use Polkurier\SyliusPlugin\Application\Submission\DetachRecord;
 use Polkurier\SyliusPlugin\Application\Submission\ReconciliationAttempt;
 use Polkurier\SyliusPlugin\Application\Submission\ReleaseRecord;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
@@ -73,6 +75,49 @@ interface ShipmentSubmissionStore
      * The active row past `draft`, or the fact that one exists but cannot be read (R6 S3, E10), in one query.
      */
     public function lookup(int $shipmentId): SubmissionLookup;
+
+    /**
+     * The live row of one Polkurier order of the shipment, addressed by the pair (shipment, external_order_id)
+     * (ADR-0024 invariant 5): the shipment's slot past `draft` or a detached order (`detached` = true).
+     *
+     * Operations on a single order (label, status, cancellation) read their row here, so a posted external_order_id
+     * can never reach an order of another shipment. One query on the unique external_order_id.
+     *
+     * @param int    $shipmentId      Sylius shipment id the order must belong to
+     * @param string $externalOrderId external_order_id of the order
+     *
+     * @return ShipmentRecord|null null for a draft, a cancelled (history) row, an order of another shipment, an
+     *                             unknown id or a row that cannot be read
+     */
+    public function lookupOrder(int $shipmentId, string $externalOrderId): ?ShipmentRecord;
+
+    /**
+     * The live detached orders of the shipment (ADR-0024): inactive rows that are not `cancelled`, oldest first.
+     *
+     * The count also includes rows that cannot be read, so rules built on "the shipment has other live orders"
+     * stay conservative. One query by shipment id.
+     */
+    public function detachedOrdersOf(int $shipmentId): DetachedOrders;
+
+    /**
+     * Detaches the slot's created order so the shipment can get an additional order (ADR-0024, H1, H2, H5, H13), in one
+     * transaction: the order moves to a new inactive `created` row (submission, frozen request, order and status
+     * columns, next status check included) together with its attempt rows, the slot returns to `draft` with the
+     * submission, order, cancellation and status columns cleared and of the admin's edits only the sender, recipient,
+     * point, service, label address, additional services, carrier fields, description and courier choice kept
+     * (parcels, cash on delivery, insurance and the pickup day are cleared), and a `detach` attempt row records the admin and the time.
+     * Calls no API.
+     *
+     * @param int          $shipmentId      Sylius shipment id
+     * @param string       $externalOrderId external_order_id of the slot's order, as read by the caller
+     * @param int          $expectedVersion version of the slot as read by the caller
+     * @param DetachRecord $detach          correlation id, admin and time of the detach
+     *
+     * @throws SubmissionConflictException when the slot is not `created` with that order and version, its last read
+     *                                     status is `A` (cancelled in Polkurier), the `create_order` attempt was not
+     *                                     recorded, or another write holds the row
+     */
+    public function detach(int $shipmentId, string $externalOrderId, int $expectedVersion, DetachRecord $detach): void;
 
     /**
      * The latest attempt row of the given operation for one `create_order` attempt, or null.

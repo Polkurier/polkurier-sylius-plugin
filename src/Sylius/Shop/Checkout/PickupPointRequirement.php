@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Sylius\Shop\Checkout;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Api\Exception\ConfigurationException;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
@@ -202,7 +203,7 @@ final class PickupPointRequirement
         return match (true) {
             $point->getProvider() !== $method->provider => PickupPointViolationReason::ProviderMismatch,
             $row->getEnvironment() !== $environment => PickupPointViolationReason::EnvironmentMismatch,
-            $row->isSimulated() && 'mock' !== $this->transport => PickupPointViolationReason::SimulatedPoint,
+            $row->isSimulated() && !ApiTransport::isSimulated($this->transport) => PickupPointViolationReason::SimulatedPoint,
             null === $country || $point->getCountryCode() !== strtoupper($country) => PickupPointViolationReason::CountryMismatch,
             default => null,
         };

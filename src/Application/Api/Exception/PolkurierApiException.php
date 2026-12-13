@@ -16,6 +16,10 @@ use Polkurier\SyliusPlugin\Application\Api\ApiOperation;
  * a previous exception, so neither API texts (which may contain recipient data) nor SDK internals
  * can reach logs, flash messages or error pages.
  *
+ * One exception to "no API text": a mutating call's refusal may carry the cleaned, bounded API text through
+ * attachApiText() (ADR-0029). It is held apart from the message, never logged and only stored next to the shipment
+ * whose request it answers, where the recipient's data already lives.
+ *
  * @internal
  */
 abstract class PolkurierApiException extends \RuntimeException
@@ -27,6 +31,8 @@ abstract class PolkurierApiException extends \RuntimeException
      * @param string|null       $apiErrorCode  sanitized `error_code` from the API envelope
      * @param int|null          $apiStatusCode `status_code` from the API envelope
      */
+    private ?string $apiText = null;
+
     public function __construct(
         private readonly ?ApiOperation $operation,
         private readonly bool $requestSent,
@@ -76,6 +82,28 @@ abstract class PolkurierApiException extends \RuntimeException
             $this->operation->isMutating() &&
             $this->requestSent &&
             !$this->provesNothingWasApplied();
+    }
+
+    /**
+     * Cleaned, single-line API text of the refusal (ADR-0029), or null. Never part of getMessage(); callers may
+     * store it only with the shipment it answers and must render it escaped.
+     */
+    public function getApiText(): ?string
+    {
+        return $this->apiText;
+    }
+
+    /**
+     * Attaches the cleaned API text once, in the transport adapter, before the exception is thrown. Exceptions
+     * cannot be cloned in PHP, hence a one-shot setter instead of a wither; a second call is ignored.
+     *
+     * @param string $apiText text already reduced to plain, bounded single-line form by the adapter
+     */
+    public function attachApiText(#[\SensitiveParameter] string $apiText): void
+    {
+        if (null === $this->apiText && '' !== $apiText) {
+            $this->apiText = $apiText;
+        }
     }
 
     /** Translation key of the merchant-facing message. */

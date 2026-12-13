@@ -1,0 +1,123 @@
+{#
+ Create part of the bulk page (ADR-0028 K5-K8, K13): one card per channel with its environment and account banner, one
+ row per shipment. Only selectable rows have a checkbox; only rows without warnings are ticked by default (K6). The form
+ carries the fingerprint and the account key the page shows for each selectable row; CreateShipment compares both
+ again, and the draft is rebuilt from the order on the server (invariant 2).
+#}
+{% set t = 'polkurier_sylius.ui.bulk_shipments' %}
+{% set tc = t ~ '.create' %}
+{% set production = review.sections|filter(section => section.environment is not null and section.environment.value == 'production' and not section.simulated) is not empty %}
+
+<div class="col-12">
+    <form method="post" action="{{ path('polkurier_sylius_admin_bulk_shipments_create') }}" data-polkurier-bulk-create-form>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token(create_token_id) }}">
+        {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_selection_fields.html.twig' %}
+
+        <div class="card" data-polkurier-bulk-section="create">
+            <div class="card-header"><h3 class="card-title">{{ (tc ~ '.title')|trans }}</h3></div>
+            <div class="card-body">
+                {% if not review.createEnabled %}
+                    <div class="alert alert-warning" role="alert" data-polkurier-bulk-create-disabled>{{ (tc ~ '.disabled')|trans }}</div>
+                {% endif %}
+
+                {% for section in review.sections %}
+                    {% set environment = section.environment is null ? 'unknown' : section.environment.value %}
+                    <div class="mb-4" data-polkurier-bulk-channel="{{ section.channelCode }}">
+                        <h4 class="mb-2">{{ (tc ~ '.channel')|trans({'%channel%': section.channelName ~ ' (' ~ section.channelCode ~ ')'}) }}</h4>
+                        {% if section.simulated %}
+                            <div class="alert alert-warning" role="alert" data-polkurier-bulk-environment="{{ environment }}" data-polkurier-bulk-simulated>{{ (tc ~ '.banner.simulated')|trans }}</div>
+                        {% elseif environment == 'production' %}
+                            <div class="alert alert-danger" role="alert" data-polkurier-bulk-environment="production">{{ (tc ~ '.banner.production')|trans }}</div>
+                        {% elseif environment == 'unknown' %}
+                            <div class="alert alert-warning" role="alert" data-polkurier-bulk-environment="unknown">{{ (tc ~ '.banner.unknown')|trans }}</div>
+                        {% else %}
+                            <div class="alert alert-info" role="alert" data-polkurier-bulk-environment="{{ environment }}">{{ (tc ~ '.banner.sandbox')|trans }}</div>
+                        {% endif %}
+
+                        <div class="table-responsive">
+                            <table class="table table-vcenter card-table">
+                                <thead>
+                                    <tr>
+                                        <th class="w-1">{{ (tc ~ '.column.select')|trans }}</th>
+                                        <th>{{ (tc ~ '.column.order')|trans }}</th>
+                                        <th>{{ (tc ~ '.column.state')|trans }}</th>
+                                        <th>{{ (tc ~ '.column.request')|trans }}</th>
+                                        <th>{{ (tc ~ '.column.problems')|trans }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in section.rows %}
+                                        <tr data-polkurier-bulk-row="{{ row.shipmentId }}" data-polkurier-bulk-kind="{{ row.kind }}">
+                                            <td>
+                                                {% if row.selectable %}
+                                                    <input type="checkbox" class="form-check-input" name="selected[]" value="{{ row.shipmentId }}"{{ row.preselected ? ' checked' : '' }}
+                                                           aria-label="{{ (tc ~ '.select_row')|trans({'%number%': row.orderNumber}) }}" data-polkurier-bulk-select>
+                                                    <input type="hidden" name="fingerprint[{{ row.shipmentId }}]" value="{{ row.fingerprint }}">
+                                                    <input type="hidden" name="target[{{ row.shipmentId }}]" value="{{ row.target }}">
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                <a href="{{ path('sylius_admin_order_show', {id: row.orderId}) }}">#{{ row.orderNumber }}</a>
+                                                {% if section.rows|filter(other => other.orderId == row.orderId)|length > 1 %}
+                                                    <div class="text-secondary small">#{{ row.shipmentId }}</div>
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                <span class="badge {{ row.kind in ['ready'] ? 'bg-green-lt' : (row.kind in ['ready_with_warnings', 'single_only', 'pending'] ? 'bg-yellow-lt' : (row.kind == 'incomplete' ? 'bg-red-lt' : 'bg-secondary-lt')) }}" data-polkurier-bulk-kind-badge>
+                                                    {{ (t ~ '.kind.' ~ row.kind)|trans }}
+                                                </span>
+                                                {% if row.kind in ['single_only', 'pending', 'not_applicable'] %}
+                                                    <div class="text-secondary small">{{ (t ~ '.kind_help.' ~ row.kind)|trans }}</div>
+                                                {% endif %}
+                                            </td>
+                                            <td data-polkurier-bulk-summary>
+                                                {% set summary = row.summary %}
+                                                {% if summary is not null %}
+                                                    <div>{% if summary.serviceName is not null %}{{ summary.serviceName }} {% endif %}({{ summary.serviceCode }})</div>
+                                                    <div data-polkurier-bulk-recipient>{{ summary.city }}, {{ summary.countryCode }}{% if summary.usesPoint %} · {{ (tc ~ '.summary.point')|trans }}{% endif %}</div>
+                                                    <div class="text-secondary small">
+                                                        {{ (tc ~ '.summary.parcels')|trans({'%parcels%': summary.parcelCount, '%weight%': (summary.weightGrams / 1000)|number_format(3, '.', '')|trim('0', 'right')|trim('.', 'right')}) }}
+                                                        · <span data-polkurier-bulk-cod>{% if summary.codMinor is null %}{{ (tc ~ '.summary.no_cod')|trans }}{% else %}{{ (tc ~ '.summary.cod')|trans({'%amount%': (summary.codMinor / 100)|number_format(2, '.', '') ~ ' ' ~ summary.codCurrency}) }}{% endif %}</span>
+                                                        {% if summary.insuranceMinor is not null %}· {{ (tc ~ '.summary.insurance')|trans({'%amount%': (summary.insuranceMinor / 100)|number_format(2, '.', '') ~ ' PLN'}) }}{% endif %}
+                                                        · <span data-polkurier-bulk-pickup="{{ summary.pickup }}">{{ (tc ~ '.summary.pickup.' ~ summary.pickup)|trans({'%date%': (summary.pickupDate ?? '') ~ (summary.pickupFrom is not null ? ' ' ~ summary.pickupFrom ~ '–' ~ summary.pickupTo : '')}) }}</span>
+                                                    </div>
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                {% if row.problems is not empty %}
+                                                    <ul class="list-unstyled mb-1">
+                                                        {% for problem in row.problems %}
+                                                            {% set field_key = 'polkurier_sylius.ui.shipment_draft.field.' ~ problem.label_path %}
+                                                            {% set field_label = field_key|trans %}
+                                                            {% set code_key = 'polkurier_sylius.ui.shipment_draft.problem.' ~ problem.code %}
+                                                            {% set code_label = code_key|trans %}
+                                                            <li class="small {{ problem.error ? 'text-danger' : 'text-warning' }}" data-polkurier-bulk-problem="{{ problem.path }}:{{ problem.code }}">
+                                                                <strong>{{ field_label == field_key ? problem.path : field_label }}</strong>: {{ code_label == code_key ? problem.code : code_label }}
+                                                            </li>
+                                                        {% endfor %}
+                                                    </ul>
+                                                {% endif %}
+                                                <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: row.shipmentId}) }}" class="small" data-polkurier-bulk-draft-link>{{ (tc ~ '.open_draft')|trans }}</a>
+                                            </td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+            <div class="card-footer">
+                {% if review.selectableCount > 0 %}
+                    <p class="text-secondary" data-polkurier-bulk-irreversible>{{ (tc ~ '.irreversible')|trans }}</p>
+                    <p class="text-secondary" data-polkurier-bulk-counts data-selectable="{{ review.selectableCount }}" data-preselected="{{ review.preselectedCount }}">
+                        {{ (tc ~ '.counts')|trans({'%selectable%': review.selectableCount, '%preselected%': review.preselectedCount}) }}
+                    </p>
+                    <button type="submit" class="btn {{ production ? 'btn-danger' : 'btn-success' }}" data-polkurier-bulk-submit>{{ (tc ~ '.submit')|trans }}</button>
+                {% else %}
+                    <p class="text-secondary mb-0" data-polkurier-bulk-none-selectable>{{ (tc ~ '.none_selectable')|trans }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </form>
+</div>

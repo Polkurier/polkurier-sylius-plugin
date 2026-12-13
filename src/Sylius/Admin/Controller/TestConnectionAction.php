@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Connection\TestConnection;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ProfileActionResultPresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -20,6 +21,9 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * a clear note when the mock transport only simulated the answer. Submitted form data is never
  * used; the saved profile is.
  *
+ * The session lock is released (LiveSessionRelease) after the guard and before the API call; the flash message
+ * added afterwards reopens the session.
+ *
  * @internal
  */
 final class TestConnectionAction
@@ -31,12 +35,14 @@ final class TestConnectionAction
         private readonly TestConnection $testConnection,
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly ProfileActionResultPresenter $presenter,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id, string $environment): RedirectResponse
     {
         [$channelCode, $apiEnvironment] = $this->guard->resolve($request, $id, $environment, self::CSRF_TOKEN_PREFIX);
+        $this->sessionRelease->release();
 
         $result = $this->presenter->connectionTest(($this->testConnection)($channelCode, $apiEnvironment));
 

@@ -28,8 +28,8 @@
         {% do form.streetSplitConfirmed.setRendered() %}
     {% endif %}
 
-    <div class="col-4 col-md-3">{{ form_row(form.postcode) }}{{ _self.order_value(order_values, 'postcode', t) }}</div>
-    <div class="col-8 col-md-6">{{ form_row(form.city) }}{{ _self.order_value(order_values, 'city', t) }}</div>
+    <div class="col-4 col-md-3">{% if refusal is defined and refusal is not null and refusal.refuses('recipient.postcode') %}<div class="border border-danger rounded p-2" data-polkurier-draft-refused="recipient.postcode">{{ form_row(form.postcode) }}</div>{% else %}{{ form_row(form.postcode) }}{% endif %}{{ _self.order_value(order_values, 'postcode', t) }}</div>
+    <div class="col-8 col-md-6">{% if refusal is defined and refusal is not null and refusal.refuses('recipient.city') %}<div class="border border-danger rounded p-2" data-polkurier-draft-refused="recipient.city">{{ form_row(form.city) }}</div>{% else %}{{ form_row(form.city) }}{% endif %}{{ _self.order_value(order_values, 'city', t) }}</div>
     <div class="col-12 col-md-3">
         <div class="mb-3">
             <div class="form-label">{{ (t ~ '.party.country')|trans }}</div>

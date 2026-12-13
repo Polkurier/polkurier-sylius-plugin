@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Draft;
 
 use Polkurier\SyliusPlugin\Application\Draft\DraftSource;
+use Polkurier\SyliusPlugin\Sylius\Admin\Submission\DetachedOrdersProvider;
 use Sylius\Component\Core\Model\OrderInterface;
 use Sylius\Component\Core\Model\ShipmentInterface;
 
@@ -17,12 +18,21 @@ use Sylius\Component\Core\Model\ShipmentInterface;
  *
  * Cash on delivery inputs (P7): the order total and currency are plain columns, the last payment's
  * method and the shipment count read the payments and shipments collections, which are lazy and
- * cost at most one query each; the adapter adds no other queries.
+ * cost at most one query each. The number of other live Polkurier orders of the shipment (ADR-0024) comes from
+ * DetachedOrdersProvider, one indexed query per shipment and request; the adapter adds no other queries.
  *
  * @internal
  */
 final class ShipmentDraftSourceFactory
 {
+    /**
+     * @param DetachedOrdersProvider|null $detachedOrders live detached orders of a shipment (ADR-0024); null counts none,
+     *                                                    for callers outside the admin container such as unit tests
+     */
+    public function __construct(private readonly ?DetachedOrdersProvider $detachedOrders = null)
+    {
+    }
+
     /**
      * @param ShipmentInterface $shipment persisted shipment of a placed order
      *
@@ -70,6 +80,7 @@ final class ShipmentDraftSourceFactory
             $order->getLastPayment()?->getMethod()?->getCode(),
             count($order->getShipments()),
             '' !== trim((string) $shipment->getTracking()),
+            $this->detachedOrders?->of($shipmentId)->count ?? 0,
         );
     }
 

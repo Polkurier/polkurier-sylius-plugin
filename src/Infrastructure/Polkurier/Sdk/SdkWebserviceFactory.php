@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk;
 
-use Composer\InstalledVersions;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
+use Polkurier\SyliusPlugin\Infrastructure\Composer\ComposerInstalledPluginVersion;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Http\ProfileClientFactory;
 use Polkurier\Webservice\Config;
 use Polkurier\Webservice\Dto\Request\AuthorizationMessage;
@@ -28,8 +28,6 @@ final class SdkWebserviceFactory
 {
     public const PLATFORM = 'polkurier-sylius-plugin';
 
-    private const PACKAGE = 'polkurier/sylius-plugin';
-
     /** @var \WeakMap<ApiProfile, SdkConnection> */
     private \WeakMap $connections;
 
@@ -49,7 +47,7 @@ final class SdkWebserviceFactory
         $config = new Config(
             new AuthorizationMessage($profile->getToken(), $profile->getLogin()),
             self::PLATFORM,
-            self::pluginVersion(),
+            ComposerInstalledPluginVersion::rawPrettyVersion(),
             apiUrl: $profile->getApiUrl(),
             apiTimeout: (int) ceil($this->clientFactory->getTotalTimeoutSeconds()),
             sandbox: ApiEnvironment::Sandbox === $profile->getEnvironment(),
@@ -58,14 +56,5 @@ final class SdkWebserviceFactory
         $webservice = new PolkurierWebservice($config, new NullLogger(), clientFactory: new FixedClientFactory($client));
 
         return $this->connections[$profile] = new SdkConnection($webservice, $client);
-    }
-
-    private static function pluginVersion(): string
-    {
-        try {
-            return InstalledVersions::getPrettyVersion(self::PACKAGE) ?? 'unknown';
-        } catch (\OutOfBoundsException) {
-            return 'unknown';
-        }
     }
 }

@@ -97,6 +97,8 @@ class PolkurierShipment implements PolkurierShipmentInterface
 
     private ?string $requestFingerprint = null;
 
+    private ?string $refusalText = null;
+
     private ?string $externalApplicationId = null;
 
     private ?string $externalOrderId = null;
@@ -402,6 +404,11 @@ class PolkurierShipment implements PolkurierShipmentInterface
     public function getEnvironment(): ?string
     {
         return $this->environment;
+    }
+
+    public function getRefusalText(): ?string
+    {
+        return $this->refusalText;
     }
 
     public function getServiceCode(): ?string

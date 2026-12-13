@@ -36,6 +36,9 @@ final class DraftSource
      * @param string|null $paymentMethodCode  code of the method of the order's last payment, any state
      * @param int         $shipmentCount      number of shipments of the order (COD taken once per order)
      * @param bool        $hasTracking        whether the Sylius shipment already has a tracking code (the value itself is not carried)
+     * @param int         $otherLiveOrders    live Polkurier orders of this shipment besides its slot, i.e. detached orders
+     *                                        (ADR-0024; unreadable ones included): above zero the order total is not
+     *                                        taken as cash on delivery or insurance
      */
     public function __construct(
         public readonly int $shipmentId,
@@ -59,6 +62,7 @@ final class DraftSource
         public readonly ?string $paymentMethodCode = null,
         public readonly int $shipmentCount = 1,
         public readonly bool $hasTracking = false,
+        public readonly int $otherLiveOrders = 0,
     ) {
     }
 
@@ -80,6 +84,7 @@ final class DraftSource
             'paymentMethodCode' => $this->paymentMethodCode,
             'shipmentCount' => $this->shipmentCount,
             'hasTracking' => $this->hasTracking,
+            'otherLiveOrders' => $this->otherLiveOrders,
             'recipient' => '***',
         ];
     }

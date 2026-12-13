@@ -67,4 +67,36 @@ enum PolkurierOrderStatus: string
     {
         return self::Cancelled === $this;
     }
+
+    /**
+     * The statuses a shop may e-mail its customers about (ADR-0027 K3), in the order the admin form lists them.
+     * Saved, waiting and cancelled statuses are never e-mailed: they say nothing the customer can act on.
+     *
+     * @return list<self> InTransit, Delivered, Exception, Returned
+     */
+    public static function customerEmailStatuses(): array
+    {
+        return [self::InTransit, self::Delivered, self::Exception, self::Returned];
+    }
+
+    /**
+     * Whether a customer e-mail may be sent about this status (ADR-0027 K3).
+     *
+     * @return bool true for InTransit, Delivered, Exception and Returned
+     */
+    public function isCustomerEmailStatus(): bool
+    {
+        return in_array($this, self::customerEmailStatuses(), true);
+    }
+
+    /**
+     * Whether a customer e-mail about this status ends the e-mails of the order (ADR-0027 K4): after "delivered" or
+     * "returned" the customer hears nothing more, even when the service later reports another status.
+     *
+     * @return bool true for Delivered and Returned
+     */
+    public function endsCustomerEmails(): bool
+    {
+        return self::Delivered === $this || self::Returned === $this;
+    }
 }

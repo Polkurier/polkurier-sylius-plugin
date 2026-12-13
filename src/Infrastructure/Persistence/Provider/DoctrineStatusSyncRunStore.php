@@ -15,8 +15,10 @@ use Polkurier\SyliusPlugin\Application\Status\StatusSyncStop;
  *
  * Infrastructure adapter on the DBAL connection, like the other plugin stores: an INSERT of the finished run and a
  * DELETE of the runs older than the retention, in one transaction, so the table never grows without bound and no
- * cleanup job is needed. The newest runs (of one transport or both) are read through the (simulated, finished_at) index. Dates are
- * stored in the application's time zone, as every other date the plugin writes. Exception messages carry no data.
+ * cleanup job is needed. The newest runs of one transport are read through the (simulated, finished_at) index; the
+ * retention DELETE and the read across both transports scan the table, which the retention keeps small (measured
+ * 2026-12-09, ADR-0018: 15 ms and 13 ms at 43 200 rows, a cron every minute). Dates are stored in the application's
+ * time zone, as every other date the plugin writes. Exception messages carry no data.
  *
  * @internal
  */
@@ -67,7 +69,7 @@ final class DoctrineStatusSyncRunStore implements StatusSyncRunStore
             return [];
         }
 
-        $sql = 'SELECT correlation_id, simulated, started_at, finished_at, stop_reason, due_count, checked_count, failed_count FROM ' . self::TABLE;
+        $sql = 'SELECT correlation_id, simulated, started_at, finished_at, stop_reason, due_count, checked_count, failed_count, not_reached_count FROM ' . self::TABLE;
         $parameters = [];
         if (null !== $simulated) {
             $sql .= ' WHERE simulated = :simulated';
@@ -91,6 +93,7 @@ final class DoctrineStatusSyncRunStore implements StatusSyncRunStore
                 self::integer($row['due_count']),
                 self::integer($row['checked_count']),
                 self::integer($row['failed_count']),
+                self::integer($row['not_reached_count']),
             );
         }
 

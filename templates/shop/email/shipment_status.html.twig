@@ -1,0 +1,41 @@
+{# Customer e-mail about the Polkurier status of a shipment (ADR-0027 K13). Sent by the Sylius mailer as the e-mail
+   `polkurier_shipment_status`, registered by the plugin in `sylius_mailer.emails`. A shop disables it with `enabled: false`,
+   points `template` at its own file in `sylius_mailer.emails.polkurier_shipment_status`, or overrides this file in
+   `templates/bundles/PolkurierSyliusPlugin/shop/email/shipment_status.html.twig`.
+   Variables: order, shipment (may be null), channel, localeCode (all as in Sylius e-mails), status (PolkurierOrderStatus),
+   statusKey (in_transit, delivered, exception or returned: the translation key segment), tracking (CustomerOrderTracking:
+   waybills, trackingUrl already checked for the customer, deliveredAt). Never print the Polkurier order number, price,
+   service, environment, raw status code or any address. Inline styles only, as mail clients drop style sheets. Every
+   translation passes localeCode, because the e-mail is rendered from the cron without a request. #}
+{% extends '@SyliusCore/Email/layout.html.twig' %}
+
+{% block subject %}
+    {{ ('polkurier_sylius.email.shipment_status.' ~ statusKey ~ '.subject')|trans({'%number%': order.number}, null, localeCode) }}
+{% endblock %}
+
+{% block content %}
+    <div style="text-align: center;">
+        <div style="margin-bottom: 20px;">
+            {{ ('polkurier_sylius.email.shipment_status.' ~ statusKey ~ '.sentence')|trans({'%number%': order.number}, null, localeCode) }}
+        </div>
+        {% if tracking.waybills is not empty %}
+            <div style="margin-bottom: 10px;" data-polkurier-email-waybills>
+                {{ (tracking.waybills|length > 1 ? 'polkurier_sylius.shop.tracking.waybills_many' : 'polkurier_sylius.shop.tracking.waybills')|trans({}, null, localeCode) }}:
+                <span style="color: #1abb9c;">{{ tracking.waybills|join(', ') }}</span>
+            </div>
+        {% endif %}
+        {% if tracking.trackingUrl is not null %}
+            <div style="margin-bottom: 10px;" data-polkurier-email-track>
+                <a href="{{ tracking.trackingUrl }}" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer" style="color: #1abb9c;">{{ 'polkurier_sylius.shop.tracking.track'|trans({}, null, localeCode) }}</a>
+            </div>
+        {% endif %}
+        {% if statusKey == 'delivered' and tracking.deliveredAt is not null %}
+            <div style="margin-bottom: 10px;" data-polkurier-email-delivered-at>
+                {{ 'polkurier_sylius.email.shipment_status.delivered_at'|trans({'%date%': tracking.deliveredAt|format_date(locale=localeCode)}, null, localeCode) }}
+            </div>
+        {% endif %}
+        <div style="margin-top: 20px; font-size: 13px; color: #888;">
+            {{ 'polkurier_sylius.email.shipment_status.automatic'|trans({}, null, localeCode) }}
+        </div>
+    </div>
+{% endblock %}

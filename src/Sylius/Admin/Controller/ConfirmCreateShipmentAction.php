@@ -4,19 +4,22 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Submission\AdditionalOrdersKey;
 use Polkurier\SyliusPlugin\Application\Submission\ConfirmationTarget;
 use Polkurier\SyliusPlugin\Application\Submission\RequestSnapshot;
+use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
+use Polkurier\SyliusPlugin\Sylius\Admin\Submission\DetachedOrdersProvider;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
@@ -28,7 +31,9 @@ use Twig\Environment;
  * carries the fingerprint of that request in a form that POSTs to CreateShipmentAction, so a draft that
  * changed in the meantime is refused instead of sent. The form also carries the ConfirmationTarget key of
  * the transport and account shown (SEC-2), so a channel switched to another environment or login before the
- * POST is refused too. It never calls the Polkurier API. A shipment that
+ * POST is refused too. When the shipment already has live detached orders (ADR-0024) the page lists them and the form
+ * carries a required checkbox whose value is their AdditionalOrdersKey (H8), and a red warning names any of them whose
+ * frozen request has the same fingerprint as this draft (H9, no block). It never calls the Polkurier API. A shipment that
  * was already submitted (or whose row is blocked, E10) goes back to the draft page (which shows the submitted view); a switched-off
  * feature or a draft with errors goes back with a flash. The page shows recipient data, so the
  * response is private and no-store.
@@ -47,6 +52,7 @@ final class ConfirmCreateShipmentAction
         private readonly TranslatorInterface $translator,
         private readonly bool $enabled,
         private readonly string $transport,
+        private readonly DetachedOrdersProvider $detachedOrders,
     ) {
     }
 
@@ -57,10 +63,7 @@ final class ConfirmCreateShipmentAction
             return $this->redirect($request, $id);
         }
 
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         if (!$this->enabled) {
             return $this->redirect($request, $id, 'polkurier_sylius.shipment_create.refused.disabled');
@@ -82,7 +85,13 @@ final class ConfirmCreateShipmentAction
         }
 
         $environment = $this->environment($channelCode);
-        $simulated = 'mock' === $this->transport;
+        $simulated = ApiTransport::isSimulated($this->transport);
+        // ADR-0024 H8/H9: the draft source already read the shipment's live detached orders in this request (memo).
+        $detached = $this->detachedOrders->of($id);
+        $identical = array_values(array_filter(
+            $detached->orders,
+            static fn (ShipmentRecord $other): bool => null !== $other->requestFingerprint && hash_equals($other->requestFingerprint, $fingerprint),
+        ));
 
         $response = new Response($this->twig->render('@PolkurierSyliusPlugin/admin/shipment_draft/confirm_create.html.twig', [
             'shipment' => $shipment,
@@ -96,6 +105,10 @@ final class ConfirmCreateShipmentAction
             'csrf_token_id' => CreateShipmentAction::CSRF_TOKEN_PREFIX . $id,
             'shipped_acknowledgement' => $eligibility->isWarned(),
             'no_cod_acknowledgement' => $draft->isUnpaidWithoutCod(),
+            'additional_orders' => $detached->orders,
+            'additional_orders_count' => $detached->count,
+            'additional_orders_key' => AdditionalOrdersKey::of($detached),
+            'identical_orders' => $identical,
         ]));
         $response->headers->set('Cache-Control', 'private, no-store');
 

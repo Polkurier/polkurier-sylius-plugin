@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Doctor\Check;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Doctor\CheckResult;
 use Polkurier\SyliusPlugin\Application\Doctor\CheckStatus;
 use Polkurier\SyliusPlugin\Application\Doctor\DiagnosticCheck;
@@ -34,7 +35,7 @@ final class TransportModeCheck implements DiagnosticCheck
 
     public function run(bool $requireSharedStores): array
     {
-        if ('mock' === $this->transport) {
+        if (ApiTransport::isSimulated($this->transport)) {
             return [new CheckResult(self::ID, CheckStatus::Ok, 'Mock transport: no call reaches the Polkurier API; shipments are simulated.')];
         }
         if (!$this->orderSubmissionEnabled) {

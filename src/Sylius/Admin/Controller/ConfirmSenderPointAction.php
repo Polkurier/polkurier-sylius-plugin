@@ -10,6 +10,8 @@ use Polkurier\SyliusPlugin\Application\Sender\PointConfirmationScope;
 use Polkurier\SyliusPlugin\Application\Sender\SenderPointConfirmation;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\SenderInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\SenderRepositoryInterface;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -30,7 +32,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * sender, whether the carrier knows the stored provider and point id, and records the confirmation only
  * when the point was found and the sender still has that point, together with the transport and
  * environment it was checked in (PointConfirmationScope) (a conditional UPDATE, so an edit made
- * while the carrier was asked is never marked confirmed). Always redirects back to the sender edit page with a flash;
+ * while the carrier was asked is never marked confirmed). The session is released just before the carrier is asked
+ * (ADR-0019 PERF-07). Always redirects back to the sender edit page with a flash;
  * the flash and the logs never contain the point id. Submitted form data other than the token is never read.
  *
  * @internal
@@ -51,6 +54,7 @@ final class ConfirmSenderPointAction
         private readonly ClockInterface $clock,
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly TranslatorInterface $translator,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
@@ -60,7 +64,7 @@ final class ConfirmSenderPointAction
      */
     public function __invoke(Request $request, int $id): RedirectResponse
     {
-        if (!$this->authorizationChecker->isGranted('ROLE_ADMINISTRATION_ACCESS')) {
+        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
             throw new AccessDeniedHttpException();
         }
         if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_TOKEN_PREFIX . $id, (string) $request->request->get('_csrf_token')))) {
@@ -93,6 +97,7 @@ final class ConfirmSenderPointAction
             return ['error', $this->flash('incomplete')];
         }
 
+        $this->sessionRelease->release();
         $confirmation = ($this->confirmSenderPoint)($channelCode, $provider, $pointId);
         if (null === $confirmation->outcome) {
             $category = $confirmation->errorCategory;

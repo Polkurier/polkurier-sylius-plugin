@@ -47,9 +47,6 @@ final class ReconcileShipment
     /** Shortest time between two checks of one shipment (E9). */
     public const MIN_INTERVAL_SECONDS = 30;
 
-    /** Margin subtracted from the submission time for `date_from`: the service's time zone and clock are not ours. */
-    private const DATE_FROM_MARGIN = '-1 day';
-
     private readonly RecordedProfileGuard $guard;
 
     /**
@@ -138,7 +135,7 @@ final class ReconcileShipment
         $log['host'] = $recorded->host;
 
         try {
-            $criteria = $this->criteria($record);
+            $criteria = OrderLookupCriteria::forRecord($record);
         } catch (\InvalidArgumentException) {
             // A stored external_* pair that no longer has a valid shape cannot be looked up.
             return $this->mismatch($record, $recorded->host, $accountKey, $adminUserId, $now, $log);
@@ -273,20 +270,6 @@ final class ReconcileShipment
             'numbers' => $numbers,
             'counts' => $counts,
         ];
-    }
-
-    /**
-     * @throws \InvalidArgumentException when the stored external_* pair has an invalid shape
-     */
-    private function criteria(ShipmentRecord $record): OrderLookupCriteria
-    {
-        $description = $record->requestSnapshot['description'] ?? '';
-
-        return new OrderLookupCriteria(
-            new SubmissionIdentity($record->externalApplicationId, $record->externalOrderId),
-            $record->submittedAt->modify(self::DATE_FROM_MARGIN),
-            \is_string($description) ? $description : '',
-        );
     }
 
     /**

@@ -7,10 +7,10 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Application\Cancellation\CancellationChoice;
 use Polkurier\SyliusPlugin\Application\Cancellation\ResolveCancellation;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ResolveCancellationPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -22,7 +22,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * besides the token, all rendered by the confirmation page: the external_order_id the admin looked at, the
  * `resolution` radio ("cancelled" or "still_active") and the acknowledgement of having checked the Polkurier
  * panel. A missing or unknown resolution is refused here with a flash, before the use case runs. Flashes the
- * outcome and redirects to the draft page (post/redirect/get). It never calls the Polkurier API.
+ * outcome and redirects to the page of the order (ShipmentOrderPage: a detached order has its own, ADR-0024; post/redirect/get). It never calls the Polkurier API.
  *
  * @internal
  */
@@ -34,7 +34,7 @@ final class ResolveCancellationAction
         private readonly ShipmentDraftAccess $access,
         private readonly ResolveCancellation $resolve,
         private readonly ResolveCancellationPresenter $presenter,
-        private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly ShipmentOrderPage $orderPage,
         private readonly TokenStorageInterface $tokenStorage,
         private readonly TranslatorInterface $translator,
     ) {
@@ -56,13 +56,13 @@ final class ResolveCancellationAction
                 (string) $request->request->get('external_order_id'),
                 $choice,
                 '1' === (string) $request->request->get('acknowledged'),
-                $this->adminId(),
+                AdminActor::idFrom($this->tokenStorage),
             );
             $result = $this->presenter->present($report);
             $this->flash($request, $result->type, $result->message);
         }
 
-        return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));
+        return $this->orderPage->redirect($id, (string) $request->request->get('external_order_id'));
     }
 
     private function flash(Request $request, string $type, string $message): void
@@ -71,17 +71,5 @@ final class ResolveCancellationAction
         if ($session instanceof FlashBagAwareSessionInterface) {
             $session->getFlashBag()->add($type, $message);
         }
-    }
-
-    /** Id of the signed-in admin user for the resolve row's audit trail (D17); null when the user has none. */
-    private function adminId(): ?int
-    {
-        $user = $this->tokenStorage->getToken()?->getUser();
-        if (null === $user || !method_exists($user, 'getId')) {
-            return null;
-        }
-        $id = $user->getId();
-
-        return \is_int($id) ? $id : null;
     }
 }

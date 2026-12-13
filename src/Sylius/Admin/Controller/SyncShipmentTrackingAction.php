@@ -9,16 +9,16 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
  * Admin action "save waybill in Sylius" on a submitted shipment (R6 S4, ADR-0013, decision F5).
  *
  * POST only, administrators only, with a CSRF token bound to the shipment id (ShipmentDraftAccess); it
- * must see a submitted shipment, because only a created order has a waybill. Reads nothing from the form
- * besides the token: the waybill comes from the stored record. The editability rules of the draft do not
- * apply (F6). Runs SyncShipmentTracking once, flashes its outcome and redirects to the draft page
- * (post/redirect/get).
+ * must see a submitted shipment, because only a created order has a waybill. Reads only the optional
+ * external_order_id besides the token (ADR-0024: the order a page shows; absent means the shipment's slot): the
+ * waybill comes from the stored record. The editability rules of the draft do not
+ * apply (F6). Runs SyncShipmentTracking once, flashes its outcome and redirects to the page of the order
+ * (ShipmentOrderPage, post/redirect/get).
  *
  * @internal
  */
@@ -30,7 +30,7 @@ final class SyncShipmentTrackingAction
         private readonly ShipmentDraftAccess $access,
         private readonly SyncShipmentTracking $sync,
         private readonly TrackingSyncPresenter $presenter,
-        private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly ShipmentOrderPage $orderPage,
     ) {
     }
 
@@ -38,13 +38,15 @@ final class SyncShipmentTrackingAction
     {
         $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX, allowSubmitted: true);
 
-        $result = $this->presenter->present(($this->sync)($id));
+        // ADR-0024: the order page posts its external_order_id; without one the shipment's slot is meant, as before.
+        $externalOrderId = (string) $request->request->get('external_order_id');
+        $result = $this->presenter->present(($this->sync)($id, '' === $externalOrderId ? null : $externalOrderId));
 
         $session = $request->getSession();
         if ($session instanceof FlashBagAwareSessionInterface) {
             $session->getFlashBag()->add($result->type, $result->message);
         }
 
-        return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));
+        return $this->orderPage->redirect($id, $externalOrderId);
     }
 }

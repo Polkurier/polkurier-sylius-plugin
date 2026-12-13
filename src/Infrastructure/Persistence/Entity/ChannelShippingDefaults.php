@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Domain\Shipment\CodReturn;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodSettlement;
 use Polkurier\SyliusPlugin\Domain\Shipment\DescriptionTemplate;
 use Polkurier\SyliusPlugin\Domain\Shipment\InsuranceDefaultMode;
+use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
 use Polkurier\SyliusPlugin\Domain\Shipment\WeightUnit;
 use Sylius\Component\Channel\Model\ChannelInterface;
 use Sylius\Resource\Model\TimestampableTrait;
@@ -54,6 +55,13 @@ class ChannelShippingDefaults implements ChannelShippingDefaultsInterface
     private ?array $defaultServices = null;
 
     private bool $carrierLogosEnabled = false;
+
+    private bool $customerTrackingEnabled = false;
+
+    /** @var list<string>|null */
+    private ?array $customerStatusEmails = null;
+
+    private ?\DateTimeImmutable $customerStatusEmailsSince = null;
 
     public function getId(): ?int
     {
@@ -163,5 +171,40 @@ class ChannelShippingDefaults implements ChannelShippingDefaultsInterface
     public function setCarrierLogosEnabled(bool $enabled): void
     {
         $this->carrierLogosEnabled = $enabled;
+    }
+
+    public function isCustomerTrackingEnabled(): bool
+    {
+        return $this->customerTrackingEnabled;
+    }
+
+    public function setCustomerTrackingEnabled(bool $enabled): void
+    {
+        $this->customerTrackingEnabled = $enabled;
+    }
+
+    public function getCustomerStatusEmails(): array
+    {
+        return $this->customerStatusEmails ?? [];
+    }
+
+    public function setCustomerStatusEmails(array $codes, ?\DateTimeImmutable $at = null): void
+    {
+        $chosen = [];
+        foreach (PolkurierOrderStatus::customerEmailStatuses() as $status) {
+            if (in_array($status->value, $codes, true)) {
+                $chosen[] = $status->value;
+            }
+        }
+        if ($chosen === $this->getCustomerStatusEmails()) {
+            return;
+        }
+        $this->customerStatusEmails = [] === $chosen ? null : $chosen;
+        $this->customerStatusEmailsSince = [] === $chosen ? null : ($at ?? new \DateTimeImmutable());
+    }
+
+    public function getCustomerStatusEmailsSince(): ?\DateTimeImmutable
+    {
+        return $this->customerStatusEmailsSince;
     }
 }

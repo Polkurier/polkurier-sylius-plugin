@@ -1,0 +1,34 @@
+{#
+ # "Verification" cell of the bank account list (ADR-0022, ADR-0021 W2). The grid adds this column only while Polkurier
+ # reports the verification as active for some channel. polkurier_bank_account_verification_status is null (a dash)
+ # unless Polkurier reports it as active for the row's channel (flag off or not known, no Polkurier account for the
+ # channel, order submission off); otherwise it judges the row from the channel's Polkurier account book (one
+ # get_bank_accounts per channel and request) and the local "verified" marker of the current Polkurier account:
+ # verified (badge, with the local date when there is one, no button), not verified (in the book, not verified),
+ # unknown (not in the book: Polkurier exposes no state for it) or unchecked (the book could not be read). Only texts
+ # derived from the status are rendered, never an API text or a full number. The POST carries the CSRF token bound to
+ # this account.
+ #}
+{% set verdict = polkurier_bank_account_verification_status(data) %}
+{% if verdict is null %}
+    <span class="text-secondary" data-polkurier-bank-account-verify-unavailable>—</span>
+{% else %}
+    {% set status = verdict.status.value %}
+    <div data-polkurier-bank-account-verification-status="{{ status }}">
+        {% if status == 'verified' %}
+            <span class="badge bg-green-lt" data-polkurier-bank-account-verified>{{ 'polkurier_sylius.ui.bank_verification.list.verified'|trans }}{% if verdict.verifiedAt is not null %} · {{ verdict.verifiedAt|date('Y-m-d H:i') }}{% endif %}</span>
+        {% elseif status == 'not_verified' %}
+            <span class="badge bg-red-lt">{{ 'polkurier_sylius.ui.bank_verification.list.not_verified'|trans }}</span>
+        {% elseif status == 'unknown' %}
+            <span class="badge bg-secondary-lt">{{ 'polkurier_sylius.ui.bank_verification.list.unknown'|trans }}</span>
+            <div class="small text-secondary mt-1" data-polkurier-bank-account-verification-hint>{{ 'polkurier_sylius.ui.bank_verification.list.unknown_help'|trans }}</div>
+        {% endif %}
+        {% if verdict.offersVerification() %}
+            {% set csrf_id = constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Controller\\StartBankAccountVerificationAction::CSRF_TOKEN_PREFIX') ~ constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\BankAccountVerification\\BankAccountVerificationSubjects::CSRF_ID_INFIX') ~ data.id %}
+            <form method="post" action="{{ path('polkurier_sylius_admin_bank_account_verification_start', {id: data.id}) }}" class="d-inline" data-polkurier-bank-account-verify-form>
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_id) }}">
+                <button type="submit" class="btn btn-sm btn-outline-warning" data-polkurier-bank-account-verify>{{ 'polkurier_sylius.ui.bank_verification.list.verify'|trans }}</button>
+            </form>
+        {% endif %}
+    </div>
+{% endif %}

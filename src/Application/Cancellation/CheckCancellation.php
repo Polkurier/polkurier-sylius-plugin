@@ -21,7 +21,6 @@ use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
 use Polkurier\SyliusPlugin\Application\Submission\ReconciliationAttempt;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionConflictException;
-use Polkurier\SyliusPlugin\Application\Submission\SubmissionIdentity;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -49,9 +48,6 @@ final class CheckCancellation
 {
     /** Shortest time between two checks, and between the cancel attempt and the first check on http (G6). */
     public const MIN_INTERVAL_SECONDS = 30;
-
-    /** Margin subtracted from the submission time for `date_from`: the service's time zone and clock are not ours. */
-    private const DATE_FROM_MARGIN = '-1 day';
 
     private readonly RecordedProfileGuard $guard;
 
@@ -115,10 +111,9 @@ final class CheckCancellation
     private function guardedCheck(int $shipmentId, string $channelCode, string $postedExternalOrderId, ?int $adminUserId, array $log): CancellationCheckReport
     {
         $now = $this->clock->now();
-        $record = $this->submissions->lookup($shipmentId)->record;
+        $record = $this->submissions->lookupOrder($shipmentId, $postedExternalOrderId);
         if (null === $record ||
-            ShipmentRecord::STATE_CANCEL_UNKNOWN !== $record->effectiveState($now) ||
-            !hash_equals($record->externalOrderId, $postedExternalOrderId)) {
+            ShipmentRecord::STATE_CANCEL_UNKNOWN !== $record->effectiveState($now)) {
             return $this->refused(CancellationCheckRefusal::NotCancelUnknown, $log);
         }
         $log['environment'] = $record->environment->value;
@@ -140,7 +135,7 @@ final class CheckCancellation
         $log['host'] = $recorded->host;
 
         try {
-            $criteria = $this->criteria($record);
+            $criteria = OrderLookupCriteria::forRecord($record);
         } catch (\InvalidArgumentException) {
             // A stored external_* pair that no longer has a valid shape cannot be looked up.
             return $this->mismatch($record, $recorded->host, $recorded->accountKey, $adminUserId, $now, $log);
@@ -232,6 +227,7 @@ final class CheckCancellation
             simulated: $simulated,
             orderNumber: $orderNumber,
             tracking: $tracking,
+            detached: $record->detached,
         );
 
         $context = $this->context($report, $log) + [
@@ -261,22 +257,6 @@ final class CheckCancellation
             1 === \count($matching) => $matching[0]->cancelled ? AttemptResult::FoundCancelled : AttemptResult::StillActive,
             default => AttemptResult::NotFound,
         };
-    }
-
-    /**
-     * The lookup of the create attempt's external_* pair, as ReconcileShipment builds it.
-     *
-     * @throws \InvalidArgumentException when the stored external_* pair has an invalid shape
-     */
-    private function criteria(ShipmentRecord $record): OrderLookupCriteria
-    {
-        $description = $record->requestSnapshot['description'] ?? '';
-
-        return new OrderLookupCriteria(
-            new SubmissionIdentity($record->externalApplicationId, $record->externalOrderId),
-            $record->submittedAt->modify(self::DATE_FROM_MARGIN),
-            \is_string($description) ? $description : '',
-        );
     }
 
     /**

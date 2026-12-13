@@ -67,6 +67,13 @@ final class Problem
      */
     public const MULTIPLE_SHIPMENTS = 'multiple_shipments';
 
+    /**
+     * Draft level (ADR-0024 H6, H7): the shipment already has other live Polkurier orders, so the order total is not
+     * taken for this one: cash on delivery switched on by hand needs a typed amount (`COD.codamount`, an error) and the
+     * channel's order-total insurance is skipped (`insurance`, a warning).
+     */
+    public const ADDITIONAL_ORDER = 'additional_order';
+
     /** Draft level (ADR-0011 P8): the service does not support what the draft asks for (COD, insurance, a shipment type, a point). */
     public const NOT_AVAILABLE = 'not_available';
 

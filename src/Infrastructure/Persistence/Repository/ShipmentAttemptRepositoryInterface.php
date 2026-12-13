@@ -37,13 +37,16 @@ interface ShipmentAttemptRepositoryInterface extends RepositoryInterface
      * Query of the operation log grid: attempts with their shipment, order, channel and admin fetched in the
      * same query, so rendering the order number, channel or admin of a row costs no query per row.
      *
-     * Only to-one associations are joined, so the grid paginates without `fetch_join_collection` and without
-     * output walkers: one COUNT and one page query. Hydrating Sylius entities adds a constant number of
-     * queries per page that do not grow with the rows: the channel's eager locale and currency (one batched
-     * query each, none when already loaded) and the admin's avatar (inverse one-to-one, one query per distinct
-     * admin on the page). They are not joined on purpose: joining those tiny tables makes MySQL drop the
-     * started_at index for a full scan with filesort. Filters and sorting use the aliases of this interface;
-     * ordering is left to the grid (`startedAt` uses the started_at index).
+     * Only to-one associations are joined, so a COUNT of root ids needs no DISTINCT and unused joins can be
+     * dropped without changing the result. The grid reads it through ShipmentAttemptGridDataProvider (audit
+     * PERF-11): order and limit are decided by an id query on the attempt table alone (`startedAt` walks the
+     * started_at index) and the joins serve only the hydration of that page by id. The channel and order-number
+     * filters need the joins, so they keep the single joined page query: the two-step form is slower there
+     * (measured, ADR-0018). Hydrating Sylius entities adds a constant number of queries per page that do not grow
+     * with the rows: the channel's eager locale and currency (one batched query each, none when already loaded)
+     * and the admin's avatar (inverse one-to-one, one query per distinct admin on the page). They are not joined
+     * on purpose: joining those tiny tables makes MySQL drop the started_at index for a full scan with filesort.
+     * Filters and sorting use the aliases of this interface; ordering is left to the grid.
      *
      * @return QueryBuilder root alias `o`
      */

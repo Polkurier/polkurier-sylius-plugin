@@ -19,6 +19,7 @@ final class ResolveCancellationReport
      * @param ResolveCancellationRefusal|null $refusal       set for Refused only, and always then
      * @param string|null                     $orderNumber   number of the order resolved, when known
      * @param TrackingClear|null              $tracking      effect on `sylius_shipment.tracking` (Cancelled only, null when not attempted)
+     * @param bool                            $detached      whether the order resolved was a detached one (ADR-0024)
      *
      * @throws \InvalidArgumentException when the fields do not fit the outcome
      */
@@ -28,6 +29,7 @@ final class ResolveCancellationReport
         public readonly ?ResolveCancellationRefusal $refusal = null,
         public readonly ?string $orderNumber = null,
         public readonly ?TrackingClear $tracking = null,
+        public readonly bool $detached = false,
     ) {
         if ((ResolveCancellationOutcome::Refused === $outcome) !== (null !== $refusal)) {
             throw new \InvalidArgumentException('Only a refused resolution carries a refusal reason, and it always does.');

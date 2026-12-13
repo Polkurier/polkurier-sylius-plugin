@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\PickupPoint;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Api\Exception\TransportException;
 use Polkurier\SyliusPlugin\Application\Api\TransportFailureKind;
@@ -85,7 +86,7 @@ final class PickupPointLookups
     public function confirm(ApiProfile $profile, string $provider, string $pointId): PickupPointLookupResult
     {
         if (!in_array($provider, PointServiceRegistry::PROVIDERS, true) || !PickupPoint::isValidId($pointId)) {
-            return PickupPointLookupResult::rejected('mock' === $this->transport);
+            return PickupPointLookupResult::rejected(ApiTransport::isSimulated($this->transport));
         }
 
         $key = AccountCacheKey::for(self::CACHE_PREFIX, $this->transport, $profile, [$provider, $pointId]);

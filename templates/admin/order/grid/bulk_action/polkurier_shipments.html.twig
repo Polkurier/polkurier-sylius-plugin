@@ -1,0 +1,26 @@
+{#
+ Bulk action of the Sylius admin order list (ADR-0028 K1): sends the checked orders to the Polkurier bulk review page. A plain
+ GET form; Sylius' own bulk-delete.js (`data-bulk-delete`) appends the checked row ids as `ids[]` on submit and submits the
+ form natively, `data-check-all-action` enables the button once a row is checked. No plugin JavaScript, no state change.
+
+ The extra checkbox column and the truck item action (ADR-0026) push the order table past the width of `.table-responsive`,
+ because Tabler keeps header cells on one line. The style block below lets the header cells of this very table wrap and
+ narrows the inner cell padding from .75rem to .5rem (Tabler's first/last cell padding of the card table stays, its rule is
+ more specific); measured at 1920 px the table then fits again (ADR-0028). This template is rendered once per grid page, only on the order lists and only for administrators, so the
+ rule needs no asset pipeline; the selector is scoped to the table holding the bulk checkboxes. The sort link is a flex
+ box so that a wrapped label keeps its sort icon beside it instead of orphaning it on its own line.
+#}
+{% if is_granted('ROLE_ADMINISTRATION_ACCESS') %}
+    <style data-polkurier-order-list-header-wrap>
+        table:has(input[data-check-all="index"]) > thead > tr > th { white-space: normal; }
+        table:has(input[data-check-all="index"]) > thead > tr > th.sortable > a { display: inline-flex; align-items: center; gap: .25em; }
+        table:has(input[data-check-all="index"]) > thead > tr > th.sortable > a > svg { flex: none; }
+        table:has(input[data-check-all="index"]) > :is(thead, tbody) > tr > :is(th, td) { padding-left: .5rem; padding-right: .5rem; }
+    </style>
+    <form method="get" action="{{ path('polkurier_sylius_admin_bulk_shipments') }}" data-bulk-delete="index" data-polkurier-bulk-shipments>
+        <button type="submit" class="btn btn-outline-primary" disabled data-check-all-action="index">
+            {{ ux_icon('tabler:truck', {class: 'icon'}) }}
+            {{ action.label|default('polkurier_sylius.ui.bulk_shipments.action')|trans }}
+        </button>
+    </form>
+{% endif %}

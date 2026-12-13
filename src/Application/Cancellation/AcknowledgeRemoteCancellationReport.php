@@ -19,6 +19,7 @@ final class AcknowledgeRemoteCancellationReport
      * @param AcknowledgeRemoteCancellationRefusal|null $refusal       why nothing was recorded; null when acknowledged
      * @param string|null                               $orderNumber   Polkurier order number, when known
      * @param TrackingClear|null                        $tracking      effect on the Sylius tracking code; only when acknowledged
+     * @param bool                                      $detached      whether the order was a detached one (ADR-0024)
      *
      * @throws \InvalidArgumentException when a refused report carries a tracking effect
      */
@@ -27,6 +28,7 @@ final class AcknowledgeRemoteCancellationReport
         public readonly ?AcknowledgeRemoteCancellationRefusal $refusal = null,
         public readonly ?string $orderNumber = null,
         public readonly ?TrackingClear $tracking = null,
+        public readonly bool $detached = false,
     ) {
         if (null !== $refusal && null !== $tracking) {
             throw new \InvalidArgumentException('Only an acknowledged cancellation clears the tracking code.');

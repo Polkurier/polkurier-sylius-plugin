@@ -26,7 +26,9 @@ use Psr\Log\NullLogger;
  * for admission, runs the SDK call on the profile's facade, tells the guard what happened, and turns
  * any SDK failure into a sanitized PolkurierApiException carrying a correlation id. Whether a request
  * reached the network is taken from the dispatch counter of the profile's HTTP client, which is what
- * makes the "may have been applied" answer of the exception trustworthy.
+ * makes the "may have been applied" answer of the exception trustworthy. A call the SDK accepted is
+ * still a failure when its HTTP status is not 200: the SDK judges the envelope only, the API always
+ * answers 200, so the body of such a response is discarded (API-04).
  *
  * Log records (meant for the `polkurier` channel) contain only the correlation id, operation, host,
  * environment, error category and sanitized codes. Never the login, token, request or response body,
@@ -56,7 +58,9 @@ final class SdkCallExecutor
      * @param ApiProfile                        $profile       account and endpoint the call is made for
      * @param ApiOperation                      $operation     the API method the callback invokes; must match it, as it drives
      *                                                         error mapping and logging
-     * @param callable(PolkurierWebservice): T $call          performs exactly one SDK request on the given facade
+     * @param callable(PolkurierWebservice): T $call          performs exactly one SDK request on the given facade; the
+     *                                                         HTTP status of that request is checked even when the SDK
+     *                                                         returned a result
      * @param string|null                       $correlationId id to reuse, e.g. when the caller raises its own exception
      *                                                         for the same call; generated when null
      *
@@ -101,10 +105,36 @@ final class SdkCallExecutor
             throw $mapped;
         }
 
+        // Outside the try block: the failure is already mapped and must not be mapped again as an unknown error.
+        $statusFailure = $this->statusFailureOf($connection, $dispatchedBefore, $operation, $correlationId);
+        if (null !== $statusFailure) {
+            $this->settle($permit, self::outcomeOf($statusFailure), $context, self::retryAfterOf($statusFailure));
+            $this->logFailure('Polkurier API call failed.', $statusFailure, $context + [
+                'duration_ms' => self::elapsedMs($started),
+                'response_envelope' => 'success',
+            ]);
+
+            throw $statusFailure;
+        }
+
         $this->settle($permit, GuardOutcome::Responded, $context);
         $this->logger->info('Polkurier API call succeeded.', $context + ['duration_ms' => self::elapsedMs($started)]);
 
         return $result;
+    }
+
+    /**
+     * Status check of a call the SDK accepted. Only a response of this call counts: the facade is shared per profile
+     * and keeps the last response, so without a dispatch the stored one belongs to an earlier call.
+     */
+    private function statusFailureOf(SdkConnection $connection, int $dispatchedBefore, ApiOperation $operation, string $correlationId): ?PolkurierApiException
+    {
+        if ($connection->client->getDispatchCount() <= $dispatchedBefore) {
+            return null;
+        }
+        $response = $connection->webservice->getLastResponse();
+
+        return null === $response ? null : $this->exceptionMapper->mapResponseStatus($response, $operation, true, $correlationId);
     }
 
     /** Wait the server asked for in a 429 answer; a local refusal says nothing about the server. */

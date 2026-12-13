@@ -39,8 +39,9 @@ final class ReleaseShipment
      * @param int      $shipmentId             Sylius shipment id
      * @param string   $postedExternalOrderId  external_order_id the admin saw, which must still be the row's
      * @param bool     $acknowledged           the admin accepted that a duplicate order may be created
-     * @param bool     $declared               the admin declared they verified the Polkurier panel; used only when
-     *                                         no verifying check exists
+     * @param bool     $declared               the admin declared they verified the Polkurier panel (or, for
+     *                                         CARRIER_ERROR / ORDER_OUTCOME_UNKNOWN, the carrier); used only when no
+     *                                         verifying check exists, and always needed for those two codes
      * @param int|null $adminUserId            Sylius admin who released, recorded on the release row
      *
      * @return ReleaseReport outcome, refusal or basis, and the correlation id
@@ -75,19 +76,28 @@ final class ReleaseShipment
             return $this->refused(ReleaseRefusal::NotAcknowledged, $shipmentId, $correlationId, $record->externalOrderId);
         }
 
-        $verdict = $this->eligibility->verdict($record, $this->store->lastAttempt($shipmentId, $record->externalOrderId, AttemptOperation::GetOrders), $now);
+        // One read of the create attempt's failure decides whether a "not found" may verify (ADR-0029, K4); a row
+        // without a stored failure (stale `submitting`, older attempts) stays reconcilable.
+        $kind = UnknownOutcomeKind::ofFailure($this->store->lastAttempt($shipmentId, $record->externalOrderId, AttemptOperation::CreateOrder)?->failure);
+        $verdict = $this->eligibility->verdict($record, $this->store->lastAttempt($shipmentId, $record->externalOrderId, AttemptOperation::GetOrders), $now, $kind);
         $basis = $verdict->basis();
         if (null === $basis) {
-            return $this->refused(ReleaseRefusal::Blocked, $shipmentId, $correlationId, $record->externalOrderId);
+            return $this->refused(ReleaseRefusal::Blocked, $shipmentId, $correlationId, $record->externalOrderId, $kind);
         }
-        if (ReleaseVerdict::DeclarationRequired === $verdict && !$declared) {
-            return $this->refused(ReleaseRefusal::DeclarationMissing, $shipmentId, $correlationId, $record->externalOrderId);
+        if ($verdict->requiresDeclaration() && !$declared) {
+            return $this->refused(
+                ReleaseVerdict::CarrierDeclarationRequired === $verdict ? ReleaseRefusal::CarrierDeclarationMissing : ReleaseRefusal::DeclarationMissing,
+                $shipmentId,
+                $correlationId,
+                $record->externalOrderId,
+                $kind,
+            );
         }
 
         try {
             $this->store->release($shipmentId, $record->externalOrderId, new ReleaseRecord($basis, $correlationId, $adminUserId, $now));
         } catch (SubmissionConflictException) {
-            return $this->refused(ReleaseRefusal::Conflict, $shipmentId, $correlationId, $record->externalOrderId);
+            return $this->refused(ReleaseRefusal::Conflict, $shipmentId, $correlationId, $record->externalOrderId, $kind);
         } catch (\Throwable $exception) {
             // Ids only: a storage exception's message may quote the bound values. The attempt stays `unknown`.
             $this->logger->critical('Polkurier order release could not be recorded.', [
@@ -95,6 +105,7 @@ final class ReleaseShipment
                 'shipment_id' => $shipmentId,
                 'external_order_id' => $record->externalOrderId,
                 'basis' => $basis->value,
+                'unknown_kind' => $kind->value,
                 'exception' => get_debug_type($exception),
             ]);
 
@@ -107,13 +118,14 @@ final class ReleaseShipment
             'external_order_id' => $record->externalOrderId,
             'outcome' => ReleaseOutcome::Released->value,
             'basis' => $basis->value,
+            'unknown_kind' => $kind->value,
             'environment' => $record->environment->value,
         ]);
 
-        return new ReleaseReport(ReleaseOutcome::Released, $correlationId, null, $basis);
+        return new ReleaseReport(ReleaseOutcome::Released, $correlationId, null, $basis, $kind);
     }
 
-    private function refused(ReleaseRefusal $refusal, int $shipmentId, string $correlationId, ?string $externalOrderId = null): ReleaseReport
+    private function refused(ReleaseRefusal $refusal, int $shipmentId, string $correlationId, ?string $externalOrderId = null, ?UnknownOutcomeKind $kind = null): ReleaseReport
     {
         $this->logger->info('Polkurier order release refused.', [
             'correlation_id' => $correlationId,
@@ -121,8 +133,9 @@ final class ReleaseShipment
             'external_order_id' => $externalOrderId,
             'outcome' => ReleaseOutcome::Refused->value,
             'refusal' => $refusal->value,
+            'unknown_kind' => $kind?->value,
         ]);
 
-        return ReleaseReport::refused($refusal, $correlationId);
+        return ReleaseReport::refused($refusal, $correlationId, $kind ?? UnknownOutcomeKind::Reconcilable);
     }
 }

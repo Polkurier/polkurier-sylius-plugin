@@ -43,6 +43,9 @@ final class ShipmentSubmissionView
     /** The order is simulated (mock); a mock number never goes to Sylius (ADR-0013 F7). */
     public const TRACKING_SIMULATED = 'simulated';
 
+    /** Sylius shipment holds the waybill of another live order of the same shipment (ADR-0024 H10), not a foreign number. */
+    public const TRACKING_OTHER_ORDER = 'other_order';
+
     /**
      * @param ShipmentRecord      $record   active row of the shipment
      * @param list<AttemptRecord> $attempts attempt history, newest first; empty for the compact block
@@ -64,6 +67,9 @@ final class ShipmentSubmissionView
     /**
      * Builds the view with the effective state at the given moment.
      *
+     * The waiting times count only the attempts of this order (its external_order_id): a shipment with several orders
+     * (ADR-0024) shares one attempt history, and a check of another order does not delay this one.
+     *
      * @param list<AttemptRecord> $attempts
      */
     public static function of(ShipmentRecord $record, array $attempts, \DateTimeImmutable $now, ?AttemptRecord $lastCheck = null): self
@@ -83,7 +89,7 @@ final class ShipmentSubmissionView
         if (ShipmentRecord::STATE_CANCEL_UNKNOWN === $state && !$record->simulated) {
             // G6: on the http transport the first check waits for the cancel_order attempt to settle; the mock has no delay.
             foreach ($attempts as $attempt) {
-                if (AttemptOperation::CancelOrder === $attempt->operation && null !== $attempt->finishedAt) {
+                if (AttemptOperation::CancelOrder === $attempt->operation && null !== $attempt->finishedAt && $attempt->externalOrderId === $record->externalOrderId) {
                     $wait = max($wait, $attempt->finishedAt->getTimestamp() + self::MIN_CHECK_INTERVAL_SECONDS - $now->getTimestamp());
 
                     break;
@@ -94,7 +100,7 @@ final class ShipmentSubmissionView
         // Attempts are newest first, so the first status_sync one is the newest; no extra query (R8 S3, ADR-0016 Q5).
         $statusWait = 0;
         foreach ($attempts as $attempt) {
-            if (AttemptOperation::StatusSync === $attempt->operation) {
+            if (AttemptOperation::StatusSync === $attempt->operation && $attempt->externalOrderId === $record->externalOrderId) {
                 $statusWait = max(0, ($attempt->finishedAt ?? $attempt->startedAt)->getTimestamp() + RefreshShipmentStatus::MIN_INTERVAL_SECONDS - $now->getTimestamp());
 
                 break;
@@ -102,6 +108,27 @@ final class ShipmentSubmissionView
         }
 
         return new self($record, $attempts, $state, $lastCheck, $wait, $statusWait);
+    }
+
+    /**
+     * First waybills of the given orders that could stand in the Sylius tracking code (ADR-0024 H10): non-simulated
+     * orders with a waybill. For trackingState() of a shipment with several live orders.
+     *
+     * @param list<self> $views the shipment's other live orders
+     *
+     * @return list<string>
+     */
+    public static function trackedWaybillsOf(array $views): array
+    {
+        $waybills = [];
+        foreach ($views as $view) {
+            $waybill = $view->firstWaybill();
+            if (!$view->record->simulated && null !== $waybill && '' !== trim($waybill)) {
+                $waybills[] = $waybill;
+            }
+        }
+
+        return $waybills;
     }
 
     /** Raw status code of the last known Polkurier status; null until the first check. Shown as text only. */
@@ -192,14 +219,16 @@ final class ShipmentSubmissionView
      * How the Sylius shipment's tracking number relates to this order's default waybill.
      *
      * Simulated wins over everything, then a missing waybill; an empty or whitespace-only Sylius value is
-     * `empty`, the same number is `synced`, anything else is `different`. The decision mirrors the writer
-     * (ADR-0013 F3, F4, F7) so the page and the write never disagree.
+     * `empty`, the same number is `synced`, the waybill of another live order of the shipment is `other_order`
+     * (ADR-0024 H10: Sylius keeps the oldest order's number), anything else is `different`. The decision mirrors the
+     * writer (ADR-0013 F3, F4, F7) so the page and the write never disagree.
      *
-     * @param string|null $syliusTracking `tracking` of the Sylius shipment as loaded; never logged or translated
+     * @param string|null  $syliusTracking       `tracking` of the Sylius shipment as loaded; never logged or translated
+     * @param list<string> $otherOrderWaybills   first waybills of the shipment's other live, non-simulated orders
      *
      * @return self::TRACKING_*
      */
-    public function trackingState(?string $syliusTracking): string
+    public function trackingState(?string $syliusTracking, array $otherOrderWaybills = []): string
     {
         if ($this->record->simulated) {
             return self::TRACKING_SIMULATED;
@@ -212,7 +241,11 @@ final class ShipmentSubmissionView
             return self::TRACKING_EMPTY;
         }
 
-        return $syliusTracking === $waybill ? self::TRACKING_SYNCED : self::TRACKING_DIFFERENT;
+        if ($syliusTracking === $waybill) {
+            return self::TRACKING_SYNCED;
+        }
+
+        return \in_array($syliusTracking, $otherOrderWaybills, true) ? self::TRACKING_OTHER_ORDER : self::TRACKING_DIFFERENT;
     }
 
     /**

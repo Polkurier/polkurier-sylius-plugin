@@ -8,6 +8,9 @@ use Polkurier\SyliusPlugin\Application\Port\ApiHostGuardInspector;
 use Polkurier\SyliusPlugin\Application\Status\StatusSyncRunReport;
 use Polkurier\SyliusPlugin\Application\Status\StatusSyncStop;
 use Polkurier\SyliusPlugin\Application\Status\SyncDueShipmentStatuses;
+use Polkurier\SyliusPlugin\Application\StatusEmail\SendDueStatusEmails;
+use Polkurier\SyliusPlugin\Application\StatusEmail\StatusEmailRunReport;
+use Polkurier\SyliusPlugin\Application\StatusEmail\StatusEmailStop;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -28,6 +31,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * nothing), 1 when a result could not be stored, 2 for invalid options, 3 when a host or a profile was stopped (a
  * degraded run, so a cron monitor can alert on it).
  *
+ * After the status checks the same run sends the customer e-mails about status changes that are due (ADR-0027 K1, K8):
+ * also when the status sync is disabled, but not when another run holds the lock or the store failed. The e-mails never
+ * change the exit code (invariant 4); --dry-run only counts them and --channel narrows them too. Their output holds
+ * counters only, never an address.
+ *
  * @internal
  */
 #[AsCommand(name: self::NAME, description: 'Checks the status of created Polkurier orders whose automatic check is due.')]
@@ -46,6 +54,7 @@ final class SyncShipmentStatusesCommand extends Command
     public function __construct(
         private readonly SyncDueShipmentStatuses $sync,
         private readonly ?ApiHostGuardInspector $guard = null,
+        private readonly ?SendDueStatusEmails $emails = null,
     ) {
         parent::__construct();
     }
@@ -66,6 +75,9 @@ final class SyncShipmentStatusesCommand extends Command
                 Each order is checked at most hourly (less often as it ages) until it is cancelled, 45 days old, or delivered
                 and confirmed by two more checks (24 h and 72 h later).
 
+                After the checks the run sends the customer e-mails about status changes that are due (chosen per
+                channel in the shipping defaults); they never change the exit code.
+
                 Exit code: 0 for a normal end, 1 when a result could not be stored, 2 for invalid options, 3 when a host
                 or a profile was stopped during the run (rate limit, a series of failures or an authentication failure).
                 HELP);
@@ -85,15 +97,14 @@ final class SyncShipmentStatusesCommand extends Command
             return Command::INVALID;
         }
         $channel = $input->getOption('channel');
+        $channel = \is_string($channel) && '' !== $channel ? $channel : null;
+        $dryRun = (bool) $input->getOption('dry-run');
 
-        $report = ($this->sync)(
-            $limit,
-            $timeLimit,
-            (bool) $input->getOption('dry-run'),
-            \is_string($channel) && '' !== $channel ? $channel : null,
-            $environment,
-        );
+        $report = ($this->sync)($limit, $timeLimit, $dryRun, $channel, $environment);
         $this->print($io, $report);
+        if (null !== $this->emails && !\in_array($report->stop, [StatusSyncStop::StoreFailure, StatusSyncStop::AlreadyRunning], true)) {
+            $this->printEmails($io, ($this->emails)($channel, $dryRun));
+        }
 
         return match (true) {
             StatusSyncStop::StoreFailure === $report->stop => Command::FAILURE,
@@ -155,6 +166,33 @@ final class SyncShipmentStatusesCommand extends Command
             return;
         }
         $io->success($summary);
+    }
+
+    /** The customer e-mail part of the run (ADR-0027): counters and the stop reason, never an address. */
+    private function printEmails(SymfonyStyle $io, StatusEmailRunReport $report): void
+    {
+        $io->section('Customer e-mails');
+        match ($report->stop) {
+            StatusEmailStop::DryRun => $io->text(sprintf('Dry run: %d customer e-mail(s) due; nothing was sent.', $report->due)),
+            StatusEmailStop::MailerDisabled => $io->text('The polkurier_shipment_status e-mail is disabled in sylius_mailer; nothing was sent.'),
+            StatusEmailStop::AlreadyRunning => $io->text('Another run is sending customer e-mails; nothing to do.'),
+            default => $io->definitionList(
+                ['Due' => (string) $report->due],
+                ['Sent' => (string) $report->sent],
+                ['Failed' => (string) $report->failed],
+                ['Skipped' => (string) $report->skipped],
+                ['Lost to another run' => (string) $report->lost],
+            ),
+        };
+        if (\in_array($report->stop, [StatusEmailStop::DryRun, StatusEmailStop::MailerDisabled, StatusEmailStop::AlreadyRunning], true)) {
+            return;
+        }
+        $summary = sprintf('Customer e-mails %s: %s.', $report->correlationId, $report->stop->value);
+        match ($report->stop) {
+            StatusEmailStop::StoreFailure => $io->warning($summary . ' The e-mail log could not be read or written; see the "polkurier" log channel.'),
+            StatusEmailStop::ConsecutiveFailures => $io->warning($summary . ' Sending failed repeatedly; check the mailer and the e-mail template.'),
+            default => $io->text($summary),
+        };
     }
 
     /** How long the rate-limit guard blocks the host now, read without changing it; empty when it does not block it. */

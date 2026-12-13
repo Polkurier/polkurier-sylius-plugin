@@ -26,9 +26,18 @@ use Symfony\Component\Lock\LockFactory;
  *  - a rate limit (429 from the service, or the local guard refusing) stops the host for the rest of the run;
  *  - MAX_HOST_FAILURES transport or 5xx failures in a row stop the host;
  *  - an authentication failure stops the channel's profile of that environment.
+ * A profile ("channel/environment") whose check stopped a host or its own credentials, or whose order the gate refused
+ * because of a stopped host, is set aside for the rest of the run: its further orders are skipped without being
+ * handed to the checker. Such stop-skipped orders stay due (nothing is written), so they would head every run's list
+ * and starve the healthy channels; their slots are therefore freed. After a list is walked with freed slots, the run
+ * lists that many more due orders as of the same time, leaving the set-aside profiles out (and dropping orders an
+ * earlier list already returned), until no slot is freed or nothing new comes. Every other order uses a slot, so the
+ * checks of one run never exceed its limit; the reported `due` counts the unique orders of all lists and may exceed it.
+ * Only authentication failures are reported as stopped profiles; profiles set aside because of a host stay internal.
  * The run also ends at its time limit. On the mock transport only simulated orders are handled and nothing is paced.
- * A check that brought the first waybill of an order is followed by SyncShipmentTracking, after the check released the
- * shipment's lock (ADR-0016 Tracking). Logs (channel `polkurier`) carry counters, channel codes, environments and hosts.
+ * One shipment can have several due orders (its slot and detached ones, ADR-0024); each is listed, checked and counted
+ * on its own. A check that brought the first waybill of an order is followed by SyncShipmentTracking, after the check
+ * released the shipment's lock (ADR-0016 Tracking), for the order that was checked (ADR-0024 H10). Logs (channel `polkurier`) carry counters, channel codes, environments and hosts.
  * Every run that took the lock is also stored as one row (StatusSyncRunStore, R8 S6), so the admin sees when the cron
  * last ran; a failure to store that row is logged and does not change the run's result.
  *
@@ -115,7 +124,7 @@ final class SyncDueShipmentStatuses
     {
         $startedAt = $this->clock->now();
         $state = new StatusSyncRunState($this->now() + $timeLimitSeconds);
-        $due = $this->statuses->dueForStatusSync($this->clock->now(), $this->simulated, $limit, $channelCode, $environment);
+        $due = $this->listDue($state, $startedAt, $limit, $channelCode, $environment);
         $this->logger->info('Polkurier status sync run started.', [
             'correlation_id' => $correlationId,
             'simulated' => $this->simulated,
@@ -124,58 +133,38 @@ final class SyncDueShipmentStatuses
             'time_limit' => $timeLimitSeconds,
         ]);
 
-        $stop = StatusSyncStop::Completed;
-        foreach ($due as $check) {
-            if ($this->now() >= $state->deadline) {
-                $stop = StatusSyncStop::TimeLimit;
-
+        $listed = $due;
+        while (true) {
+            $stop = $this->walk($state, $due, $correlationId);
+            if (StatusSyncStop::Completed !== $stop || 0 === $state->freedSlots || $this->now() >= $state->deadline) {
                 break;
             }
-            $profile = self::profileOf($check);
-            if (isset($state->stoppedProfiles[$profile])) {
-                ++$state->skipped;
-
-                continue;
-            }
-
-            try {
-                $report = $this->checker->checkDue($check, fn (string $host): bool => $this->mayCall($state, $host));
-            } catch (\Throwable $exception) {
-                // The use case already logged the failed write with its ids; the database needs attention, so stop.
-                $this->logger->critical('Polkurier status sync run stopped: a result could not be stored.', [
-                    'correlation_id' => $correlationId,
-                    'shipment_id' => $check->shipmentId,
-                    'exception' => get_debug_type($exception),
-                ]);
-                ++$state->failed;
-                $stop = StatusSyncStop::StoreFailure;
-
+            // Orders skipped because of a stop gave their slots away: list that many more, without the profiles set
+            // aside, as of the same time, so a stopped account never starves the others.
+            $freed = $state->freedSlots;
+            $due = $this->listDue($state, $startedAt, $freed, $channelCode, $environment, array_values($state->setAsideProfiles));
+            if ([] === $due) {
                 break;
             }
-
-            $this->count($state, $report, $profile, $correlationId);
-            if (StatusRefreshOutcome::Refreshed === $report->outcome && $report->waybillFilled) {
-                // The check released the shipment's lock; the tracking sync takes it again and never throws.
-                ($this->tracking)($check->shipmentId);
-            }
-            if ($state->outOfTime) {
-                $stop = StatusSyncStop::TimeLimit;
-
-                break;
-            }
+            $listed = [...$listed, ...$due];
+            $this->logger->info('Polkurier status sync run listed more due orders.', [
+                'correlation_id' => $correlationId,
+                'due' => \count($due),
+                'limit' => $freed,
+            ]);
         }
 
         $report = new StatusSyncRunReport(
             $stop,
             $correlationId,
             $this->simulated,
-            \count($due),
+            \count($listed),
             $state->checked,
             $state->changed,
             $state->waybillsFilled,
             $state->failed,
             $state->skipped,
-            self::byProfile($due),
+            self::byProfile($listed),
             $state->stoppedHosts,
             array_keys($state->stoppedProfiles),
         );
@@ -196,6 +185,75 @@ final class SyncDueShipmentStatuses
         $this->recordRun($report, $startedAt);
 
         return $report;
+    }
+
+    /**
+     * Lists due orders and keeps only those no earlier list of this run returned (a busy order or one deferred by a
+     * rate limit stays due and may come back), so no order is handed or counted twice.
+     *
+     * @param list<array{string, ApiEnvironment}> $exceptProfiles
+     *
+     * @return list<DueStatusCheck>
+     */
+    private function listDue(StatusSyncRunState $state, \DateTimeImmutable $now, int $limit, ?string $channelCode, ?ApiEnvironment $environment, array $exceptProfiles = []): array
+    {
+        $new = [];
+        foreach ($this->statuses->dueForStatusSync($now, $this->simulated, $limit, $channelCode, $environment, $exceptProfiles) as $check) {
+            if (!isset($state->seen[$check->externalOrderId])) {
+                $state->seen[$check->externalOrderId] = true;
+                $new[] = $check;
+            }
+        }
+
+        return $new;
+    }
+
+    /**
+     * Hands one list to the checker and counts the results; orders of a profile set aside are skipped and free their slot.
+     *
+     * @param list<DueStatusCheck> $due
+     *
+     * @return StatusSyncStop Completed when the whole list was walked, otherwise why the walk ended
+     */
+    private function walk(StatusSyncRunState $state, array $due, string $correlationId): StatusSyncStop
+    {
+        $state->freedSlots = 0;
+        foreach ($due as $check) {
+            if ($this->now() >= $state->deadline) {
+                return StatusSyncStop::TimeLimit;
+            }
+            if (isset($state->setAsideProfiles[self::profileOf($check)])) {
+                ++$state->skipped;
+                ++$state->freedSlots;
+
+                continue;
+            }
+
+            try {
+                $report = $this->checker->checkDue($check, fn (string $host): bool => $this->mayCall($state, $host));
+            } catch (\Throwable $exception) {
+                // The use case already logged the failed write with its ids; the database needs attention, so stop.
+                $this->logger->critical('Polkurier status sync run stopped: a result could not be stored.', [
+                    'correlation_id' => $correlationId,
+                    'shipment_id' => $check->shipmentId,
+                    'exception' => get_debug_type($exception),
+                ]);
+                ++$state->failed;
+
+                return StatusSyncStop::StoreFailure;
+            }
+
+            $this->count($state, $report, $check, $correlationId);
+            if (StatusRefreshOutcome::Refreshed === $report->outcome && $report->waybillFilled) {
+                // The check released the shipment's lock; the tracking sync takes it again and never throws.
+                ($this->tracking)($check->shipmentId, $check->externalOrderId);
+            }
+            if ($state->outOfTime) {
+                return StatusSyncStop::TimeLimit;
+            }
+        }
+
+        return StatusSyncStop::Completed;
     }
 
     /** Stores the run's row; a failure is logged (the run's own result stands) and never thrown. */
@@ -242,7 +300,7 @@ final class SyncDueShipmentStatuses
     }
 
     /** Adds one check to the counters and applies the stop rules. */
-    private function count(StatusSyncRunState $state, StatusRefreshReport $report, string $profile, string $correlationId): void
+    private function count(StatusSyncRunState $state, StatusRefreshReport $report, DueStatusCheck $check, string $correlationId): void
     {
         $host = $report->host;
         switch ($report->outcome) {
@@ -255,6 +313,11 @@ final class SyncDueShipmentStatuses
                 return;
             case StatusRefreshOutcome::Refused:
                 ++$state->skipped;
+                if (StatusRefreshRefusal::Stopped === $report->refusal && !$state->outOfTime && null !== $host && isset($state->stoppedHosts[$host])) {
+                    // The profile is served by a host this run stopped: its other orders would only be refused too.
+                    ++$state->freedSlots;
+                    $this->setAside($state, $check);
+                }
 
                 return;
             case StatusRefreshOutcome::NotFound:
@@ -270,9 +333,9 @@ final class SyncDueShipmentStatuses
         }
 
         match ($report->failure) {
-            StatusCheckFailure::RateLimited => $this->stopHost($state, $host, StatusCheckFailure::RateLimited, $correlationId),
-            StatusCheckFailure::Authentication => $this->stopProfile($state, $profile, $correlationId),
-            StatusCheckFailure::Transport, StatusCheckFailure::Unavailable => $this->hostFailed($state, $host, $report->failure, $correlationId),
+            StatusCheckFailure::RateLimited => $this->stopHost($state, $check, $host, StatusCheckFailure::RateLimited, $correlationId),
+            StatusCheckFailure::Authentication => $this->stopProfile($state, $check, $correlationId),
+            StatusCheckFailure::Transport, StatusCheckFailure::Unavailable => $this->hostFailed($state, $check, $host, $report->failure, $correlationId),
             StatusCheckFailure::Validation, StatusCheckFailure::Business => $this->hostAnswered($state, $host),
             default => null, // no call was made (profile mismatch, configuration) or nothing is known about the host
         };
@@ -285,20 +348,25 @@ final class SyncDueShipmentStatuses
         }
     }
 
-    private function hostFailed(StatusSyncRunState $state, ?string $host, StatusCheckFailure $failure, string $correlationId): void
+    private function hostFailed(StatusSyncRunState $state, DueStatusCheck $check, ?string $host, StatusCheckFailure $failure, string $correlationId): void
     {
         if (null === $host) {
             return;
         }
         $state->hostFailures[$host] = ($state->hostFailures[$host] ?? 0) + 1;
         if ($state->hostFailures[$host] >= self::MAX_HOST_FAILURES) {
-            $this->stopHost($state, $host, $failure, $correlationId);
+            $this->stopHost($state, $check, $host, $failure, $correlationId);
         }
     }
 
-    private function stopHost(StatusSyncRunState $state, ?string $host, StatusCheckFailure $failure, string $correlationId): void
+    /** Stops the host for the rest of the run and sets aside the profile whose check stopped it. */
+    private function stopHost(StatusSyncRunState $state, DueStatusCheck $check, ?string $host, StatusCheckFailure $failure, string $correlationId): void
     {
-        if (null === $host || isset($state->stoppedHosts[$host])) {
+        if (null === $host) {
+            return;
+        }
+        $this->setAside($state, $check);
+        if (isset($state->stoppedHosts[$host])) {
             return;
         }
         $state->stoppedHosts[$host] = $failure->value;
@@ -309,16 +377,24 @@ final class SyncDueShipmentStatuses
         ]);
     }
 
-    private function stopProfile(StatusSyncRunState $state, string $profile, string $correlationId): void
+    private function stopProfile(StatusSyncRunState $state, DueStatusCheck $check, string $correlationId): void
     {
+        $profile = self::profileOf($check);
         if (isset($state->stoppedProfiles[$profile])) {
             return;
         }
         $state->stoppedProfiles[$profile] = true;
+        $this->setAside($state, $check);
         $this->logger->warning('Polkurier status sync run stopped checking a channel profile: authentication failed.', [
             'correlation_id' => $correlationId,
             'profile' => $profile,
         ]);
+    }
+
+    /** Leaves the check's profile out of the rest of the run: its orders are skipped and no longer listed. */
+    private function setAside(StatusSyncRunState $state, DueStatusCheck $check): void
+    {
+        $state->setAsideProfiles[self::profileOf($check)] ??= [$check->channelCode, $check->environment];
     }
 
     private function now(): float

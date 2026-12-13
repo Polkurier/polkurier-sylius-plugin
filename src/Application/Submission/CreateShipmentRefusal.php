@@ -36,6 +36,12 @@ enum CreateShipmentRefusal: string
     /** The order is not paid, the request has no cash on delivery and the admin did not acknowledge it (ADR-0013 change 2026-11-27). */
     case UnpaidNotAcknowledged = 'unpaid_not_acknowledged';
 
+    /**
+     * The shipment has other live orders (ADR-0024) and the admin did not confirm an additional order against exactly
+     * that set, e.g. a confirmation form loaded before a detach was posted again.
+     */
+    case AdditionalNotAcknowledged = 'additional_not_acknowledged';
+
     /** The transport, environment or account of the channel differs from the one the admin confirmed (SEC-2, M-2). */
     case AccountChanged = 'account_changed';
 

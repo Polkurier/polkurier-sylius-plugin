@@ -14,6 +14,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChannelProfileActionGuard;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\TestConnectionAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ProfileActionResultPresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\TwigHooks\LiveComponent\HookableLiveComponentTrait;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
@@ -28,7 +29,8 @@ use Symfony\UX\LiveComponent\DefaultActionTrait;
  * Works on the saved profile identified by the settings id, a read-only prop signed by the live
  * checksum; the unsaved form is never read. The API is called only by the test() action, after the
  * same administrator and CSRF checks as the POST fallback (TestConnectionAction), which the card's
- * buttons keep using when JavaScript does not run. Rendering never calls the API.
+ * buttons keep using when JavaScript does not run. Rendering never calls the API. The session lock is released
+ * (LiveSessionRelease) after those checks and before the API call, so other admin requests do not wait for it.
  *
  * @internal
  */
@@ -53,6 +55,7 @@ final class ConnectionTestComponent
         private readonly ProfileActionResultPresenter $presenter,
         private readonly ChannelSettingsRepositoryInterface $settingsRepository,
         private readonly ConnectionCheckStore $checkStore,
+        private readonly LiveSessionRelease $session,
     ) {
     }
 
@@ -87,6 +90,7 @@ final class ConnectionTestComponent
     public function test(#[LiveArg] string $environment, #[LiveArg] string $token): void
     {
         [$channelCode, $apiEnvironment] = $this->guard->resolveWithToken((int) $this->settingsId, $environment, $token, TestConnectionAction::CSRF_TOKEN_PREFIX);
+        $this->session->release();
 
         $this->result = $this->presenter->connectionTest(($this->testConnection)($channelCode, $apiEnvironment));
     }

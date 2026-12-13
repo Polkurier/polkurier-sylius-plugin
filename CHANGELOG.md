@@ -5,6 +5,39 @@ Istotne zmiany pluginu. Format: [Keep a Changelog](https://keepachangelog.com/pl
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+### Dodane
+- Logo przewoźnika w podsumowaniu zamówienia w checkoucie (ten sam przełącznik w ustawieniach wysyłki).
+- Ostrzeżenie `status_sync.backlog` o zaległości synchronizacji statusów (`polkurier:diagnose`, „Stan integracji”).
+- Obsługa odmów API 1.18.0 dotyczących rachunku do zwrotu pobrania (niezweryfikowany lub brak rachunku) z komunikatem, gdzie go zweryfikować.
+- Weryfikacja rachunku do zwrotu pobrania ze szkicu przesyłki po odmowie Polkurier: oświadczenie posiadacza i kod SMS.
+- Weryfikacja rachunku do zwrotu pobrania przy jego dodaniu i zmianie numeru, widoczna tylko wtedy, gdy Polkurier ją włączy (nowa migracja).
+- Informacja o nowej wersji pluginu na formularzu wysyłki i na stronie „Stan integracji”.
+- Stan weryfikacji rachunków na liście: zweryfikowany, niezweryfikowany, nieznany (gdy Polkurier ma włączoną weryfikację).
+- Zwrot pobrania „Saldo pobrań (skarbonka)”; po odmowie Polkurier link do dodania i weryfikacji rachunku.
+- Dodatkowa paczka: kolejne Zlecenie Polkurier dla przesyłki z już utworzonym Zleceniem.
+- Śledzenie przesyłki na koncie klienta (status i link przewoźnika, włączane per kanał; nowa migracja).
+- Szybka akcja na liście zamówień: ikona przesyłki Polkurier ze stanem, prowadząca do szkicu albo Zlecenia.
+- E-mail do klienta o statusie przesyłki (W drodze, Doręczona, Problem, Zwrot; wybór per kanał; nowa migracja).
+- Wysyłka masowa: zaznaczenie zamówień na liście, nadanie Zleceń jedną akcją i zbiorcza etykieta PDF (bez migracji).
+- Powód odmowy Polkurier widoczny w panelu; zły kod pocztowy lub miejscowość wraca do szkicu zamiast „Wynik nieznany” (nowa migracja).
+- Obsługa kodów odmowy `create_order` z nowej wersji API Polkurier: wskazanie błędnego pola adresu, osobne komunikaty i bezpieczniejsze zwalnianie przy błędzie przewoźnika lub nieznanym wyniku (bez migracji).
+
+### Zmienione
+- Domyślny `status_sync.batch_limit` 200 zamiast 100.
+- Większe loga przewoźników w checkoucie (80×32 zamiast 64×24); loga Pocztex i Geis bez pustych marginesów.
+- Retencja zeruje też nadpisany adres szkiców i dane Zleceń, których status nie jest sprawdzany przez cały okres, także bez crona statusów (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Niedostępna dostawa weekendowa (kod 23) wraca do szkicu z powodem zamiast „Wynik nieznany”; wysyłka masowa się na niej nie zatrzymuje (bez migracji).
+
+### Naprawione
+- Zlecenia kanału z błędnym tokenem albo zablokowanego hosta nie blokują synchronizacji statusów pozostałych kanałów.
+- Licznik „Zaległe sprawdzenia statusu” na „Stanie integracji” nie liczy Zleceń drugiego transportu (mock / http).
+- Szybki „Dziennik operacji” przy dużej liczbie wierszy (strona i licznik bez sortowania i złączeń całej tabeli).
+- Akcje panelu wołające API Polkurier nie blokują innych kart administratora na czas wywołania (sesja zwalniana przed wywołaniem).
+- Odpowiedź API ze statusem HTTP innym niż 200 jest błędem także przy kopercie sukcesu (utworzenie i anulowanie Zlecenia kończą się stanem niepewnym).
+- Nieoczekiwane błędy przy odczycie okien odbioru i ich pamięci podręcznej trafiają do logu kanału `polkurier`.
+
 ## [0.4.0] - 2026-12-09
 
 ### Dodane

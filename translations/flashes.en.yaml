@@ -85,12 +85,41 @@ polkurier_sylius:
         not_sent: 'The order was not created: the request did not leave the plugin. You can try again.'
         rejected: 'Polkurier rejected the order. Correct the draft and try again.'
         rejected_fields: 'Polkurier rejected the order. Fields to correct: %fields%.'
+        rejected_fields_incomplete: 'The list of fields may be incomplete — read the text of the Polkurier response in the draft.'
+        rejected_bank_account_not_verified: 'Polkurier rejected the order: the cash on delivery payout account is not verified. Verify the account with the “Verify the account” button on the draft page, or submit the account holder statement in the Polkurier panel (Settings → Bank accounts), then create the order again.'
+        rejected_bank_account_not_verified_accounts: 'Polkurier rejected the order: the cash on delivery payout account is not verified (%accounts%). Verify the account with the “Verify the account” button on the draft page, or submit the account holder statement in the Polkurier panel (Settings → Bank accounts), then create the order again.'
+        rejected_bank_account_required: 'Polkurier rejected the order: returning cash on delivery to the COD balance (money box) needs a bank account in Polkurier. Add an account in the Polkurier panel (Settings → Bank accounts) and create the order again.'
         unknown: 'The order may have been created in Polkurier. Do not create it again: the shipment is blocked until the outcome is checked (reconciliation).'
+        unknown_carrier: 'Polkurier did not save the order and charged nothing, but the carrier may have registered the shipment. Do not create the order again: the shipment is blocked, and a check in Polkurier will not find it. Check the shipment with the carrier or Polkurier.'
+        unknown_outcome: 'Outcome unknown: the order may have been created in Polkurier. Do not create it again: the shipment is blocked. Check the order on the shipment page; if it is not there, the shipment may still exist with the carrier — contact Polkurier.'
+        rejected_reason:
+            postcode_unknown:
+                sender: 'Polkurier rejected the order: the sender postcode is not in the postcode database. Correct it in the draft.'
+                recipient: 'Polkurier rejected the order: the recipient postcode is not in the postcode database. Correct it in the draft.'
+                any: 'Polkurier rejected the order: a postcode is not in the postcode database. Correct the sender or recipient postcode in the draft.'
+            city_postcode_mismatch:
+                sender: 'Polkurier rejected the order: the sender city does not match its postcode. Correct it in the draft.'
+                recipient: 'Polkurier rejected the order: the recipient city does not match its postcode. Correct it in the draft.'
+                any: 'Polkurier rejected the order: a city does not match its postcode. Correct the city or postcode of the sender or recipient in the draft.'
+            insufficient_funds:
+                any: 'Polkurier rejected the order: the account balance is below the gross price of this shipment (for guidance: the valuation in the draft). Nothing was charged or reserved. Top up the account in the Polkurier panel and create the order again.'
+            carrier_unavailable:
+                any: 'Polkurier rejected the order: the selected carrier service is not available for this account. Refresh the channel''s service list, correct the shipping method mapping or change the service in the draft, then create the order again.'
+            order_valuation_failed:
+                any: 'Polkurier rejected the order: the shipment could not be priced. A retry will not create a second order. Try again later; if it keeps failing, change the shipment parameters in the draft or contact Polkurier.'
+            multi_pickup_unavailable:
+                any: 'Polkurier rejected the order: a multi-parcel courier pickup is not available for this shipment. The plugin does not request one, so check the shop extensions that change the request.'
+            cod_required:
+                any: 'Polkurier rejected the order: the account sends cash on delivery shipments only, and the cash on delivery amount is below the shipment''s gross price. Set at least that amount in the draft (for guidance: the valuation in the draft) and create the order again.'
+            account_blocked:
+                any: 'Polkurier rejected the order: the account is blocked for new orders (e.g. unverified contact data, a deactivation request, a verification lock). Nothing was saved. The details are in the Polkurier response in the draft; resolve it in the Polkurier panel.'
+            additional_service_unavailable:
+                any: 'Polkurier rejected the order: weekend delivery is unavailable. It can be ordered only to an InPost parcel locker, from Thursday 18:00 to Friday evening. Nothing was saved. Turn the service off in the draft or create the order in that window.'
+        unknown_text_on_page: 'The text of the Polkurier response is on the shipment page.'
         correlation: 'Reference: %id%.'
         hint:
             sms_phone: 'The SMS notification needs a Polish mobile number of the recipient.'
-            code_23: 'Weekend delivery can be ordered only to an InPost parcel locker, from Thursday 18:00 to Friday 18:00.'
-            code_26: 'The carrier requires the external transport security (Raben) to be satisfied.'
+            code_26: 'Raben did not accept the goods security type. Refresh the carrier list and choose the type again.'
         refused:
             disabled: 'Creating Polkurier orders is switched off in the plugin configuration.'
             busy: 'Another request is creating this order right now. Wait a moment and check the page.'
@@ -105,6 +134,59 @@ polkurier_sylius:
             conflict: 'The shipment changed or was claimed meanwhile. Reload the page.'
             shipped_not_acknowledged: 'The Sylius shipment is already marked as shipped. Confirm that the parcel was not sent another way, then create the order again.'
             unpaid_not_acknowledged: 'The order is not paid and the Polkurier order has no cash on delivery. Confirm on the confirmation page that the courier collects nothing, or enable cash on delivery in the draft.'
+            additional_not_acknowledged: 'This shipment already has other live Polkurier orders, and the confirmation was not for an additional order beside exactly these orders (e.g. a form opened before the detach). Open the confirmation page again.'
+    bank_verification:
+        simulated: 'Test transport simulation (mock); nothing was sent to Polkurier.'
+        correlation: 'Correlation id: %id%.'
+        begin:
+            ready: 'Read the account holder statement and accept it to receive a code.'
+            resumed: 'Verification continues. If a code was already sent, enter it — no new SMS is sent.'
+            already_verified: 'Account verified — you can create the order again.'
+            already_verified_bank_account: 'The bank account is already verified in Polkurier.'
+            feature_off: 'Polkurier does not offer account verification through the API right now. Verify the account in the Polkurier panel (Settings → Bank accounts).'
+            feature_off_bank_account: 'Polkurier does not currently require bank account verification.'
+            no_refusal: 'The last attempt to create the order was not refused for an unverified account. There is nothing to verify.'
+            profile_changed: 'The Polkurier account of this channel changed since the order was refused. Create the order again.'
+            configuration: 'The Polkurier connection of this channel cannot be used.'
+            failed: 'The account verification could not be started. Try again.'
+        send:
+            sent: 'The confirmation code was sent.'
+            resent: 'The confirmation code was sent again.'
+            already_sent: 'A code was already sent and is still valid. Enter it below.'
+            not_accepted: 'Tick the acceptance of the statement to receive a code.'
+            too_soon: 'The code can be sent again only a minute after the previous one.'
+            limit_reached: 'The code sending limit is used up. Start the verification again later.'
+            busy: 'A code is being sent by another request right now. Wait a moment.'
+            flow_invalid: 'The verification expired or belongs to another account. Start it again from the draft page.'
+            flow_invalid_bank_account: 'The verification expired or belongs to another account. Start it again from the bank account list.'
+            refused: 'Polkurier did not send a code (e.g. no phone number on the account or SMS temporarily unavailable).'
+            failed: 'The code could not be sent. Try again.'
+        confirm:
+            verified: 'Account verified — you can create the order again.'
+            verified_bank_account: 'Bank account verified in Polkurier.'
+            already_verified: 'Account verified — you can create the order again.'
+            already_verified_bank_account: 'The bank account is already verified in Polkurier.'
+            invalid_code: 'The code is wrong. Enter it again.'
+            challenge_expired: 'The code expired or too many wrong codes were entered. Send a new code.'
+            pin_required: 'This account needs its bank account PIN. Enter the code and the PIN.'
+            pin_attempts_used_up: 'The PIN was entered wrongly too many times, so the verification stopped before Polkurier blocks bank account changes for the whole account (also in the Polkurier panel). Check the PIN in the Polkurier panel, wait at least 15 minutes and start the verification again.'
+            pin_blocked: 'The bank account PIN is blocked after too many attempts. Unblock it in the Polkurier panel.'
+            busy: 'This account is being saved by another request right now. Try again in a moment.'
+            statement_required: 'Polkurier needs the statement accepted again.'
+            code_missing: 'Enter the confirmation code.'
+            rejected: 'Polkurier refused this account. Check the account number in the channel configuration.'
+            unknown: 'It is not known whether the account was saved. Check it in the Polkurier panel (Settings → Bank accounts) before trying again.'
+            flow_invalid: 'The verification expired or belongs to another account. Start it again from the draft page.'
+            flow_invalid_bank_account: 'The verification expired or belongs to another account. Start it again from the bank account list.'
+            failed: 'The account could not be verified; nothing was saved. Try again.'
+        refused:
+            not_editable: 'This shipment can no longer be changed, so its account is not verified from here.'
+            missing_account: 'The draft has no cash on delivery returned to a bank account, so there is nothing to verify.'
+            missing_account_bank_account: 'The bank account has no number or name, so there is nothing to verify.'
+            flow_missing: 'The account verification expired or was not started. Start it from the draft page.'
+            flow_missing_bank_account: 'The account verification expired or was not started. Start it from the bank account list.'
+            submission_disabled: 'Sending to Polkurier is switched off in the plugin configuration, so the account cannot be verified here. Verify it in the Polkurier panel (Settings → Bank accounts).'
+            account_changed: 'The Polkurier account of this channel changed since the verification started. Start it again.'
     bank_account:
         create: 'The bank account has been saved.'
         update: 'The bank account has been updated.'
@@ -125,7 +207,7 @@ polkurier_sylius:
         correlation: 'Reference: %id%.'
         failed: 'The check in Polkurier failed, so nothing is known about the order yet. Try again later.'
         found_cancelled: 'The only order found in Polkurier is cancelled. You can release the shipment manually.'
-        not_found: 'No order with this reference was found in Polkurier. If a recent check confirmed it, you can release the shipment manually.'
+        not_found: 'No order with this reference was found in Polkurier. The release page shows the conditions for releasing the shipment.'
         reconciled: 'Polkurier order %number% found and linked to this shipment (%waybills% waybill(s)).'
         refused:
             busy: 'Another request is working on this shipment right now. Wait a moment and try again.'
@@ -137,12 +219,14 @@ polkurier_sylius:
         correlation: 'Reference: %id%.'
         refused:
             blocked: 'This shipment cannot be released now: run a new check first.'
+            carrier_declaration_missing: 'Confirm that you checked the shipment with the carrier or Polkurier support before a new attempt.'
             busy: 'Another action on this shipment is running. Try again in a moment.'
             conflict: 'The shipment changed in the meantime. Reload the page and try again.'
             declaration_missing: 'No recent check found the order missing. Confirm that the order is not in the Polkurier panel.'
             not_acknowledged: 'Confirm that you understand the risk of a duplicate order.'
             not_unknown: 'Only a shipment whose outcome is unknown can be released.'
         released:
+            carrier_declared: 'The shipment of order %order% was released on your declaration that the carrier was checked. If unsure, check again: the carrier may hold a shipment and a second one may be billed.'
             declared: 'The shipment of order %order% was released on your declaration that the order is not in the Polkurier panel. If unsure, check the panel again: a second order may be billed.'
             verified: 'The shipment of order %order% was released. You can create the Polkurier order again.'
     shipment_tracking:
@@ -155,9 +239,11 @@ polkurier_sylius:
         not_created: 'There is no created Polkurier order for this shipment, so there is no waybill to save.'
         busy: 'This shipment is being processed right now. Try saving the waybill again in a moment.'
         failed: 'The Polkurier order is fine, but saving the waybill in Sylius failed. Use "Save number in Sylius" on this page to retry.'
+        secondary: 'This is not the first active order of this shipment: Sylius keeps the waybill of the first order. Number %waybill% shows in the panel.'
         correlation: 'Correlation id: %id%.'
     shipment_cancel:
         cancelled: 'Polkurier order %number% has been cancelled. The shipment is back to the draft and can be sent again.'
+        cancelled_detached: 'Order %number% has been cancelled. The other orders of this shipment are unchanged.'
         tracking_cleared: 'The tracking number was removed from the Sylius shipment.'
         tracking_kept_shipped: 'The tracking number was kept because the Sylius shipment is already shipped.'
         simulated: 'Simulation: the mock transport answered; Polkurier was not contacted.'
@@ -173,6 +259,7 @@ polkurier_sylius:
         correlation: 'Error ID: %id%.'
     shipment_cancel_check:
         cancelled: 'Polkurier confirms that order %number% is cancelled. The shipment is back to the draft.'
+        cancelled_detached: 'Polkurier confirms that order %number% is cancelled. The other orders of this shipment are unchanged.'
         tracking_cleared: 'The tracking number was removed from the Sylius shipment.'
         tracking_kept_shipped: 'The tracking number was kept because the Sylius shipment is already shipped.'
         simulated: 'Simulation: the mock transport answered; Polkurier was not contacted.'
@@ -209,12 +296,12 @@ polkurier_sylius:
         simulated: 'Simulation: the mock transport answered; Polkurier was not contacted.'
         refused:
             not_created: 'This shipment has no created Polkurier order with a label, or the page is out of date. Reload it.'
-            stale: 'The page is out of date: the order of this shipment has changed. Reload it and try again.'
             busy: 'The label of this shipment is already being fetched. Try again in a moment.'
             conflict: 'The shipment was changed in the meantime. Reload the page and check its current state.'
         correlation: 'Error ID: %id%.'
     shipment_remote_cancel_ack:
         acknowledged: 'Order %number% is cancelled in Polkurier and was moved to history. The shipment is back to the draft.'
+        acknowledged_detached: 'Order %number% is cancelled in Polkurier and was moved to history. The other orders of this shipment are unchanged.'
         tracking_cleared: 'The tracking number was removed from the Sylius shipment.'
         tracking_kept_shipped: 'The tracking number was kept because the Sylius shipment is already shipped.'
         refused:
@@ -224,6 +311,7 @@ polkurier_sylius:
         correlation: 'Error ID: %id%.'
     shipment_cancel_resolve:
         cancelled: 'Order %number% was recorded as cancelled on your declaration. The shipment is back to the draft.'
+        cancelled_detached: 'Order %number% was recorded as cancelled on your declaration. The other orders of this shipment are unchanged.'
         tracking_cleared: 'The tracking number was removed from the Sylius shipment.'
         tracking_kept_shipped: 'The tracking number was kept because the Sylius shipment is already shipped.'
         still_active: 'Order %number% was recorded as still active on your declaration.'
@@ -234,3 +322,14 @@ polkurier_sylius:
             conflict: 'The shipment was changed in the meantime. Reload the page and check its current state.'
             invalid_choice: 'Choose whether the order is cancelled or still active and try again.'
         correlation: 'Error ID: %id%.'
+    shipment_additional:
+        started: 'Order %number% stays active and is listed under "Other orders of this shipment". Prepare the additional parcel draft: fill in the parcels; cash on delivery and insurance were not carried over.'
+        refused:
+            disabled: 'Creating Polkurier orders is switched off in the plugin configuration, so no additional parcel can be sent.'
+            busy: 'Another operation on this shipment is in progress. Try again in a moment.'
+            not_created: 'This shipment has no created Polkurier order to add a parcel to, or the page is out of date. Reload it.'
+            remotely_cancelled: 'This order is cancelled in Polkurier. Move it to history first, then send the shipment again.'
+            not_confirmed: 'The additional parcel was not confirmed. Tick the confirmation and try again.'
+            not_editable: 'The order or its shipment can no longer be changed, so no further Polkurier order can be created for it.'
+            conflict: 'The shipment was changed in the meantime. Reload the page and check its current state.'
+        correlation: 'Correlation id: %id%.'

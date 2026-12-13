@@ -18,7 +18,7 @@ final class ConfiguredBankAccount
 {
     /**
      * @param int    $id     id of the polkurier_bank_account row
-     * @param string $name   admin label, never sent to the API
+     * @param string $name   admin label; sent as the name of a new Polkurier account book entry when the account is verified (ADR-0021 W3)
      * @param string $number account as stored (26-digit NRB after normalisation)
      */
     public function __construct(

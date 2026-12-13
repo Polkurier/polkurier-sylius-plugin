@@ -1,0 +1,62 @@
+{#
+ Bulk shipping page (ADR-0028 K5, K12, K14): review, confirmation and result of a bulk run in one page. Calls no API and
+ writes nothing (invariant 1). Orders mode: a create part per channel plus the combined labels; labels mode
+ (`source=shipments`, from the Zlecenia list): the combined labels of the ticked rows only. No plugin JavaScript.
+#}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set t = 'polkurier_sylius.ui.bulk_shipments' %}
+
+{% block title %}{{ (t ~ '.title')|trans }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (t ~ '.title')|trans }}</h1>
+                        <div class="text-secondary" data-polkurier-bulk-count="{{ selection.ids|length }}">
+                            {{ (t ~ (selection.labelsMode ? '.subtitle_shipments' : '.subtitle_orders'))|trans({'%count%': selection.ids|length}) }}
+                        </div>
+                    </div>
+                    <div class="col-auto">
+                        {% if selection.labelsMode %}
+                            <a href="{{ path('polkurier_sylius_admin_polkurier_shipment_index') }}" class="btn btn-outline-secondary" data-polkurier-bulk-back>{{ (t ~ '.back_shipments')|trans }}</a>
+                        {% else %}
+                            <a href="{{ path('sylius_admin_order_index') }}" class="btn btn-outline-secondary" data-polkurier-bulk-back>{{ (t ~ '.back_orders')|trans }}</a>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-bulk-page="{{ selection.source }}">
+                <div class="row row-cards">
+                    {% if run is not null %}
+                        {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_results.html.twig' %}
+                    {% endif %}
+
+                    {% if selection.refusal is not null %}
+                        <div class="col-12">
+                            <div class="alert {{ selection.refusal == 'too_many' ? 'alert-danger' : 'alert-warning' }} mb-0" role="alert" data-polkurier-bulk-refusal="{{ selection.refusal }}">
+                                {{ (t ~ '.refusal.' ~ selection.refusal)|trans({'%limit%': selection.limit}) }}
+                            </div>
+                        </div>
+                    {% else %}
+                        {% if not selection.labelsMode %}
+                            {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_create.html.twig' %}
+                        {% endif %}
+                        {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_labels.html.twig' %}
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

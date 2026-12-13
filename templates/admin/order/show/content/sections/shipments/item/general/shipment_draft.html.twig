@@ -1,8 +1,11 @@
-{# Compact status of the Polkurier shipment (ADR-0011, decision 8; R6): the submission once an order was sent, else the draft. Nothing for shipments that are neither. #}
+{# Compact status of the Polkurier shipment (ADR-0011, decision 8; R6): the submission once an order was sent, else the draft. Nothing for shipments that are neither. Below, the shipment's live detached orders (ADR-0024), each with its label button. #}
 {% set submission = polkurier_sylius_shipment_submission(hookable_metadata.context.shipment) %}
 {% set blocked = submission is null and polkurier_sylius_shipment_submission_blocked(hookable_metadata.context.shipment) %}
 {% set draft = submission is null and not blocked ? polkurier_sylius_shipment_draft(hookable_metadata.context.shipment) : null %}
 {% set preparable = submission is null and not blocked and draft is null and polkurier_sylius_shipment_draft_preparable(hookable_metadata.context.shipment) %}
+{# ADR-0024: earlier orders of the shipment that stay live after an additional parcel; one indexed query per shipment. #}
+{% set detached_orders = polkurier_sylius_shipment_detached_orders(hookable_metadata.context.shipment) %}
+{% set detached_waybills = detached_orders|filter(other => not other.record.simulated and other.firstWaybill is not null)|map(other => other.firstWaybill) %}
 
 {% if submission is not null %}
     <div class="py-2" data-polkurier-shipment-submission>
@@ -31,7 +34,7 @@
                     {% endif %}
                 </div>
             {% endif %}
-            {% set tracking_state = submission.trackingState(hookable_metadata.context.shipment.tracking) %}
+            {% set tracking_state = submission.trackingState(hookable_metadata.context.shipment.tracking, detached_waybills) %}
             {% if submission.created and tracking_state in ['empty', 'different', 'simulated'] %}
                 <div><small class="text-warning" data-polkurier-sylius-tracking="{{ tracking_state }}">{{ ('polkurier_sylius.ui.shipment_submission.tracking_sync.marker.' ~ tracking_state)|trans }}</small></div>
             {% endif %}
@@ -86,5 +89,36 @@
     <div class="py-2" data-polkurier-shipment-draft-preparable>
         <div class="text-secondary">{{ 'polkurier_sylius.ui.shipment_draft.label'|trans }}</div>
         <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: hookable_metadata.context.shipment.id}) }}" data-polkurier-draft-link>{{ 'polkurier_sylius.ui.shipment_draft.prepare'|trans }}</a>
+    </div>
+{% endif %}
+
+{% if detached_orders is not empty %}
+    <div class="py-2" data-polkurier-shipment-detached-orders="{{ detached_orders|length }}">
+        <div class="text-secondary">{{ 'polkurier_sylius.ui.shipment_submission.other_orders.title'|trans }}</div>
+        {% for other in detached_orders %}
+            <div class="mt-1" data-polkurier-shipment-detached-order="{{ other.record.externalOrderId }}">
+                <span class="badge {{ other.created ? 'bg-green-lt' : 'bg-orange-lt' }}" data-polkurier-submission-state="{{ other.state }}">{{ ('polkurier_sylius.ui.shipment_submission.state.' ~ other.state)|trans }}</span>
+                {% if other.record.simulated %}
+                    <span class="badge bg-yellow-lt" data-polkurier-submission-simulated>{{ 'polkurier_sylius.ui.shipment_submission.simulated'|trans }}</span>
+                {% endif %}
+                <div data-polkurier-submission-order-number>{{ other.record.orderNumber }}</div>
+                {% if other.firstWaybill is not null %}
+                    <div class="text-secondary" data-polkurier-submission-waybill>{{ other.firstWaybill }}</div>
+                {% endif %}
+                {% if other.created %}
+                    <div data-polkurier-shipment-status>{% include '@PolkurierSyliusPlugin/admin/shipment_submission/_status_badge.html.twig' with {view: other} only %}</div>
+                {% endif %}
+                <div>
+                    <a href="{{ path('polkurier_sylius_admin_shipment_order_show', {id: other.record.shipmentId, order: other.record.externalOrderId}) }}" data-polkurier-detached-order-link>{{ 'polkurier_sylius.ui.shipment_submission.open'|trans }}</a>
+                </div>
+                {% if other.created %}
+                    <form class="mt-2" method="post" action="{{ path('polkurier_sylius_admin_shipment_label', {id: other.record.shipmentId}) }}" data-turbo="false" data-polkurier-label-form>
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Controller\\DownloadShipmentLabelAction::CSRF_TOKEN_PREFIX') ~ other.record.shipmentId) }}">
+                        <input type="hidden" name="external_order_id" value="{{ other.record.externalOrderId }}">
+                        <button type="submit" class="btn btn-sm btn-outline-primary" data-polkurier-label-download>{{ 'polkurier_sylius.ui.shipment_submission.download_label'|trans }}</button>
+                    </form>
+                {% endif %}
+            </div>
+        {% endfor %}
     </div>
 {% endif %}

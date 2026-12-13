@@ -19,12 +19,14 @@ final class ReleaseReport
      * @param string              $correlationId id of this release in logs and in the attempt row
      * @param ReleaseRefusal|null $refusal       set for Refused only
      * @param ReleaseBasis|null   $basis         set for Released only
+     * @param UnknownOutcomeKind  $kind          what the last create_order failure said about reconciliation (ADR-0029, K4)
      */
     public function __construct(
         public readonly ReleaseOutcome $outcome,
         public readonly string $correlationId,
         public readonly ?ReleaseRefusal $refusal = null,
         public readonly ?ReleaseBasis $basis = null,
+        public readonly UnknownOutcomeKind $kind = UnknownOutcomeKind::Reconcilable,
     ) {
         if ((ReleaseOutcome::Refused === $outcome) !== (null !== $refusal)) {
             throw new \InvalidArgumentException('Only a refused release carries a refusal reason, and it always does.');
@@ -34,8 +36,8 @@ final class ReleaseReport
         }
     }
 
-    public static function refused(ReleaseRefusal $refusal, string $correlationId): self
+    public static function refused(ReleaseRefusal $refusal, string $correlationId, UnknownOutcomeKind $kind = UnknownOutcomeKind::Reconcilable): self
     {
-        return new self(ReleaseOutcome::Refused, $correlationId, $refusal);
+        return new self(ReleaseOutcome::Refused, $correlationId, $refusal, null, $kind);
     }
 }

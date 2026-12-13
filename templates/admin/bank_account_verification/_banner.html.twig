@@ -1,0 +1,8 @@
+{# Environment and host banner of the payout account verification pages (ADR-0021 W3): where the statement goes. #}
+{% set bv = 'polkurier_sylius.ui.bank_verification' %}
+{% if simulated %}
+    <div class="alert alert-warning mb-0" role="alert" data-polkurier-bank-verification-simulated>{{ (bv ~ '.banner.simulated')|trans }}</div>
+{% endif %}
+<div class="alert {{ environment.value == 'production' ? 'alert-danger' : 'alert-info' }} mb-0 mt-2" role="status" data-polkurier-bank-verification-environment="{{ environment.value }}">
+    {{ (bv ~ '.banner.environment')|trans({'%environment%': ('polkurier_sylius.ui.shipment_create.environment_value.' ~ environment.value)|trans, '%host%': host}) }}
+</div>

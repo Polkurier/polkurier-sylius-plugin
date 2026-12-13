@@ -21,6 +21,8 @@ use Symfony\Component\Lock\LockFactory;
  * ShipmentTrackingWriter port. It reads only the readable `created` row from ShipmentSubmissionStore, takes the
  * same per-shipment lock as CreateShipment, ReconcileShipment and ReleaseShipment, and never touches the
  * Polkurier order: a failed write changes nothing but the report. Mock orders are never written (F7).
+ * A shipment with several live orders (ADR-0024 H10) keeps the number of its oldest live, non-simulated order with a
+ * waybill in Sylius: a later order ends as Secondary without a write; nothing is promoted when the first is cancelled.
  * Logs (channel `polkurier`) carry ids, the outcome and the waybill; the tracking text already on the Sylius
  * shipment is free text typed by the merchant and is never logged.
  *
@@ -43,11 +45,13 @@ final class SyncShipmentTracking
      * Never throws: a store or writer failure becomes the Failed outcome and a critical log record, so callers
      * that run it after creating an order can still show the order result.
      *
-     * @param int $shipmentId Sylius shipment id
+     * @param int         $shipmentId      Sylius shipment id
+     * @param string|null $externalOrderId order whose waybill is copied, read by the pair (shipment, order) so it may be
+     *                                     a detached order (ADR-0024); null for the shipment's slot, as before
      *
      * @return TrackingSyncReport outcome, the waybill when the run got that far, and the correlation id
      */
-    public function __invoke(int $shipmentId): TrackingSyncReport
+    public function __invoke(int $shipmentId, ?string $externalOrderId = null): TrackingSyncReport
     {
         $correlationId = CorrelationId::generate();
 
@@ -58,7 +62,7 @@ final class SyncShipmentTracking
             }
 
             try {
-                return $this->guardedSync($shipmentId, $correlationId);
+                return $this->guardedSync($shipmentId, $externalOrderId, $correlationId);
             } finally {
                 $lock->release();
             }
@@ -74,11 +78,11 @@ final class SyncShipmentTracking
         }
     }
 
-    private function guardedSync(int $shipmentId, string $correlationId): TrackingSyncReport
+    private function guardedSync(int $shipmentId, ?string $externalOrderId, string $correlationId): TrackingSyncReport
     {
         $now = $this->clock->now();
 
-        $record = $this->store->find($shipmentId);
+        $record = null === $externalOrderId ? $this->store->find($shipmentId) : $this->store->lookupOrder($shipmentId, $externalOrderId);
         if (null === $record || ShipmentRecord::STATE_CREATED !== $record->effectiveState($now)) {
             return $this->report(TrackingSyncOutcome::NotCreated, $shipmentId, $correlationId);
         }
@@ -91,9 +95,31 @@ final class SyncShipmentTracking
             return $this->report(TrackingSyncOutcome::NoWaybill, $shipmentId, $correlationId);
         }
 
+        if ($this->hasOlderTrackedOrder($record)) {
+            return $this->report(TrackingSyncOutcome::Secondary, $shipmentId, $correlationId, $waybill);
+        }
+
         $outcome = TrackingSyncOutcome::fromWrite($this->writer->writeIfEmpty($shipmentId, $waybill, $now));
 
         return $this->report($outcome, $shipmentId, $correlationId, $waybill);
+    }
+
+    /**
+     * Whether an older live order of the same shipment owns the Sylius tracking number (H10): a non-simulated one with a
+     * waybill. Detached orders are read oldest first and every one is older than the slot; one extra indexed query.
+     */
+    private function hasOlderTrackedOrder(ShipmentRecord $record): bool
+    {
+        foreach ($this->store->detachedOrdersOf($record->shipmentId)->orders as $order) {
+            if ($order->externalOrderId === $record->externalOrderId) {
+                return false;
+            }
+            if (!$order->simulated && '' !== ($order->waybills[0] ?? '')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function report(TrackingSyncOutcome $outcome, int $shipmentId, string $correlationId, ?string $waybill = null): TrackingSyncReport

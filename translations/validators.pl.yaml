@@ -89,6 +89,7 @@ polkurier_sylius:
         unique: 'Ta metoda płatności jest już oznaczona w tym kanale jako płatność za pobraniem.'
     shipping_defaults:
         default_services_invalid: 'Wybierz tylko usługi, które kanał może włączyć domyślnie.'
+        customer_status_emails_invalid: 'Wybierz tylko statusy z listy.'
         channel_required: 'Wybierz kanał.'
         unique: 'Ten kanał ma już ustawienia wysyłki.'
         description_blank: 'Podaj szablon opisu.'

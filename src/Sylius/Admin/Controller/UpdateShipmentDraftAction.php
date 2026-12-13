@@ -19,6 +19,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftQuoter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftSourceFactory;
 use Polkurier\SyliusPlugin\Sylius\Admin\Form\Model\ShipmentDraftFormData;
 use Polkurier\SyliusPlugin\Sylius\Admin\Form\ShipmentDraftType;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormFactoryInterface;
@@ -27,7 +28,6 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -45,6 +45,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * only stores; `quote` stores, then prices the stored draft through ShipmentDraftQuoter, the same path as the
  * standalone quote action; `create` stores, then redirects to the confirmation page (GET, no API call), where
  * the order is created by its own POST and token. Nothing but the save runs when the save fails.
+ * The quote intent releases the session lock after the "saved" flash and before the API call (ADR-0019 PERF-07).
  *
  * Before anything else the submitted form basis (ADR-0014 G1) is compared with the basis of the draft as it is now:
  * a missing or invalid token, or sections whose values changed since the page was rendered, refuse the whole
@@ -96,17 +97,14 @@ final class UpdateShipmentDraftAction
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly TranslatorInterface $translator,
         private readonly ShipmentDraftQuoter $quoter,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id): Response
     {
         $shipment = $this->access->shipment($id);
-        $order = $shipment->getOrder();
-        $channelCode = $order?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         if (!ShipmentDraftPageRenderer::isEditable($shipment)) {
             return $this->redirect($request, $id, 'error', 'polkurier_sylius.shipment_draft.edit.not_editable');
@@ -305,6 +303,7 @@ final class UpdateShipmentDraftAction
             if ($outcome->changed()) {
                 $this->flash($request, 'success', 'polkurier_sylius.shipment_draft.edit.saved');
             }
+            $this->sessionRelease->release();
             $this->quoter->quote($request, $shipment, $channelCode);
 
             return $this->redirect($request, $id);

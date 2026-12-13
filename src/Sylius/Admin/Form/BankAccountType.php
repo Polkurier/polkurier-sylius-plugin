@@ -60,6 +60,7 @@ final class BankAccountType extends AbstractType
             ])
             ->add('name', TextType::class, [
                 'label' => 'polkurier_sylius.form.bank_account.name',
+                'help' => 'polkurier_sylius.form.bank_account.name_help',
                 'constraints' => [
                     new NotBlank(message: 'polkurier_sylius.bank_account.name_required'),
                     new Length(max: 64, maxMessage: 'polkurier_sylius.bank_account.too_long'),

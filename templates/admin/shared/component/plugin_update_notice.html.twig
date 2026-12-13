@@ -1,0 +1,23 @@
+{# Rendered by the live component "polkurier_sylius_admin:plugin_update_notice" (ADR-0023). The root is always present
+   (test hook: the state); only a newer release shows the notice. With `autoCheck` the root fires the `check` action once
+   the live controller connects (no own JavaScript); the server decides again whether the release source is read. #}
+{% set status = this.status %}
+{% set t = 'polkurier_sylius.ui.update_notice' %}
+<div {{ attributes }} data-polkurier-update-notice="{{ status.state.value }}"{% if this.autoCheck %} data-action="live:connect->live#action" data-live-action-param="check" data-live-token-param="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Twig\\Component\\PluginUpdateNoticeComponent::CSRF_TOKEN_ID')) }}" data-polkurier-update-autocheck{% endif %}>
+    {% if status.updateAvailable and status.installed is not null and status.latest is not null %}
+        <div class="alert alert-info mb-3" role="status" data-polkurier-update-notice-alert>
+            {# Tabler lays the children of .alert out in a row; one wrapper keeps the lines stacked. #}
+            <div>
+                <h4 class="alert-title">{{ (t ~ '.title')|trans }}</h4>
+                <div>{{ (t ~ '.versions')|trans({'%installed%': status.installed.value, '%latest%': status.latest.value}) }}</div>
+                <div class="mt-1">
+                    {{ (t ~ '.command')|trans }} <code data-polkurier-update-notice-command>composer update polkurier/sylius-plugin</code>.
+                    {{ (t ~ '.upgrade')|trans }}
+                </div>
+                <div class="mt-2">
+                    <a href="https://github.com/Polkurier/polkurier-sylius-plugin/blob/{{ status.latest.value|url_encode }}/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-polkurier-update-notice-changelog>{{ (t ~ '.changelog')|trans }}</a>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+</div>

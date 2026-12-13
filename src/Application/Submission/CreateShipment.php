@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Application\Submission;
 
 use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Api\Exception\BusinessRejectionException;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Draft\ShipmentDraft;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
@@ -30,7 +31,8 @@ use Symfony\Component\Lock\SharedLockInterface;
  * Lives in the Application layer between the Sylius admin POST action and the OrderSubmission port.
  * Guards come first and refuse without recording anything: the submission switch (D7, the only guard
  * for the http transport), a per-shipment lock (second line only), the draft state, the draft's errors,
- * the fingerprint of the request the admin confirmed, the channel profile, the transport and account the
+ * the fingerprint of the request the admin confirmed, the set of other live orders an additional order was confirmed
+ * against (AdditionalOrdersKey, ADR-0024), the channel profile, the transport and account the
  * admin confirmed (ConfirmationTarget, SEC-2), a fresh check of the chosen courier pickup window and a fresh
  * read of the Sylius order and shipment states (ShipmentEligibilityReader, SEC-2), because the pickup check
  * may take up to 55 s. Then ShipmentSubmissionStore::claim() records the intent in the database
@@ -140,6 +142,11 @@ final class CreateShipment
         }
         if (!hash_equals($fingerprint, $confirmation->fingerprint)) {
             return $this->refused(CreateShipmentRefusal::Changed, $log);
+        }
+        // ADR-0024 invariant 2: beside other live orders a new one is created only when confirmed against exactly that set.
+        $detached = $this->store->detachedOrdersOf($draft->shipmentId);
+        if (!$detached->isEmpty() && !hash_equals(AdditionalOrdersKey::of($detached), $confirmation->additionalOrdersKey)) {
+            return $this->refused(CreateShipmentRefusal::AdditionalNotAcknowledged, $log);
         }
         // An unpaid order without cash on delivery leaves only on an explicit acknowledgement: the courier collects nothing.
         if ($draft->isUnpaidWithoutCod() && !$confirmation->noCodAcknowledged) {
@@ -256,6 +263,10 @@ final class CreateShipment
             return $this->settleFailure(CreateShipmentOutcome::NotSent, AttemptFailure::localValidation(), $environment, $draft, $identity, $log);
         } catch (PolkurierApiException $exception) {
             $failure = AttemptFailure::fromException($exception);
+            if ($exception instanceof BusinessRejectionException && null !== $exception->getReason()) {
+                // ADR-0029: point the draft at the address the refusal is about; the values are compared, never stored.
+                $failure = $failure->withFieldPaths(RefusalFieldResolver::resolve($exception->getReason(), $exception->getReasonParameters(), $draft->request));
+            }
             $outcome = match (true) {
                 $failure->mayHaveBeenApplied => CreateShipmentOutcome::Unknown,
                 !$failure->requestSent => CreateShipmentOutcome::NotSent,

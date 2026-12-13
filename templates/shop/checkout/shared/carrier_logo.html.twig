@@ -1,0 +1,6 @@
+{# Bundled carrier logo image shared by the shipping step and the checkout order summary (ADR-0020): a same-origin
+   static file named after the CarrierBrand value, never inlined. Expects `brand` (CarrierBrand) and an optional
+   `class` with extra layout classes. #}
+<img src="{{ asset('bundles/polkuriersyliusplugin/carrier-logos/' ~ brand.value ~ '.svg') }}"
+     alt="{{ brand.label }}" width="80" height="32" loading="lazy" decoding="async"
+     class="flex-shrink-0 align-self-center{{ class|default(false) ? ' ' ~ class }}" data-polkurier-carrier-logo="{{ brand.value }}">

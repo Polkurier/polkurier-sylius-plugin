@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Sylius\Shop\Checkout;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Api\Exception\ConfigurationException;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\PickupPoint\CheckoutCallRefusedException;
@@ -86,7 +87,7 @@ final class CartPickupPointSelector
         if (PickupPointLookupOutcome::NotFound === $lookup->outcome) {
             return new PickupPointSelection(PickupPointActionOutcome::NotFound);
         }
-        if (null === $point || ($lookup->simulated && 'mock' !== $this->transport)) {
+        if (null === $point || ($lookup->simulated && !ApiTransport::isSimulated($this->transport))) {
             return new PickupPointSelection(PickupPointActionOutcome::Rejected);
         }
         $country = $cart->getShippingAddress()?->getCountryCode();

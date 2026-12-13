@@ -46,6 +46,8 @@ class PolkurierShipmentAttempt implements PolkurierShipmentAttemptInterface
 
     private ?int $apiStatusCode = null;
 
+    private ?string $refusalReason = null;
+
     /** @var list<string>|null */
     private ?array $fieldPaths = null;
 
@@ -129,6 +131,11 @@ class PolkurierShipmentAttempt implements PolkurierShipmentAttemptInterface
     public function getApiStatusCode(): ?int
     {
         return $this->apiStatusCode;
+    }
+
+    public function getRefusalReason(): ?string
+    {
+        return $this->refusalReason;
     }
 
     public function getFieldPaths(): ?array

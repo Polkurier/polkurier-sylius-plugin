@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Draft\ShipmentDraft;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentConfirmation;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentOutcome;
@@ -15,10 +16,11 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\CreateShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
@@ -34,7 +36,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * CreateShipment use case once; for a recorded order it then saves the waybill in Sylius
  * (SyncShipmentTracking, R6 S4) and adds a second flash only if that needs attention. Flashes the outcome
  * and redirects to the draft page, which shows the submitted view for a created or unknown order
- * (post/redirect/get).
+ * (post/redirect/get). Closes the session before the API call so a slow call does not block the admin's other requests (ADR-0019 PERF-07); a refusal, which never calls the API, keeps the session open; the flash reopens it.
  *
  * @internal
  */
@@ -54,16 +56,14 @@ final class CreateShipmentAction
         private readonly TokenStorageInterface $tokenStorage,
         private readonly SyncShipmentTracking $syncTracking,
         private readonly TrackingSyncPresenter $trackingPresenter,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id): RedirectResponse
     {
         $shipment = $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX, allowSubmitted: true);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         ExecutionTimeLimit::ensureAtLeast(self::TIME_LIMIT_SECONDS);
 
@@ -74,7 +74,7 @@ final class CreateShipmentAction
         $report = match (true) {
             !$eligibility->isOpen() => CreateShipmentReport::refused(CreateShipmentRefusal::NotEditable, CorrelationId::generate()),
             $eligibility->isWarned() && '1' !== $request->request->get('shipped_acknowledged') => CreateShipmentReport::refused(CreateShipmentRefusal::ShippedNotAcknowledged, CorrelationId::generate()),
-            default => ($this->create)($draft, $channelCode, $this->confirmation($request), $this->adminId()),
+            default => $this->createReleasingSession($draft, $channelCode, $request),
         };
         $result = $this->presenter->present($report, $draft->request);
 
@@ -95,6 +95,14 @@ final class CreateShipmentAction
         return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));
     }
 
+    /** The only path that calls the API: closes the session first, nothing touches it until the use case returns. */
+    private function createReleasingSession(ShipmentDraft $draft, string $channelCode, Request $request): CreateShipmentReport
+    {
+        $this->sessionRelease->release();
+
+        return ($this->create)($draft, $channelCode, $this->confirmation($request), AdminActor::idFrom($this->tokenStorage));
+    }
+
     /** Posted inputs of the confirmation form; a missing value becomes an empty string, which never matches. */
     private function confirmation(Request $request): CreateShipmentConfirmation
     {
@@ -103,18 +111,7 @@ final class CreateShipmentAction
             (string) $request->request->get('target'),
             '1' === $request->request->get('shipped_acknowledged'),
             '1' === $request->request->get('no_cod_acknowledged'),
+            (string) $request->request->get('additional_orders_key'),
         );
-    }
-
-    /** Id of the signed-in admin user for the attempt's audit trail (D17); null when the user has none. */
-    private function adminId(): ?int
-    {
-        $user = $this->tokenStorage->getToken()?->getUser();
-        if (null === $user || !method_exists($user, 'getId')) {
-            return null;
-        }
-        $id = $user->getId();
-
-        return \is_int($id) ? $id : null;
     }
 }

@@ -90,11 +90,44 @@ interface ChannelShippingDefaultsInterface extends ResourceInterface, Timestampa
     public function setDefaultServices(array $codes): void;
 
     /**
-     * Whether the shop's shipping step of this channel shows the carrier logo next to shipping methods mapped
-     * to a Polkurier service (ADR-0020). The only field that does not feed shipment drafts; off after
+     * Whether the shop's shipping step and checkout order summary of this channel show the carrier logo next to
+     * shipping methods mapped to a Polkurier service (ADR-0020). The only field that does not feed shipment drafts; off after
      * installation and for a channel without a row, so an upgrade never changes the checkout unasked.
      */
     public function isCarrierLogosEnabled(): bool;
 
     public function setCarrierLogosEnabled(bool $enabled): void;
+
+    /**
+     * Whether the customer account order page of this channel's orders shows the Polkurier status, waybill numbers and
+     * tracking link of each shipment (ADR-0025 K2). Like the carrier logos it concerns the shop, not the shipment drafts;
+     * off after installation and for a channel without a row, so an upgrade never shows customers anything unasked.
+     */
+    public function isCustomerTrackingEnabled(): bool;
+
+    public function setCustomerTrackingEnabled(bool $enabled): void;
+
+    /**
+     * The Polkurier status codes this channel e-mails its customers about (ADR-0027 K2, K3), in the canonical order of
+     * PolkurierOrderStatus::customerEmailStatuses(). Empty after installation and for a channel without a row: an upgrade
+     * never e-mails customers unasked.
+     *
+     * @return list<string>
+     */
+    public function getCustomerStatusEmails(): array;
+
+    /**
+     * Replaces the status list. Codes that may not be e-mailed are dropped and duplicates removed. When the list changes,
+     * the "since" date moves to $at, so only status changes observed from then on are e-mailed (K9); an empty list clears
+     * it. Saving the same list again changes nothing.
+     *
+     * @param array<mixed>            $codes status codes chosen by the admin
+     * @param \DateTimeImmutable|null $at    when the change takes effect; now when null
+     */
+    public function setCustomerStatusEmails(array $codes, ?\DateTimeImmutable $at = null): void;
+
+    /**
+     * When the status list was last changed (ADR-0027 K9); null when the channel e-mails nothing.
+     */
+    public function getCustomerStatusEmailsSince(): ?\DateTimeImmutable;
 }

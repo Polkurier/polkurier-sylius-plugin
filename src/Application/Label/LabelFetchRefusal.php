@@ -11,11 +11,11 @@ namespace Polkurier\SyliusPlugin\Application\Label;
  */
 enum LabelFetchRefusal: string
 {
-    /** The shipment has no order in state `created` (draft, unknown, cancelling, cancelled, no order number). */
+    /**
+     * The posted external_order_id names no live `created` order of the shipment (draft, unknown, cancelling,
+     * cancelled, no order number, another shipment's or an outdated id — ADR-0024 addresses the order by its id).
+     */
     case NotCreated = 'not_created';
-
-    /** The posted external_order_id is not the one of the shipment's order any more. */
-    case Stale = 'stale';
 
     /** Another label request for the shipment holds the lock. */
     case Busy = 'busy';

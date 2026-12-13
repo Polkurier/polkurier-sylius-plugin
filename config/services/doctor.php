@@ -9,6 +9,8 @@ use Polkurier\SyliusPlugin\Application\Doctor\Check\ApiUrlPolicyCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\ChannelSettingsCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\CodMappingCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\EncryptionKeyCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\PluginVersionCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\StatusSyncBacklogCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\StatusSyncCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\StoreCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\TokenReadabilityCheck;
@@ -18,12 +20,16 @@ use Polkurier\SyliusPlugin\Application\Doctor\CodMappingOverview;
 use Polkurier\SyliusPlugin\Application\Doctor\RunDiagnostics;
 use Polkurier\SyliusPlugin\Application\Doctor\StoreClassifier;
 use Polkurier\SyliusPlugin\Application\Port\CredentialGaps;
+use Polkurier\SyliusPlugin\Application\Port\StatusSyncBacklogReader;
+use Polkurier\SyliusPlugin\Application\Port\StatusSyncRunStore;
 use Polkurier\SyliusPlugin\Application\Port\StoredTokenStore;
 use Polkurier\SyliusPlugin\Application\Port\TokenCipher;
 use Polkurier\SyliusPlugin\Application\Status\StatusSyncHealthCheck;
+use Polkurier\SyliusPlugin\Application\UpdateCheck\CheckPluginUpdate;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineChannelSettingsOverview;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCodMappingOverview;
 use Polkurier\SyliusPlugin\Sylius\Console\DiagnoseCommand;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /*
@@ -83,9 +89,20 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set('polkurier_sylius.doctor.status_sync', StatusSyncCheck::class)
         ->args([
             service(StatusSyncHealthCheck::class),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
+        ]);
+    $services->set('polkurier_sylius.doctor.status_sync_backlog', StatusSyncBacklogCheck::class)
+        ->args([
+            service(StatusSyncBacklogReader::class),
+            service(StatusSyncRunStore::class),
+            service(ClockInterface::class),
+            param('polkurier_sylius.status_sync.enabled'),
+            $builder->getParameter('polkurier_sylius.simulated'),
         ]);
     $services->set('polkurier_sylius.doctor.trusted_proxies', TrustedProxiesCheck::class);
+    // Remembered result of the update check only (ADR-0023): the diagnosis never reads the release source.
+    $services->set('polkurier_sylius.doctor.plugin_version', PluginVersionCheck::class)
+        ->args([service(CheckPluginUpdate::class)]);
 
     $serviceIdOf = static function (string $parameter) use ($builder): string {
         $value = $builder->getParameter($parameter);
@@ -117,7 +134,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             'channel_settings' => service('polkurier_sylius.doctor.channel_settings'),
             'cod_mapping' => service('polkurier_sylius.doctor.cod_mapping'),
             'status_sync' => service('polkurier_sylius.doctor.status_sync'),
+            'status_sync_backlog' => service('polkurier_sylius.doctor.status_sync_backlog'),
             'trusted_proxies' => service('polkurier_sylius.doctor.trusted_proxies'),
+            'plugin_version' => service('polkurier_sylius.doctor.plugin_version'),
             ...$storeChecks,
         ]]);
 

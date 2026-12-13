@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\DependencyInjection;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionIdentity;
 use Polkurier\SyliusPlugin\Domain\Api\ApiUrl;
 use Polkurier\SyliusPlugin\Domain\Carrier\Carrier;
@@ -27,10 +28,6 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
  */
 final class Configuration implements ConfigurationInterface
 {
-    public const TRANSPORT_MOCK = 'mock';
-
-    public const TRANSPORT_HTTP = 'http';
-
     /** Default external_application_id of the plugin (R6, D11); an installation may override it. */
     public const DEFAULT_APPLICATION_ID = 'ea51f8ec-e0e6-4681-8a6d-ca4e98907b9d';
 
@@ -106,8 +103,8 @@ final class Configuration implements ConfigurationInterface
             ->children()
                 ->enumNode('transport')
                     ->info('"mock" answers locally without network traffic; "http" talks to the real Polkurier API.')
-                    ->values([self::TRANSPORT_MOCK, self::TRANSPORT_HTTP])
-                    ->defaultValue(self::TRANSPORT_MOCK)
+                    ->values(array_column(ApiTransport::cases(), 'value'))
+                    ->defaultValue(ApiTransport::Mock->value)
                 ->end()
                 ->arrayNode('order_submission')
                     ->info('create_order (R6). Enabled by default: an admin creates an order only by an explicit action confirmed on a summary page; the mock transport always simulates.')
@@ -221,7 +218,7 @@ final class Configuration implements ConfigurationInterface
                             ->info('Pace of the API calls of one run; at most half of rate_limit.limit per rate_limit.interval.')
                             ->min(1)->max(250)->defaultValue(60)
                         ->end()
-                        ->integerNode('batch_limit')->info('Due orders one run checks at most (the --limit default).')->min(1)->max(1000)->defaultValue(100)->end()
+                        ->integerNode('batch_limit')->info('Due orders one run checks at most (the --limit default).')->min(1)->max(1000)->defaultValue(200)->end()
                         ->integerNode('time_limit')->info('Seconds after which a run stops (the --time-limit default); keep it below the cron interval.')->min(10)->max(3600)->defaultValue(240)->end()
                     ->end()
                 ->end()
@@ -244,6 +241,29 @@ final class Configuration implements ConfigurationInterface
                         ->booleanNode('auto_fetch')
                             ->info('Let the shipment draft page fetch the courier pickup windows by itself once it opens without cached windows (ADR-0014 W7a). Off: only the "Fetch pickup windows" button asks the API.')
                             ->defaultTrue()
+                        ->end()
+                    ->end()
+                ->end()
+                ->arrayNode('update_check')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')
+                            ->info('Let the admin panel look for a newer plugin release (ADR-0023). Under the http transport this makes one anonymous request to repo.packagist.org at most once a day, carrying no shop data; the mock transport never calls it. Off: the plugin never asks.')
+                            ->defaultTrue()
+                        ->end()
+                    ->end()
+                ->end()
+                ->arrayNode('bulk')
+                    ->info('Bulk shipping from the admin order list (ADR-0028): one review page, orders created one after another inside a single request.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->integerNode('max_shipments')
+                            ->info('Shipments one bulk page accepts at most, and order numbers one combined label request carries at most.')
+                            ->min(1)->max(200)->defaultValue(50)
+                        ->end()
+                        ->integerNode('time_budget')
+                            ->info('Seconds after which a bulk run starts no further order (the order in flight still finishes, up to timeouts.total). Keep it plus timeouts.total below the proxy and PHP-FPM request timeouts.')
+                            ->min(10)->max(300)->defaultValue(30)
                         ->end()
                     ->end()
                 ->end()

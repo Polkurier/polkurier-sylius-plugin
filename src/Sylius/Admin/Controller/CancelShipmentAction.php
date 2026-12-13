@@ -6,11 +6,12 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Cancellation\CancelShipment;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\CancelShipmentPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
@@ -20,7 +21,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * ReleaseShipmentAction it sees an already submitted shipment, because the use case decides whether the order
  * may be cancelled. Reads two fields besides the token, both rendered by the confirmation page: the
  * external_order_id the admin looked at and the ticked confirmation. Runs CancelShipment (one cancel_order call
- * on the transport), flashes its outcome and redirects to the draft page (post/redirect/get).
+ * on the transport), flashes its outcome and redirects to the page of the order (ShipmentOrderPage: a detached order has its own, ADR-0024; post/redirect/get). Closes the session before the API call so a slow call does not block the admin's other requests (ADR-0019 PERF-07); the flash reopens it.
  *
  * @internal
  */
@@ -35,8 +36,9 @@ final class CancelShipmentAction
         private readonly ShipmentDraftAccess $access,
         private readonly CancelShipment $cancel,
         private readonly CancelShipmentPresenter $presenter,
-        private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly ShipmentOrderPage $orderPage,
         private readonly TokenStorageInterface $tokenStorage,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
@@ -48,19 +50,17 @@ final class CancelShipmentAction
     public function __invoke(Request $request, int $id): RedirectResponse
     {
         $shipment = $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX, allowSubmitted: true);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         ExecutionTimeLimit::ensureAtLeast(self::TIME_LIMIT_SECONDS);
 
+        $this->sessionRelease->release();
         $report = ($this->cancel)(
             $id,
             $channelCode,
             (string) $request->request->get('external_order_id'),
             '1' === (string) $request->request->get('confirmed'),
-            $this->adminId(),
+            AdminActor::idFrom($this->tokenStorage),
         );
         $result = $this->presenter->present($report);
 
@@ -69,18 +69,6 @@ final class CancelShipmentAction
             $session->getFlashBag()->add($result->type, $result->message);
         }
 
-        return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));
-    }
-
-    /** Id of the signed-in admin user for the attempt's audit trail (D17); null when the user has none. */
-    private function adminId(): ?int
-    {
-        $user = $this->tokenStorage->getToken()?->getUser();
-        if (null === $user || !method_exists($user, 'getId')) {
-            return null;
-        }
-        $id = $user->getId();
-
-        return \is_int($id) ? $id : null;
+        return $this->orderPage->redirect($id, (string) $request->request->get('external_order_id'));
     }
 }

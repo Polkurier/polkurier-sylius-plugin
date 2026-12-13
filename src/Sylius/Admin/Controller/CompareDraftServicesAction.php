@@ -8,11 +8,11 @@ use Polkurier\SyliusPlugin\Application\Draft\CompareDraftServices;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceComparisonPresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -25,7 +25,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * normal draft page (200, private and no-store) with the comparison table; nothing is stored and the page is
  * not redirected, so a reload does not repeat the API call. The page offers a "pick" button per priced row that
  * saves the draft with that service (UpdateShipmentDraftAction). A draft that is no longer editable is redirected
- * to its page with the usual flash. Submitted form data other than the token is never read.
+ * to its page with the usual flash. Submitted form data other than the token is never read. The session lock is
+ * released before the API call (ADR-0019 PERF-07).
  *
  * @internal
  */
@@ -41,16 +42,14 @@ final class CompareDraftServicesAction
         private readonly ShipmentDraftPageRenderer $renderer,
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly TranslatorInterface $translator,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id): Response
     {
         $shipment = $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         if (!ShipmentDraftPageRenderer::isEditable($shipment)) {
             $session = $request->getSession();
@@ -61,6 +60,7 @@ final class CompareDraftServicesAction
             return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));
         }
 
+        $this->sessionRelease->release();
         $report = ($this->compare)($this->drafts->forShipment($shipment), $channelCode);
 
         return $this->renderer->render($shipment, comparison: $this->presenter->present($report));

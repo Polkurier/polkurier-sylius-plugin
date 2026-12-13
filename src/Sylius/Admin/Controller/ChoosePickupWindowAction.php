@@ -15,7 +15,6 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -48,10 +47,7 @@ final class ChoosePickupWindowAction
     public function __invoke(Request $request, int $id): RedirectResponse
     {
         $shipment = $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         if (!ShipmentDraftPageRenderer::isEditable($shipment)) {
             return $this->redirect($request, $id, 'error', 'polkurier_sylius.shipment_draft.edit.not_editable');

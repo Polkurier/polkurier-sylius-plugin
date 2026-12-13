@@ -38,7 +38,7 @@ final class AcknowledgeRemoteCancellationPresenter
         $parameters = ['%id%' => $report->correlationId, '%number%' => $report->orderNumber ?? ''];
 
         if ($report->isAcknowledged()) {
-            $message = $this->translator->trans(self::KEY . 'acknowledged', $parameters, self::DOMAIN);
+            $message = $this->translator->trans(self::KEY . ($report->detached ? 'acknowledged_detached' : 'acknowledged'), $parameters, self::DOMAIN);
             $message .= match ($report->tracking) {
                 TrackingClear::Cleared => ' ' . $this->translator->trans(self::KEY . 'tracking_cleared', $parameters, self::DOMAIN),
                 TrackingClear::Shipped => ' ' . $this->translator->trans(self::KEY . 'tracking_kept_shipped', $parameters, self::DOMAIN),

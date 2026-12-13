@@ -36,6 +36,8 @@
         <field name="errorCategory" column="error_category" type="string" length="32" nullable="true" />
         <field name="apiErrorCode" column="api_error_code" type="string" length="64" nullable="true" />
         <field name="apiStatusCode" column="api_status_code" type="integer" nullable="true" />
+        <!-- ADR-0029: recognised reason of a code-less create_order refusal (RefusalReason value). -->
+        <field name="refusalReason" column="refusal_reason" type="string" length="64" nullable="true" />
         <field name="fieldPaths" column="field_paths" type="json" nullable="true" />
         <field name="requestSent" column="request_sent" type="boolean" nullable="true" />
         <field name="mayHaveBeenApplied" column="may_have_been_applied" type="boolean" nullable="true" />

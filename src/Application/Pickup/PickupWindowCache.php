@@ -9,6 +9,8 @@ use Polkurier\SyliusPlugin\Application\Port\Query\PickupWindowQuery;
 use Polkurier\SyliusPlugin\Application\Port\Result\PickupWindowsResult;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 use Psr\Cache\CacheItemPoolInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 /**
  * Local cache of pickup windows per account and query (ADR-0011 P10, decision 7).
@@ -20,6 +22,8 @@ use Psr\Cache\CacheItemPoolInterface;
  * Also keeps a short-lived failure marker per account and query (ADR-0014 W7a, PK-D5): after a failed fetch the
  * draft page does not fetch automatically again for FAILURE_COOLDOWN_SECONDS, so a query the service keeps refusing
  * does not cost a call on every page view. The marker holds no data; a successful store() removes it.
+ *
+ * Every swallowed pool failure is logged as a warning with the exception class only, never its message.
  *
  * @internal
  */
@@ -36,10 +40,12 @@ final class PickupWindowCache
 
     /**
      * @param string $transport configured transport name (`mock` or `http`)
+     * @param LoggerInterface $logger    receives a warning for each swallowed cache failure
      */
     public function __construct(
         private readonly CacheItemPoolInterface $pool,
         private readonly string $transport,
+        private readonly LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -50,8 +56,10 @@ final class PickupWindowCache
             $item = $this->pool->getItem($this->key(self::CACHE_PREFIX, $profile, $query));
 
             return $item->isHit() ? PickupWindowsResult::fromArray($item->get()) : null;
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // An unreadable entry or a failing pool only costs a new API call.
+            $this->logger->warning('Could not read a cached Polkurier pickup window list.', ['cache_exception' => $error::class]);
+
             return null;
         }
     }
@@ -65,8 +73,9 @@ final class PickupWindowCache
             $item->expiresAfter(self::CACHE_SECONDS);
             $this->pool->save($item);
             $this->pool->deleteItem($this->key(self::FAILURE_PREFIX, $profile, $query));
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // The windows were fetched; a lost entry only costs a later API call.
+            $this->logger->warning('Could not cache the Polkurier pickup windows.', ['cache_exception' => $error::class]);
         }
     }
 
@@ -78,8 +87,9 @@ final class PickupWindowCache
             $item->set(true);
             $item->expiresAfter(self::FAILURE_COOLDOWN_SECONDS);
             $this->pool->save($item);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             // A lost marker only costs one more automatic call.
+            $this->logger->warning('Could not record the Polkurier pickup window failure marker.', ['cache_exception' => $error::class]);
         }
     }
 
@@ -93,7 +103,9 @@ final class PickupWindowCache
     {
         try {
             return $this->pool->getItem($this->key(self::FAILURE_PREFIX, $profile, $query))->isHit();
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
+            $this->logger->warning('Could not read the Polkurier pickup window failure marker.', ['cache_exception' => $error::class]);
+
             return true;
         }
     }

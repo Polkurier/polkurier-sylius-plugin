@@ -245,10 +245,6 @@ final class SdkValuation implements Valuation
 
     private static function reason(string $message): ?string
     {
-        // Script and style bodies are code, not part of the explanation.
-        $message = (string) preg_replace('#<(script|style)\b[^>]*>.*?</\1\s*>#isu', ' ', $message);
-        $text = html_entity_decode(strip_tags($message), \ENT_QUOTES | \ENT_HTML5, 'UTF-8');
-
-        return DisplayText::singleLine($text, self::REASON_MAX_LENGTH);
+        return DisplayText::plainText($message, self::REASON_MAX_LENGTH);
     }
 }

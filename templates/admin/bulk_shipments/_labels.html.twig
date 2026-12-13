@@ -1,0 +1,72 @@
+{#
+ Combined labels of the bulk page (ADR-0028 K14-K16, invariants 5 and 6): one form per Polkurier account group (split
+ into parts above the limit), each with the expected order and parcel counts and the note that Polkurier may skip
+ an order silently and orders the pages by carrier. Orders that cannot join a combined label
+ are listed with the reason, never dropped silently. The channel of each order is resolved on the server.
+#}
+{% set t = 'polkurier_sylius.ui.bulk_shipments' %}
+{% set tl = t ~ '.labels' %}
+
+<div class="col-12">
+    <div class="card" data-polkurier-bulk-section="labels">
+        <div class="card-header"><h3 class="card-title">{{ (tl ~ '.title')|trans }}</h3></div>
+        <div class="card-body">
+            {% if review.labelGroups is empty %}
+                <p class="text-secondary" data-polkurier-bulk-labels-none>{{ (tl ~ '.none')|trans }}</p>
+            {% endif %}
+
+            {% for group in review.labelGroups %}
+                {% set environment = group.environment is null ? 'unknown' : group.environment.value %}
+                <form method="post" action="{{ path('polkurier_sylius_admin_bulk_shipments_labels') }}" class="border rounded p-3 mb-3"
+                      data-polkurier-bulk-label-group="{{ group.key }}" data-polkurier-bulk-expected-orders="{{ group.orderCount }}" data-polkurier-bulk-expected-parcels="{{ group.parcelCount }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token(labels_token_id) }}">
+                    {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_selection_fields.html.twig' %}
+                    {% for order in group.orders %}
+                        <input type="hidden" name="items[]" value="{{ order.itemValue }}">
+                    {% endfor %}
+
+                    <div class="fw-bold">
+                        {{ (tl ~ '.group')|trans({'%environment%': ('polkurier_sylius.ui.shipment_create.environment_value.' ~ environment)|trans, '%channels%': group.channelCodes|join(', ')}) }}
+                        {% if group.simulated %}<span class="badge bg-orange-lt ms-2">{{ 'polkurier_sylius.ui.shipment_create.simulated_badge'|trans }}</span>{% endif %}
+                        {% if group.parts > 1 %}<span class="text-secondary ms-2">{{ (tl ~ '.part')|trans({'%part%': group.part, '%parts%': group.parts}) }}</span>{% endif %}
+                    </div>
+                    <p class="mb-2" data-polkurier-bulk-expected>{{ (tl ~ '.expected')|trans({'%orders%': group.orderCount, '%parcels%': group.parcelCount}) }}</p>
+                    <p class="text-secondary small mb-2" data-polkurier-bulk-labels-note>{{ (tl ~ '.note')|trans }}</p>
+                    <table class="table table-sm mb-2">
+                        <thead>
+                            <tr>
+                                <th>{{ (t ~ '.create.column.order')|trans }}</th>
+                                <th>{{ (tl ~ '.column.polkurier')|trans }}</th>
+                                <th>{{ (tl ~ '.column.parcels')|trans }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for order in group.orders %}
+                                <tr data-polkurier-bulk-label-order="{{ order.itemValue }}">
+                                    <td>#{{ order.orderNumber }}</td>
+                                    <td>{{ order.polkurierNumber }}{% if order.detached %} <span class="badge bg-secondary-lt">{{ (tl ~ '.detached')|trans }}</span>{% endif %}</td>
+                                    <td>{{ order.parcels }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    <button type="submit" class="btn btn-primary" data-polkurier-bulk-label-submit>{{ (tl ~ '.submit')|trans }}</button>
+                </form>
+            {% endfor %}
+
+            {% if review.labelExcluded is not empty %}
+                <div data-polkurier-bulk-label-excluded-list>
+                    <div class="fw-bold mb-1">{{ (tl ~ '.excluded_title')|trans }}</div>
+                    <ul class="mb-0">
+                        {% for order in review.labelExcluded %}
+                            <li data-polkurier-bulk-label-excluded="{{ order.shipmentId }}" data-reason="{{ order.reason }}">
+                                <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: order.shipmentId}) }}">#{{ order.orderNumber }}</a>{% if order.polkurierNumber is not null %} ({{ order.polkurierNumber }}){% endif %}:
+                                {{ (tl ~ '.excluded.' ~ order.reason)|trans }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>

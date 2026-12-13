@@ -17,8 +17,8 @@ use Twig\Extension\RuntimeExtensionInterface;
  * Logos are shown only in channels whose shipping defaults turn them on (off by default). The brand follows
  * from the Polkurier service of the method's mapping in the order's channel, so a method mapped differently
  * in two channels shows each channel its own logo, and a method without a mapping or with a service of no
- * known brand shows none. The shipping step renders every method of a shipment: the
- * first lookup reads all mappings of the channel in one query and the rest are answered from memory, which
+ * known brand shows none. The shipping step renders every method of a shipment and the order summary every
+ * shipment of the order: the first lookup reads all mappings of the channel in one query and the rest are answered from memory, which
  * kernel.reset clears between requests. Read-only; collaborates with ShippingMethodMappingRepositoryInterface
  * and CarrierBrand, and is called by CarrierLogoExtension.
  *

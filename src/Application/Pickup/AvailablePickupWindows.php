@@ -4,29 +4,36 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Pickup;
 
+use Polkurier\SyliusPlugin\Application\Api\Exception\ConfigurationException;
 use Polkurier\SyliusPlugin\Application\Draft\ShipmentDraft;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\Query\PickupWindowQuery;
 use Polkurier\SyliusPlugin\Application\Port\Result\PickupWindowsResult;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 /**
  * The pickup windows already fetched for a draft, read from the local cache only (ADR-0011 P10).
  *
  * Used by the draft page to list the windows to choose from and to decide whether its pickup card fetches them
  * by itself (ADR-0014 W7a), and by ChoosePickupWindow to check a choice; never calls the API, so rendering the
- * draft page stays free of API calls.
+ * draft page stays free of API calls. An unconfigured channel is an expected fallback and stays silent; any other
+ * failure falls back the same way but is logged as a warning with the exception class and channel only (never the
+ * message, which may carry connection data).
  *
  * @internal
  */
 final class AvailablePickupWindows
 {
     /**
-     * @param bool $autoFetchEnabled configuration switch `polkurier_sylius.pickup_windows.auto_fetch` (PK-D3)
+     * @param bool            $autoFetchEnabled configuration switch `polkurier_sylius.pickup_windows.auto_fetch` (PK-D3)
+     * @param LoggerInterface $logger           receives a warning when the profile or the cache fails unexpectedly
      */
     public function __construct(
         private readonly ApiProfileProvider $profileProvider,
         private readonly PickupWindowCache $cache,
         private readonly bool $autoFetchEnabled = true,
+        private readonly LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -61,8 +68,12 @@ final class AvailablePickupWindows
                 !$this->cache->recentlyFailed($profile, $query);
 
             return new PickupWindowsAvailability(null, $autoFetch);
-        } catch (\Throwable) {
+        } catch (ConfigurationException) {
             // Rendering the draft must not fail on configuration: no windows and no automatic fetch.
+            return new PickupWindowsAvailability(null, false);
+        } catch (\Throwable $error) {
+            $this->logger->warning('Could not read the cached Polkurier pickup windows for the draft page.', ['exception' => $error::class, 'channel' => $channelCode]);
+
             return new PickupWindowsAvailability(null, false);
         }
     }
@@ -82,8 +93,12 @@ final class AvailablePickupWindows
             $profile = $this->profileProvider->getProfile($channelCode, $this->profileProvider->getActiveEnvironment($channelCode));
 
             return $this->cache->find($profile, PickupWindowQuery::fromRequest($draft->request));
-        } catch (\Throwable) {
+        } catch (ConfigurationException) {
             // Rendering the draft must not fail on configuration: no windows means "fetch them first".
+            return null;
+        } catch (\Throwable $error) {
+            $this->logger->warning('Could not read the cached Polkurier pickup windows for a draft.', ['exception' => $error::class, 'channel' => $channelCode]);
+
             return null;
         }
     }

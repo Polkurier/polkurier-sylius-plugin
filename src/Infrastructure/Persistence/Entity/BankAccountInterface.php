@@ -36,6 +36,24 @@ interface BankAccountInterface extends ResourceInterface, TimestampableInterface
     /** The 26-digit NRB once valid; the raw input while invalid, so the validator can report it. */
     public function getNumber(): ?string;
 
-    /** Stores WireFormat::polishBankAccount($number) when valid, else the trimmed input (blank = null). */
+    /** Stores WireFormat::polishBankAccount($number) when valid, else the trimmed input (blank = null); a different stored number clears the verification marker. */
     public function setNumber(?string $number): void;
+
+    /**
+     * Remembers a successful payout account verification (ADR-0022 step 6); informational, never read from the API.
+     *
+     * @param string   $accountKey        SubmissionAccountKey of the Polkurier account the verification ran against
+     * @param int|null $statementVersion  statement version it was accepted under; null when only "already verified" was read
+     * @param \DateTimeImmutable $at     when the verification was recorded
+     */
+    public function markVerified(string $accountKey, ?int $statementVersion, \DateTimeImmutable $at): void;
+
+    /** Whether the account was verified against exactly this Polkurier account (another login or environment: no). */
+    public function isVerifiedFor(string $accountKey): bool;
+
+    public function getVerifiedAt(): ?\DateTimeImmutable;
+
+    public function getVerifiedAccountKey(): ?string;
+
+    public function getVerifiedStatementVersion(): ?int;
 }

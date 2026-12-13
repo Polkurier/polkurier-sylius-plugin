@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use Polkurier\SyliusPlugin\Application\Port\BankAccountVerification;
 use Polkurier\SyliusPlugin\Application\Port\CarrierCatalog;
 use Polkurier\SyliusPlugin\Application\Port\ConnectionTester;
+use Polkurier\SyliusPlugin\Application\Port\LabelBundleProvider;
 use Polkurier\SyliusPlugin\Application\Port\LabelProvider;
 use Polkurier\SyliusPlugin\Application\Port\MapTokenIssuer;
 use Polkurier\SyliusPlugin\Application\Port\OrderCancellation;
@@ -13,22 +15,27 @@ use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
 use Polkurier\SyliusPlugin\Application\Port\OrderSubmission;
 use Polkurier\SyliusPlugin\Application\Port\PickupPointDirectory;
 use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
+use Polkurier\SyliusPlugin\Application\Port\PluginReleaseSource;
+use Polkurier\SyliusPlugin\Application\Port\TwoFactorChallenges;
 use Polkurier\SyliusPlugin\Application\Port\Valuation;
+use Polkurier\SyliusPlugin\Infrastructure\Packagist\PackagistReleaseSource;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Guard\ApiHostGuard;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Guard\CacheApiHostGuard;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Http\ProfileClientFactory;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkBankAccountVerification;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkCallExecutor;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkCarrierCatalog;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkConnectionTester;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkExceptionMapper;
-use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkMapTokenIssuer;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkLabelProvider;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkMapTokenIssuer;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderCancellation;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderQuery;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderSubmission;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkPickupPointDirectory;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkPickupWindows;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkShipmentMessageFactory;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkTwoFactorChallenges;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkValuation;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkWebserviceFactory;
 use Psr\Clock\ClockInterface;
@@ -146,6 +153,20 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(LabelProvider::class, 'polkurier_sylius.label_provider.http');
+    // ADR-0028 K14: the same adapter sends the combined get_label of several orders of one account.
+    $services->alias(LabelBundleProvider::class, 'polkurier_sylius.label_provider.http');
+
+    // Payout account verification (ADR-0021 W3): own thin service on requestRawArray (no `default` field).
+    $services->set('polkurier_sylius.bank_account_verification.http', SdkBankAccountVerification::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(BankAccountVerification::class, 'polkurier_sylius.bank_account_verification.http');
+
+    // Every register sends a real SMS: the use case registers only on an explicit click.
+    $services->set('polkurier_sylius.two_factor_challenges.http', SdkTwoFactorChallenges::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(TwoFactorChallenges::class, 'polkurier_sylius.two_factor_challenges.http');
 
     $services->set('polkurier_sylius.pickup_windows.http', SdkPickupWindows::class)
         ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
@@ -157,8 +178,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
 
-    // Checkout calls: a customer waits and holds the session lock, so they get their own short time
-    // limits (ADR-0009, decision 14) but share the host allowlist and the rate-limit guard.
+    // Checkout calls: a customer waits for them, so they get their own short time limits (ADR-0009, decision 14)
+    // but share the host allowlist and the rate-limit guard. The session is released before the call (PERF-01).
     $services->set('polkurier_sylius.checkout_profile_client_factory', ProfileClientFactory::class)
         ->args([
             service('polkurier_sylius.http_client'),
@@ -188,4 +209,14 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([service('polkurier_sylius.checkout_sdk_call_executor'), service('logger')])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(MapTokenIssuer::class, 'polkurier_sylius.map_token_issuer.http');
+
+    // Plugin update check (ADR-0023): one anonymous GET to Packagist per check. Own client again, so application-wide
+    // http_client options cannot leak into it; per-request limits are set by PackagistReleaseSource. Not part of the
+    // Polkurier API budget and host allowlist (it never reaches a Polkurier host).
+    $services->set('polkurier_sylius.update_check.http_client')
+        ->class(\Symfony\Contracts\HttpClient\HttpClientInterface::class)
+        ->factory([HttpClient::class, 'create']);
+    $services->set('polkurier_sylius.plugin_release_source.packagist', PackagistReleaseSource::class)
+        ->args([service('polkurier_sylius.update_check.http_client')]);
+    $services->alias(PluginReleaseSource::class, 'polkurier_sylius.plugin_release_source.packagist');
 };

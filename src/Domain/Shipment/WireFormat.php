@@ -99,6 +99,17 @@ final class WireFormat
     }
 
     /**
+     * Name of an account as the Polkurier account book keeps it: trimmed and cut to the book's limit in characters.
+     *
+     * The service cuts a longer name silently (varchar(10), `docs/api-contracts.md` 7a); cutting here lets the admin
+     * see the name that is actually saved. A trailing space left by the cut is removed.
+     */
+    public static function fitBankAccountName(string $name): string
+    {
+        return rtrim(mb_substr(trim($name), 0, WireLimits::BANK_ACCOUNT_BOOK_NAME_MAX_LENGTH, 'UTF-8'));
+    }
+
+    /**
      * Polish bank account for the cash on delivery payout, as 26 digits (NRB).
      *
      * Accepts the national number or the `PL` IBAN, with spaces or hyphens, and verifies the IBAN

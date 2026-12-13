@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\DependencyInjection;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\BankAccount;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\BankAccountInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettings;
@@ -38,6 +39,9 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\SenderRepositor
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ShipmentAttemptRepository;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ShipmentPickupPointRepository;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ShippingMethodMappingRepository;
+use Polkurier\SyliusPlugin\Sylius\Admin\Grid\OrderListShipmentActionMutator;
+use Polkurier\SyliusPlugin\Sylius\Admin\Grid\PolkurierShipmentGrid;
+use Polkurier\SyliusPlugin\Sylius\Mailer\Emails;
 use Sylius\Bundle\CoreBundle\DependencyInjection\PrependDoctrineMigrationsTrait;
 use Sylius\Bundle\ResourceBundle\Controller\ResourceController;
 use Sylius\Bundle\ResourceBundle\DependencyInjection\Extension\AbstractResourceExtension;
@@ -66,15 +70,16 @@ final class PolkurierSyliusExtension extends AbstractResourceExtension implement
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{transport: string, order_submission: array{enabled: bool, application_id: string}, timeouts: array{connect: float, total: float}, checkout: array{timeouts: array{connect: float, total: float}, cache_pool: string, shop_budget: int, cart_attempts: array{limit: int, interval: int}, account_budget: int, client_lookups: array{limit: int, network_limit: int, interval: int}, negative_cache_ttl: int}, rate_limit: array{limit: int, interval: int, cache_pool: string, lock_factory: string}, status_sync: array{enabled: bool, requests_per_minute: int, batch_limit: int, time_limit: int}, carrier_catalog: array{cache_pool: string, stale_after: int}, pickup_windows: array{auto_fetch: bool}, default_urls: array{sandbox: string, production: string}, additional_allowed_hosts: list<string>, allow_insecure_http: bool, additional_point_services: array<string, string>, encryption: array{key_path: string}, points_map: array<string, array{script: string, stylesheet: string, base_url: string}>} $config */
+        /** @var array{transport: string, order_submission: array{enabled: bool, application_id: string}, timeouts: array{connect: float, total: float}, checkout: array{timeouts: array{connect: float, total: float}, cache_pool: string, shop_budget: int, cart_attempts: array{limit: int, interval: int}, account_budget: int, client_lookups: array{limit: int, network_limit: int, interval: int}, negative_cache_ttl: int}, rate_limit: array{limit: int, interval: int, cache_pool: string, lock_factory: string}, status_sync: array{enabled: bool, requests_per_minute: int, batch_limit: int, time_limit: int}, carrier_catalog: array{cache_pool: string, stale_after: int}, pickup_windows: array{auto_fetch: bool}, update_check: array{enabled: bool}, bulk: array{max_shipments: int, time_budget: int}, default_urls: array{sandbox: string, production: string}, additional_allowed_hosts: list<string>, allow_insecure_http: bool, additional_point_services: array<string, string>, encryption: array{key_path: string}, points_map: array<string, array{script: string, stylesheet: string, base_url: string}>} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
 
         $container->setParameter('polkurier_sylius.transport', $config['transport']);
+        $container->setParameter('polkurier_sylius.simulated', ApiTransport::isSimulated($config['transport']));
         $container->setParameter('polkurier_sylius.order_submission.application_id', $config['order_submission']['application_id']);
         // The mock transport only simulates, so it is always allowed; the real API needs the explicit opt-in.
         $container->setParameter(
             'polkurier_sylius.order_submission.enabled',
-            Configuration::TRANSPORT_MOCK === $config['transport'] || $config['order_submission']['enabled'],
+            ApiTransport::isSimulated($config['transport']) || $config['order_submission']['enabled'],
         );
         $container->setParameter('polkurier_sylius.timeouts.connect', $config['timeouts']['connect']);
         $container->setParameter('polkurier_sylius.timeouts.total', $config['timeouts']['total']);
@@ -100,6 +105,9 @@ final class PolkurierSyliusExtension extends AbstractResourceExtension implement
         $container->setParameter('polkurier_sylius.carrier_catalog.cache_pool', $config['carrier_catalog']['cache_pool']);
         $container->setParameter('polkurier_sylius.carrier_catalog.stale_after', $config['carrier_catalog']['stale_after']);
         $container->setParameter('polkurier_sylius.pickup_windows.auto_fetch', $config['pickup_windows']['auto_fetch']);
+        $container->setParameter('polkurier_sylius.update_check.enabled', $config['update_check']['enabled']);
+        $container->setParameter('polkurier_sylius.bulk.max_shipments', $config['bulk']['max_shipments']);
+        $container->setParameter('polkurier_sylius.bulk.time_budget', $config['bulk']['time_budget']);
         $container->setParameter('polkurier_sylius.default_urls', $config['default_urls']);
         $container->setParameter('polkurier_sylius.additional_allowed_hosts', $config['additional_allowed_hosts']);
         $container->setParameter('polkurier_sylius.allow_insecure_http', $config['allow_insecure_http']);
@@ -217,9 +225,31 @@ final class PolkurierSyliusExtension extends AbstractResourceExtension implement
         $loader->load(sprintf('transport/%s.php', $config['transport']));
     }
 
+    /**
+     * Prepends the Doctrine migrations and registers the customer status e-mail in `sylius_mailer` (ADR-0027 K12) and the
+     * bulk action template of the order list in `sylius_grid` (ADR-0028 K1).
+     *
+     * Prepended configuration has the lowest priority, so a shop's own `sylius_mailer.emails.polkurier_shipment_status`
+     * (`enabled: false`, another `template` or sender) overrides it. The subject comes from the template's `subject` block.
+     */
     public function prepend(ContainerBuilder $container): void
     {
         $this->prependDoctrineMigrations($container);
+
+        if ($container->hasExtension('sylius_mailer')) {
+            $container->prependExtensionConfig('sylius_mailer', [
+                'emails' => [Emails::STATUS => ['template' => Emails::STATUS_TEMPLATE]],
+            ]);
+        }
+
+        if ($container->hasExtension('sylius_grid')) {
+            $container->prependExtensionConfig('sylius_grid', [
+                'templates' => ['bulk_action' => [
+                    OrderListShipmentActionMutator::BULK_ACTION => OrderListShipmentActionMutator::BULK_TEMPLATE,
+                    PolkurierShipmentGrid::BULK_ACTION => PolkurierShipmentGrid::BULK_TEMPLATE,
+                ]],
+            ]);
+        }
     }
 
     protected function getMigrationsNamespace(): string

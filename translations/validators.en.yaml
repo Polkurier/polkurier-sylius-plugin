@@ -89,6 +89,7 @@ polkurier_sylius:
         unique: 'This payment method is already marked as cash on delivery in this channel.'
     shipping_defaults:
         default_services_invalid: 'Choose only services a channel may enable by default.'
+        customer_status_emails_invalid: 'Choose only statuses from the list.'
         channel_required: 'Choose a channel.'
         unique: 'This channel already has shipping defaults.'
         description_blank: 'Enter the description template.'

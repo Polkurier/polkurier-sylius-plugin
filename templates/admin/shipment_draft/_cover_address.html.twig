@@ -21,7 +21,7 @@
                             {% if cover.company is not empty %}<div>{{ cover.company }}</div>{% endif %}
                             <div>{{ cover.person }}</div>
                             <div>{{ cover.address.joined }}</div>
-                            <div>{{ cover.postcode }} {{ cover.city }}</div>
+                            <div{% if refusal is defined and refusal is not null and (refusal.refuses('cover_address.postcode') or refusal.refuses('cover_address.city')) %} class="text-danger fw-bold" data-polkurier-draft-refused="cover_address"{% endif %}>{{ cover.postcode }} {{ cover.city }}</div>
                             <div class="text-secondary">{{ cover.email }}, {{ cover.phone }}</div>
                         </div>
                     {% elseif draft.coverAddressSource.value != 'none' %}

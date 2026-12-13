@@ -9,7 +9,7 @@ use Polkurier\SyliusPlugin\Application\Health\AttentionCounters;
 /**
  * Read model of the Polkurier orders that need the admin's attention, for the integration health dashboard (R9 S4).
  *
- * Counts the active shipment rows per channel and environment; reads only, never calls the API and never changes a row.
+ * Counts the live order rows (the shipments' slots and detached orders, ADR-0024) per channel and environment; reads only, never calls the API and never changes a row.
  * Counters and codes only: no order numbers, recipients or API texts. The production implementation is
  * DoctrineShipmentAttentionCounts, the dashboard use case BuildIntegrationHealthReport reads it.
  *
@@ -18,7 +18,8 @@ use Polkurier\SyliusPlugin\Application\Health\AttentionCounters;
 interface ShipmentAttentionCounts
 {
     /**
-     * Counts, per channel and environment, the active rows that need attention at $now.
+     * Counts, per channel and environment, the live rows that need attention at $now. Overdue status checks count the
+     * rows of the active transport only (the rows the status sync cron handles); the other counters cover both.
      *
      * @param \DateTimeImmutable $now         the moment the thresholds are measured from
      * @param string|null        $channelCode only this channel; null for every channel

@@ -159,10 +159,7 @@ final class ShipmentDraftServiceComparisonComponent
 
             return null;
         }
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         return [$shipment, $channelCode];
     }

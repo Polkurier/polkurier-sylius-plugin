@@ -12,10 +12,10 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\RecipientPointChangePresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
@@ -28,7 +28,8 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * OverrideRecipientPoint confirms the point with `get_courier_point` (one API call) before storing it.
  * The point id is never logged or echoed in a flash. Always redirects back to the draft page
  * (post/redirect/get). The messages come from RecipientPointChangePresenter, shared with the live recipient point
- * card (ADR-0014 W7c), which is the way the page uses this change with JavaScript.
+ * card (ADR-0014 W7c), which is the way the page uses this change with JavaScript. The session is released just before
+ * the confirming API call (not on `restore`, which calls nothing), ADR-0019 PERF-07.
  *
  * @internal
  */
@@ -42,16 +43,14 @@ final class ChangeRecipientPointAction
         private readonly OverrideRecipientPoint $override,
         private readonly UrlGeneratorInterface $urlGenerator,
         private readonly RecipientPointChangePresenter $presenter,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id): RedirectResponse
     {
         $shipment = $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         if (!ShipmentDraftPageRenderer::isEditable($shipment)) {
             return $this->redirect($request, $id, $this->presenter->notEditable());
@@ -78,6 +77,7 @@ final class ChangeRecipientPointAction
                 return $this->redirect($request, $id, $this->presenter->restored($restored));
             }
 
+            $this->sessionRelease->release();
             $change = $this->override->change($draft, $channelCode, $pointId, $version);
             $this->drafts->reset();
         } catch (DraftConflictException) {

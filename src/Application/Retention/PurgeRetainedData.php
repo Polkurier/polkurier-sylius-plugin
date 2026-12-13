@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Retention;
 
 use Polkurier\SyliusPlugin\Application\Port\RetentionStore;
-use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Clock\ClockInterface;
 
 /**
  * Use case of the data retention run (R10 S6, ADR-0019 D7, audit DB-01).
  *
  * Started by the console command `polkurier:retention:purge` from cron; nothing is purged without it. Computes the
  * cutoff from the clock and the retention period, then either counts what would change (dry run) or anonymises the
- * expired shipment rows and deletes the expired read attempts through RetentionStore, batch by batch. Which rows
+ * expired shipment rows and deletes the expired read attempts through RetentionStore, batch by batch with a short pause after every full batch. Which rows
  * qualify and which are never touched is defined by RetentionStore. A failing step stops the run; the batches committed
  * before it stay and are reported. Logs counts only, on the "polkurier" channel.
  *
@@ -30,6 +30,9 @@ final class PurgeRetainedData
     public const MAX_DAYS = 3650;
 
     public const DEFAULT_BATCH_SIZE = 500;
+
+    /** Pause in seconds after every full batch, so a large backlog does not keep the database busy (audit PERF-13). */
+    public const BATCH_PAUSE_SECONDS = 0.05;
 
     /**
      * @param int $batchSize rows per batch (and per transaction), at least 1
@@ -107,7 +110,11 @@ final class PurgeRetainedData
             $result = $batch($after);
             $changed += $result->changed;
             $after = $result->lastId;
-        } while ($result->selected >= $this->batchSize);
+            $full = $result->selected >= $this->batchSize;
+            if ($full) {
+                $this->clock->sleep(self::BATCH_PAUSE_SECONDS);
+            }
+        } while ($full);
     }
 
     private function log(RetentionReport $report): void

@@ -21,9 +21,11 @@ class ShipmentAttemptRepository extends EntityRepository implements ShipmentAtte
 {
     public function createListQueryBuilder(): QueryBuilder
     {
-        // Left joins keep the attempt table the driving one, so "newest first" walks the started_at index.
-        // Do not add joins to tiny tables (sylius_locale, sylius_currency, sylius_avatar_image): MySQL 8.4 then
-        // picks a hash join for them and falls back to a full scan with filesort of the whole attempt table.
+        // The joins hydrate a page; order and limit are decided by an id query on the attempt table alone
+        // (ShipmentAttemptGridDataProvider), except for the channel and order-number filters, which keep this joined
+        // query because the two-step form is slower there (measured, ADR-0018). Do not add joins to tiny tables
+        // (sylius_locale, sylius_currency, sylius_avatar_image): MySQL 8.4 then picks a hash join for them and falls
+        // back to a full scan with filesort of the whole attempt table on the joined page query.
         return $this->createQueryBuilder('o')
             ->addSelect(self::ALIAS_SHIPMENT, self::ALIAS_ORDER, self::ALIAS_CHANNEL, self::ALIAS_ADMIN_USER)
             ->leftJoin('o.shipment', self::ALIAS_SHIPMENT)

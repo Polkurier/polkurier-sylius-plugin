@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Sylius\Resource\Doctrine\Persistence\RepositoryInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -104,9 +105,21 @@ final class ShipmentDraftAccess
         return $shipment;
     }
 
+    /**
+     * Code of the channel the order of the shipment belongs to; the account and settings of an action follow it.
+     *
+     * @param ShipmentInterface $shipment a shipment loaded by this class
+     *
+     * @throws NotFoundHttpException when the order of the shipment has no channel
+     */
+    public function channelCodeOf(ShipmentInterface $shipment): string
+    {
+        return $shipment->getOrder()?->getChannel()?->getCode() ?? throw new NotFoundHttpException();
+    }
+
     private function assertAdministrator(): void
     {
-        if (!$this->authorizationChecker->isGranted('ROLE_ADMINISTRATION_ACCESS')) {
+        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
             throw new AccessDeniedHttpException();
         }
     }

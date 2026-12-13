@@ -20,7 +20,11 @@ namespace Polkurier\SyliusPlugin\Application\Submission;
  * R7: `get_label` rows carry Fetched, Unavailable, UnsupportedFormat or Failed (ADR-0015 Q6). The column is
  * `string(16)`, so every value stays within 16 characters.
  *
+ * ADR-0021 W3: `verify_bank_account` rows carry Verified, Rejected, NotSent or Unknown.
+ *
  * R8: `status_sync` rows carry Refreshed, NotFound, Ambiguous (a row of another order number) or Failed (ADR-0016 Q6).
+ *
+ * ADR-0024: `detach` rows carry Detached.
  *
  * @internal
  */
@@ -66,4 +70,10 @@ enum AttemptResult: string
 
     /** A manual status refresh read the order's status (R8). */
     case Refreshed = 'refreshed';
+
+    /** save_bank_account answered the payout account as verified (ADR-0021 W3). */
+    case Verified = 'verified';
+
+    /** The created order was detached from the shipment's slot to make room for an additional order (ADR-0024). */
+    case Detached = 'detached';
 }

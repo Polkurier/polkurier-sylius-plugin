@@ -21,7 +21,7 @@ use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
  *  - `[mock:lost]`  - one active order, with the number MockOrderSubmission would have created;
  *  - `[mock:twins]` - two distinct active orders;
  *  - `[mock:void]`  - one cancelled order;
- *  - anything else (including `[mock:unknown]`) - nothing found.
+ *  - anything else (including `[mock:unknown]` and the K4 markers `[mock:carrier-error]`, `[mock:outcome-unknown]`) - nothing found.
  *
  * The cancel markers of MockOrderCancellation take precedence over the ones above (combining them is
  * unsupported): `[mock:cancel-lost]` - the order, cancelled (status `A`); `[mock:cancel-refused]` - the order,

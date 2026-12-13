@@ -18,6 +18,12 @@ final class WireLimits
     /** PDF: 30 characters; the service cuts silently, so the plugin fits it itself, counted in UTF-8 bytes. */
     public const DESCRIPTION_MAX_BYTES = 30;
 
+    /**
+     * Name of an account in the Polkurier account book: the column is varchar(10) without strict mode, so the service
+     * cuts a longer name silently and neither validates nor reports it (`docs/api-contracts.md` 7a). Counted in characters.
+     */
+    public const BANK_ACCOUNT_BOOK_NAME_MAX_LENGTH = 10;
+
     public const COMPANY_MAX_LENGTH = 35;
 
     public const PERSON_MAX_LENGTH = 35;

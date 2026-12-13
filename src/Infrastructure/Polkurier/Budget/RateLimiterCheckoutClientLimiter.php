@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Polkurier\Budget;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Port\CheckoutClientLimiter;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -46,7 +47,7 @@ final class RateLimiterCheckoutClientLimiter implements CheckoutClientLimiter
 
     public function tryConsume(): bool
     {
-        if ('mock' === $this->transport) {
+        if (ApiTransport::isSimulated($this->transport)) {
             return true;
         }
 

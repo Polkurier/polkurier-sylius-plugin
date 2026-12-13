@@ -15,8 +15,9 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * Two entry points: present() always gives a message, for the manual button where the admin expects an
  * answer; attention() gives one only for outcomes that need the admin's eye (another number kept, shipment
  * busy, write failed), so a create or a reconciliation is not buried under a routine "number saved" note.
- * Success outcomes are green, harmless refusals are warnings, a failed or busy write is an error; every
- * message that is not a success ends with the correlation id that leads to the log entries. The text
+ * Success outcomes are green, a later order of a shipment with several live orders (ADR-0024 H10) is a note, harmless
+ * refusals are warnings, a failed or busy write is an error; every warning and error ends with the correlation id that
+ * leads to the log entries. The text
  * already stored in Sylius is never quoted: it is free text typed by the shop.
  *
  * @internal
@@ -46,10 +47,11 @@ final class TrackingSyncPresenter
         $type = match ($report->outcome) {
             TrackingSyncOutcome::Written, TrackingSyncOutcome::AlreadySet => 'success',
             TrackingSyncOutcome::Failed, TrackingSyncOutcome::Busy => 'error',
+            TrackingSyncOutcome::Secondary => 'info',
             default => 'warning',
         };
         $message = $this->translator->trans(self::KEY . $report->outcome->value, $parameters, self::DOMAIN);
-        if ('success' !== $type) {
+        if ('success' !== $type && 'info' !== $type) {
             $message .= ' ' . $this->translator->trans(self::KEY . 'correlation', $parameters, self::DOMAIN);
         }
 

@@ -21,6 +21,8 @@
             <index name="polkurier_shipment_status_next_check" columns="status_next_check_at" />
             <!-- The order list's state filter and the dashboard counters (ADR-0018 R9). -->
             <index name="polkurier_shipment_state" columns="state" />
+            <!-- The "due customer e-mails" query reads only recent status changes (ADR-0027). -->
+            <index name="polkurier_shipment_status_changed" columns="status_changed_at" />
         </indexes>
 
         <id name="id" column="id" type="integer">
@@ -88,6 +90,8 @@
         <field name="grossPriceMinor" column="gross_price_minor" type="integer" nullable="true" />
         <field name="unpaidAmountMinor" column="unpaid_amount_minor" type="integer" nullable="true" />
         <field name="paid" column="is_paid" type="boolean" nullable="true" />
+        <!-- ADR-0029: cleaned API text of the last create_order refusal; set by markUnknown()/returnToDraft(), cleared by the next claim or success, kept by release(). Recipient-class data: anonymised by retention. -->
+        <field name="refusalText" column="refusal_text" type="string" length="300" nullable="true" />
         <field name="simulated" column="simulated" type="boolean" nullable="true" />
         <field name="submittedAt" column="submitted_at" type="datetime_immutable" nullable="true" />
         <field name="resolvedAt" column="resolved_at" type="datetime_immutable" nullable="true" />

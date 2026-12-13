@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Form;
 
 use Doctrine\ORM\EntityRepository;
+use Polkurier\SyliusPlugin\Application\Tracking\CustomerOrderTracking;
 use Polkurier\SyliusPlugin\Domain\Shipment\AdditionalService;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodReturn;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodSettlement;
 use Polkurier\SyliusPlugin\Domain\Shipment\DescriptionTemplate;
 use Polkurier\SyliusPlugin\Domain\Shipment\InsuranceDefaultMode;
+use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
 use Polkurier\SyliusPlugin\Domain\Shipment\WeightUnit;
 use Polkurier\SyliusPlugin\Domain\Shipment\WireLimits;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelShippingDefaultsInterface;
@@ -53,6 +55,10 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  *
  * The carrier logos switch (ADR-0020) is the only field that does not feed the drafts: it turns the carrier logo
  * next to Polkurier-mapped shipping methods on the channel's shop shipping step on or off (off by default).
+ *
+ * The customer status e-mails (ADR-0027) are a multiple checkbox choice of the statuses a customer may be e-mailed
+ * about (PolkurierOrderStatus::customerEmailStatuses()); the entity stores their codes, normalises the order and moves
+ * the "since" date only when the list changes. Empty means no e-mail; a forged code is an invalid choice.
  *
  * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
  * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
@@ -156,6 +162,22 @@ final class ShippingDefaultsType extends AbstractType
             'label' => 'polkurier_sylius.form.shipping_defaults.carrier_logos',
             'help' => 'polkurier_sylius.form.shipping_defaults.carrier_logos_help',
             'required' => false,
+        ]);
+        $builder->add('customerTrackingEnabled', CheckboxType::class, [
+            'label' => 'polkurier_sylius.form.shipping_defaults.customer_tracking',
+            'help' => 'polkurier_sylius.form.shipping_defaults.customer_tracking_help',
+            'required' => false,
+        ]);
+        $builder->add('customerStatusEmails', ChoiceType::class, [
+            'label' => 'polkurier_sylius.form.shipping_defaults.customer_status_emails',
+            'help' => 'polkurier_sylius.form.shipping_defaults.customer_status_emails_help',
+            'required' => false,
+            'invalid_message' => 'polkurier_sylius.shipping_defaults.customer_status_emails_invalid',
+            'multiple' => true,
+            'expanded' => true,
+            // The entity stores the status codes, so the choices are the code strings; the label comes from the status key.
+            'choices' => array_map(static fn (PolkurierOrderStatus $status): string => $status->value, PolkurierOrderStatus::customerEmailStatuses()),
+            'choice_label' => static fn (string $code): string => 'polkurier_sylius.form.shipping_defaults.customer_status_email.' . CustomerOrderTracking::statusKey(PolkurierOrderStatus::from($code)),
         ]);
         $this->addCoverAddress($builder, $defaults instanceof ChannelShippingDefaultsInterface ? $defaults->getChannel()?->getId() : null);
 

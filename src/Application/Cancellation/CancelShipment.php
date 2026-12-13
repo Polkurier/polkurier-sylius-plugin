@@ -105,10 +105,9 @@ final class CancelShipment
     private function guardedCancel(int $shipmentId, string $channelCode, string $postedExternalOrderId, bool $confirmed, ?int $adminUserId, array $log): CancelReport
     {
         $now = $this->clock->now();
-        $record = $this->submissions->lookup($shipmentId)->record;
+        $record = $this->submissions->lookupOrder($shipmentId, $postedExternalOrderId);
         if (null === $record ||
-            ShipmentRecord::STATE_CREATED !== $record->effectiveState($now) ||
-            !hash_equals($record->externalOrderId, $postedExternalOrderId)) {
+            ShipmentRecord::STATE_CREATED !== $record->effectiveState($now)) {
             return $this->refused(CancelRefusal::NotCreated, $log);
         }
         $log['environment'] = $record->environment->value;
@@ -198,6 +197,7 @@ final class CancelShipment
             simulated: $record->simulated,
             orderNumber: $target->orderNumber,
             tracking: $tracking,
+            detached: $record->detached,
         );
         $this->logger->info('Polkurier order cancelled.', $this->context($report, $log) + ['tracking' => $tracking?->value]);
 

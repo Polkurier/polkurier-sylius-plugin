@@ -266,6 +266,13 @@ another account of the channel; without a choice the default account applies.
   are verified. The number is stored without spaces, and the account list shows it masked.
 - The default account works like the default sender (ticking **Default account of the channel**).
 
+Since API 1.18.0 Polkurier refuses an order whose cash on delivery is returned to an account whose holder has not
+submitted the ownership statement. The draft then returns to editing and its cash on delivery card shows a **Verify the
+account** button: the page shows the Polkurier statement, after accepting it Polkurier sends an SMS code, and after
+entering the code (and the PIN, if the account requires one) the account is verified. An account not yet in the
+Polkurier account book is added there under its name from this list. The order is then created again, by hand. The
+same can be done in the Polkurier panel (**Settings → Bank accounts**).
+
 ### Label addresses
 
 **Polkurier → Label addresses**. An address printed on the label instead of the sender's real address. **Every shipment
@@ -289,7 +296,7 @@ settled on the standard term and returned by bank transfer, no carrier logos at 
 - **Unit of product weights** — kilograms or grams, in which the shop enters variant weights. A wrong unit multiplies
   or divides the weight of every parcel by 1000.
 - **Cash on delivery settlement term** (**Standard**, **1 business day (surcharge)**, **4 business days (surcharge)**)
-  and **Cash on delivery return method** (**Bank transfer**, **Postal order**, **Money box**). A bank transfer needs a
+  and **Cash on delivery return method** (**Bank transfer**, **Postal order**, **COD balance (money box)**). A bank transfer needs a
   [bank account](#bank-accounts).
 - **Contents description template** — `{number}` inserts the order number. Polish letters are replaced with letters
   without diacritics, other non-ASCII characters are rejected; the description with a nine-digit number must fit in
@@ -300,7 +307,9 @@ settled on the standard term and returned by bank transfer, no carrier logos at 
   Point, which accept the SMS flag but send nothing.
 - **Label address** — a [label address](#label-addresses) of this channel that every draft gets (a paid service).
 - **Carrier logos at checkout** — the only option that concerns the shop, not the draft: turns on the
-  [carrier logo](#carrier-logos-at-checkout) next to the shipping methods on the channel's shipping step. Off by default.
+  [carrier logo](#carrier-logos-at-checkout) next to the shipping methods on the channel's shipping step and order summary. Off by default.
+- **Shipment tracking in the customer account** — shows the customer the status, waybill number and carrier link on the
+  order page; see [Customer shipment tracking](#customer-shipment-tracking). Off by default.
 
 ### Pickup point at checkout
 
@@ -350,6 +359,114 @@ ORLEN Paczka, Geis (also ETL), Raben and Suus. Methods without a mapping and ser
 show no logo. The logos ship with the plugin (`assets:install`, installation step 6) and are loaded from the shop's own
 domain; there is nothing to upload and no CSP change.
 
+The order summary on the last checkout step shows the same logo right after the method name of each shipment (hidden
+there on screens narrower than 576 px, so the name and the pickup point address fit). The customer account order page
+shows no logo: once the order is placed, the method's mapping may have changed and the parcel may have gone with another
+service. A shop theme can hide the logo on the summary by disabling the `polkurier_carrier_logo` hookable under the
+`sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list` hook (`enabled: false`).
+
+### Customer shipment tracking
+
+Once **Shipment tracking in the customer account** is ticked in the channel's [shipping defaults](#shipping-defaults),
+the order page of the customer account shows a "Shipment tracking" block below the shipment list: for every created
+Polkurier order its status (e.g. "In transit", "Delivered"), the waybill number, a "Track shipment" link to the carrier
+page and a "Status as of ..." line with the time of the last check (a delivered parcel also shows the delivery date).
+The option is **off by default**, also after an update; a channel without shipping defaults shows nothing.
+
+The customer **never sees**: the Polkurier order number, price, service, environment (sandbox) or recipient data; the
+raw status code never reaches the HTML (a code the plugin does not know is shown as "In progress"). Simulated orders
+(`mock` transport), cancelled orders and orders replaced by a newer one are not shown either. For a parcel not checked
+yet the block shows "Being prepared for dispatch" plus the number and link, if they exist.
+
+- **Needs the status cron** [`polkurier:shipments:sync-statuses`](#automatic-order-status-checks): the customer page
+  never calls the Polkurier API, it reads the last stored state. Without the cron the customer sees an out-of-date
+  status (softened by the "Status as of ..." line and the carrier link).
+- **The link reveals the carrier** (the carrier's page, with the waybill number as its only parameter and no personal
+  data). It opens in a new tab without a referrer, because the account URL holds the order number. `https` only; a link
+  to a page that asks for a login (Suus, `portal.suus.com`) is hidden and the waybill number stays.
+- **Guests are not covered**: Sylius has no shipment page for guest orders.
+- **Cost**: one extra indexed SQL query per account order page (also with the option off), whatever the number of
+  shipments; none at checkout.
+- **The Twig function `polkurier_sylius_order_tracking(order)` does not check who owns the order** — Sylius authorizes
+  the page. Use it only on pages Sylius has already authorized for the customer (the account order page, an e-mail to
+  the order's customer); never for an order picked by a request parameter.
+- **Headless and themes**: the block is the hookable `polkurier_tracking` under the hook
+  `sylius_shop.account.order.show.content.main.summary.statuses.shipments`. A theme that overrides the shipments card or
+  a headless shop does not get the block without its own template; a theme can disable it (`enabled: false`).
+
+#### Waybill numbers and links in the shipment e-mail
+
+The plugin does not override Sylius e-mail templates. A shop that wants waybill numbers and links in the "shipment
+sent" e-mail includes the ready fragment in its own overridden `shipmentConfirmation.html.twig` (usually
+`templates/bundles/SyliusCoreBundle/Email/shipmentConfirmation.html.twig`), inside the `content` block:
+
+```twig
+{% block content %}
+    {# ...the Sylius e-mail content... #}
+    {% include '@PolkurierSyliusPlugin/shop/email/_tracking.html.twig' with {order: order, shipment: shipment, localeCode: localeCode} only %}
+{% endblock %}
+```
+
+The fragment shows only waybill numbers and carrier links (no status, which is out of date the moment the parcel is
+sent), uses inline styles and prints nothing when the channel has tracking off or there is no number or link.
+`shipment` narrows the list to the shipment being sent (without it every shipment of the order is listed), `localeCode`
+picks the label language. The data comes from the same read as the account page, so the same rule applies: only for the
+order's customer.
+
+### Shipment status e-mail
+
+In the channel's [shipping defaults](#shipping-defaults) the field **Customer e-mail about the shipment status** picks
+the statuses the customer is e-mailed about: **In transit**, **Delivered**, **Delivery problem**, **Returned to
+sender**. Nothing is chosen by default, also after an upgrade; a channel without shipping defaults sends nothing.
+
+The e-mail holds a sentence about the status with the Sylius order number, the waybill number, a "Track shipment" link to
+the carrier (the same rules as on the customer account: `https` only, no pages that need a login) and, on delivery, the
+delivery date. It never holds the Polkurier order number, price, service, environment or any address. The language
+follows the order (`localeCode`); the plugin ships Polish and English texts.
+
+- **The status cron sends it**: [`polkurier:shipments:sync-statuses`](#automatic-order-status-checks), after the status
+  checks, in the same run. The manual "Refresh status" in the admin sends nothing; the e-mail goes out with the next cron
+  run. No cron, no e-mails.
+- **Once per parcel and status.** Every Polkurier order (an additional parcel too) gets its own e-mail with its own
+  waybill number; after "Delivered" or "Returned to sender" nothing more is sent for that parcel. A status that comes
+  back (e.g. "In transit" after "Delivery problem") does not repeat the e-mail.
+- **No backlog.** Only status changes observed after the status list was saved and no older than 48 hours are sent, for
+  orders of the last 60 days. Turning the feature on therefore sends nothing about earlier shipments, and every change of
+  the status list starts counting again.
+- **A failed send** (SMTP, template error) does not change the result or the exit code of the sync. The e-mail is retried
+  in the following runs, up to 3 attempts in total; three failures in a row end the sending for that run. A process
+  killed while sending loses that one e-mail — the plugin prefers no notification to a duplicate.
+- **Simulated orders** (`mock` transport) never get e-mails; sandbox orders are treated like any other order.
+- **Guests get the e-mail too**: the recipient is the order's customer address, as in Sylius e-mails. The address never
+  reaches the logs, the send log or the command output.
+- **Admin**: the status card of the Polkurier order page shows "Customer notified" with the status, outcome and date of
+  each e-mail. The send log (`polkurier_status_email`) holds no personal data; entries older than 90 days are deleted on
+  every run.
+- **"In transit" and the Sylius "shipment shipped" e-mail.** Sylius sends its own e-mail when a shipment is marked as
+  shipped; a shop that does not want two e-mails leaves "In transit" unticked. The plugin never changes the Sylius
+  shipment state.
+- **Copies of the production database.** An environment with a copy of the database, a real `MAILER_DSN` and the cron on
+  will e-mail real customers (like any Sylius e-mail); the 48-hour window limits the scale. Set
+  `MAILER_DSN=null://null` there or disable the e-mail as below.
+
+The plugin registers the Sylius e-mail `polkurier_shipment_status` with the template
+`@PolkurierSyliusPlugin/shop/email/shipment_status.html.twig`. A shop can disable it, point to its own template or
+override the file in `templates/bundles/PolkurierSyliusPlugin/shop/email/shipment_status.html.twig`:
+
+```yaml
+# config/packages/sylius_mailer.yaml
+sylius_mailer:
+    emails:
+        polkurier_shipment_status:
+            enabled: false                                   # nothing is sent or marked as sent
+            # template: 'email/polkurier_shipment_status.html.twig'
+```
+
+The template gets the variables `order`, `shipment` (may be `null`), `channel`, `localeCode`, `status` (enum
+`PolkurierOrderStatus`), `statusKey` (`in_transit`, `delivered`, `exception`, `returned`) and `tracking` (`waybills`,
+`trackingUrl` — already checked for the customer, `deliveredAt`). It extends `@SyliusCore/Email/layout.html.twig`, and
+every translation gets `localeCode`, because the e-mail is rendered from the cron without an HTTP request.
+
 ### Automatic order status checks
 
 The status of created orders (and the waybill number, if Polkurier assigns it later) is checked by the command
@@ -365,7 +482,10 @@ The status of created orders (and the waybill number, if Polkurier assigns it la
   and sends at most `status_sync.requests_per_minute` requests per minute. A second run started while the
   first is in progress ends immediately. On the `mock` transport the command checks only simulated orders, with no network traffic.
 - A 429 response or five consecutive connection errors pause calls to the given API host until the end of the run;
-  an authentication error pauses the given channel and environment (check the account credentials in the panel).
+  an authentication error pauses the given channel and environment (check the account credentials in the panel). Orders
+  of a paused host or channel do not take the places of the others: the run fetches further orders of the other
+  channels and environments instead, so the "Due" counter may then exceed `batch_limit`. Code `3` in every run for the
+  same channel usually means wrong account credentials of that channel.
 - The `status_sync.time_limit` setting accepts 10–3600 s, while the `--time-limit` option accepts 1–3600 s.
 - Options: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=CODE`, `--environment=sandbox|production`,
   `--dry-run` (only counts the orders to check per channel and environment; no API calls and no writes).
@@ -383,6 +503,25 @@ The status of created orders (and the waybill number, if Polkurier assigns it la
   in the shop application's schedule (requires `symfony/scheduler` and a running `messenger:consume`). The plugin does not
   register a schedule of its own. `RunCommandMessage` throws by default on a non-zero exit code, also on `3`; if a
   stopped host should not fail the message, use `new RunCommandMessage('…', throwOnFailure: false)`.
+
+#### Capacity
+
+One run checks at most `P = min(batch_limit, time_limit × requests_per_minute / 60)` orders, and per hour
+`P × 60 / cron interval in minutes`. An order delivered after T days costs about `24 × T + 3` checks (an undelivered
+one up to about 200 within 45 days), so keep about 30% headroom:
+
+| Settings | Checks per hour | New orders per day (delivery in 2 days) |
+|---|---|---|
+| cron every 15 min, `batch_limit` 200 (default) | 800 | about 375 |
+| cron every 5 min, `batch_limit` 200 | 2400 | about 1100 |
+| cron every 5 min, `batch_limit` 500, `requests_per_minute` 125, `time_limit` 240 | 6000 | about 2800 |
+
+When capacity runs short, raise in this order: `batch_limit` (up to `time_limit × requests_per_minute / 60`), the cron
+frequency, and only then `requests_per_minute` — the Polkurier limit is counted per IP address of the shop, shared with
+the panel and the checkout. `polkurier:shipments:sync-statuses --dry-run --limit=1000` shows the size of the queue.
+`polkurier:diagnose` warns (`status_sync.backlog`) when orders have waited for their check for more than 3 hours or
+when the last three runs ended at their time limit with orders left unchecked; the same check and the "Not reached"
+column (orders listed by a run that it did not get to before its time limit) are on the "Integration health" page.
 
 ### Installation settings
 
@@ -407,7 +546,7 @@ polkurier_sylius:
     status_sync:                  # the polkurier:shipments:sync-statuses command (cron)
         enabled: true             # false: the command does nothing; manual refresh in the panel keeps working
         requests_per_minute: 60   # 1–250; together with rate_limit at most half of the limit: rpm × interval ≤ 30 × limit
-        batch_limit: 100          # orders per run, 1–1000 (default --limit)
+        batch_limit: 200          # orders per run, 1–1000 (default --limit)
         time_limit: 240           # s, 10–3600 (default --time-limit); shorter than the cron interval
     checkout:                     # API calls from the shop checkout (pickup point, map token)
         timeouts:
@@ -429,6 +568,11 @@ polkurier_sylius:
         stale_after: 86400        # s, 60–2592000; after this time the panel asks to refresh the list
     pickup_windows:
         auto_fetch: true          # the shipment draft fetches courier pickup hours itself when opened (cache 30 min, 300 s pause after a failure); false: only the "Fetch pickup windows" button
+    update_check:
+        enabled: true             # notice about a newer plugin release (Packagist, at most once per 12 h); false: no traffic to repo.packagist.org
+    bulk:
+        max_shipments: 50         # 1–200; most shipments on the "Bulk shipping" page and order numbers in one combined label
+        time_budget: 30           # s, 10–300; after this a bulk run starts no further order (the one in flight finishes, up to timeouts.total)
     additional_point_services: {} # recipient point services outside the built-in table: {SERVICE_CODE: MAP_PROVIDER}
     default_urls:                 # proposed profile URLs; allowed only with the same scheme and port
         sandbox: 'https://api-sandbox.polkurier.pl'
@@ -500,6 +644,13 @@ configuration, fix both places.
   (map tiles), Google Fonts (the font) and `www.polkurier.pl` (icons). Take this into account in the shop's privacy
   policy. The host list describes the map widget as of November 2026 and may change on the Polkurier side.
   Before the click the checkout page connects to none of these hosts.
+- **Notice about a newer plugin release** (`update_check.enabled`, default `true`): when a shipment draft is opened, the
+  panel asks Packagist in the background (`https://repo.packagist.org/p2/polkurier/sylius-plugin.json`, a plain GET
+  without any shop data, fixed `User-Agent`) and shows a notice when a newer release exists; the result is cached
+  (12 h after a success, 1 h after a failure), and the draft page and "Integration health" read the cache only. With the
+  `http` transport the server must therefore be able to reach `repo.packagist.org:443` (HTTPS) — allow that host in the
+  outbound firewall or disable the feature. Versions other than stable `X.Y.Z` (a branch, a pre-release, the development
+  repository) are not checked; the `mock` transport sends nothing.
 - **Logs** go to the Monolog channel `polkurier` and contain no logins, tokens or recipient data.
   An error shown in the panel has a correlation ID that finds the entry in the log.
 - **Symfony profiler:** in an environment with the profiler enabled (`dev`, sometimes staging) form data, including the typed
@@ -516,8 +667,9 @@ configuration, fix both places.
 ## Working with shipments
 
 The administrator performs all actions on the Sylius order page, in the shipment card. Every Sylius shipment has its
-own draft and its own Polkurier order; an order with several shipments therefore has several independent drafts,
-and every created shipment has its own label button. Creating, cancelling, downloading a label and refreshing the
+own draft and at least one Polkurier order (more are created by an [additional parcel](#working-with-shipments),
+step 11); an order with several shipments therefore has several independent drafts, and every created
+Polkurier order has its own label button. Creating, cancelling, downloading a label and refreshing the
 status are separate, explicit actions (POST forms with a CSRF token); an order is not created by itself after the order is placed.
 Displaying the draft page or the order page creates or changes nothing in Polkurier — the exception is the
 automatic fetching of courier pickup hours when a draft is opened (`pickup_windows.auto_fetch`, read-only).
@@ -585,14 +737,122 @@ attributed to the Sylius plugin in Polkurier.
    still active ("Save the decision"). A wrong choice will make the shipment diverge from Polkurier.
 10. **Order cancelled in Polkurier.** Status `A` detected on refresh is moved to the history with the button
     **Move to history and return to draft** (without an API call); details in the section on automatic status checks.
+11. **Additional parcel.** When a shipment already has a created order and one more parcel must be sent (a forgotten
+    item, a second box, an exchange), click **Send an additional parcel** on the order page. The Polkurier API cannot
+    add a parcel to an existing order, so a separate order is created, **paid separately**; the number of orders of
+    one shipment is not limited. Two explicit steps protect against creating them by accident:
+    1. **Preparation.** The **Send an additional parcel** page shows the order that stays active (its label, status
+       and cancellation keep working on its page) and the consequences. After ticking "I understand that a separate,
+       billed order will be created and the current one stays active." and clicking **Prepare the additional parcel**
+       (POST, CSRF, no API call) the plugin detaches the existing order from the draft and opens a new shipment
+       draft. Available only for an order in the "Created" state: uncertain states (steps 8 and 9) must be settled
+       first, and an order cancelled in Polkurier moved to the history (step 10). With `order_submission.enabled: false`
+       the preparation is refused. Detaching cannot be undone; it is recorded in the operation log.
+    2. **Creation.** The new draft keeps the choice whether to order a courier, but the pickup day must be chosen again.
+       You edit and create the draft as usual (steps 2–4), but the confirmation page lists the live
+       orders of the shipment and requires ticking "I confirm creating an additional order next to the ones listed.".
+       The confirmation is bound to that set of orders: an old form does not create an order after the set changed. When
+       the request is identical to a live order, the page shows a red warning (no block).
+
+    The new draft inherits the sender, recipient override, pickup point, service, address on the label, additional
+    services, carrier fields and description. **Reset** are: parcels (fill them in again), cash on delivery with its
+    bank account, insurance and courier pickup. Cash on delivery is **off** by default and, once switched on by hand,
+    requires an amount. Insurance of the "order value" is skipped with a warning (a fixed amount works as before).
+
+    The first order stays active: it has its own page (**Other orders of this shipment** → **Open**) with label,
+    status and cancellation; the status cron refreshes every live order with a separate `get_orders`. The tracking
+    field of the Sylius shipment (`tracking`) keeps the number of the oldest live, non-simulated order and is not
+    promoted after that order is cancelled; the numbers of the other orders are visible in the panel (state "other
+    number"), and the customer gets them only through [tracking in the customer account](#tracking-in-the-customer-account)
+    if you enable it.
+
+    Alternative when the carrier has **not yet picked up** the shipment: cancel the order (step 7) and send it again with
+    several parcels in one draft (**Add parcel**) — one order, one fee.
 
 The list of API call attempts per shipment: **Polkurier → Operation log** ([Diagnostics](#diagnostics)). Actions on a
 shipment require the administrator role; the scope of permissions: [Compatibility policy](#compatibility-policy).
 
+### Quick action on the order list
+
+On **Sales → Orders** (and on the order list of a customer) every order with a shipment worth opening has a truck icon
+in the actions column. It leads to the Polkurier shipment page: the draft or the order (ADR-0026).
+
+- The icon colour is the state: green — order created (also an additional parcel draft next to live orders), azure —
+  operation in progress, orange — uncertain outcome, red — unreadable state, grey — draft. The tooltip shows the state,
+  the order number, the number of additional orders ("+N more") and the simulation marker.
+- The draft icon appears when the order and the shipment allow creating an order (the same states as on the order
+  page) **and** the shipping method is mapped to a service in the order's channel or a draft already exists. Open the
+  shipment of an unmapped method (service chosen in the draft) from the order page.
+- The order icon is always shown, whatever the Sylius states. Cancelled orders without a Polkurier order and orders
+  without a shipment have no icon.
+- An order with several shipments gets a menu with an entry per shipment.
+- The list creates nothing and calls no API: it is only a link. The state of all rows of a page comes from one SQL
+  query.
+
+To remove the action from the list (e.g. with a custom order grid or renamed Sylius tables), add a grid mutator to the
+shop (the bulk action "Polkurier: ship selected" is removed the same way:
+`removeAction(OrderListShipmentActionMutator::BULK_ACTION, 'bulk')`):
+
+```php
+use Polkurier\SyliusPlugin\Sylius\Admin\Grid\OrderListShipmentActionMutator;
+use Sylius\Component\Grid\Attribute\AsGridMutator;
+use Sylius\Component\Grid\Builder\GridBuilderInterface;
+use Sylius\Component\Grid\Mutator\GridMutatorInterface;
+
+#[AsGridMutator(grid: 'sylius_admin_order')]
+final class RemovePolkurierOrderListAction implements GridMutatorInterface
+{
+    public function __invoke(GridBuilderInterface $gridBuilder): void
+    {
+        $gridBuilder->removeAction(OrderListShipmentActionMutator::ACTION, 'item');
+    }
+}
+```
+
+### Bulk shipping
+
+On **Sales → Orders** tick the orders (checkboxes in the first column, also "select all") and click **Polkurier: ship
+selected**. The **Bulk shipping** page opens (ADR-0028): review, confirmation and result in one place.
+
+On the order list the plugin lets the column headers wrap so the extra checkbox column fits.
+
+- The page writes nothing and calls no API. Rows are grouped per channel, with an environment and account banner;
+  each shows a summary of the order (service, recipient city and country, parcels, cash on delivery, insurance, pickup).
+- Row kinds: **ready** (ticked), **ready with warnings** (tick deliberately), **incomplete** (draft errors, link to the
+  draft), **single only** (unpaid without cash on delivery, shipment already sent, an additional order next to live
+  ones — they need the acknowledgement on the draft page), **created**, **pending or uncertain**, **not applicable**
+  (no service mapping, Sylius states that close the draft). The courier pickup is set in each draft; a draft without a
+  required pickup date is "incomplete". After fixing a draft, the **Back to bulk shipping** button on the draft page
+  returns to the same selection (remembered in the session as ids only).
+- **Ship selected** creates the orders one after another, the same way as the single button (same locks, request
+  fingerprint and account check). A refused or rejected row does not stop the others. An uncertain outcome, a timeout,
+  a 5xx error or the rate limit (429) stops the run; an authentication or configuration error skips the further rows of
+  that channel; a refusal caused by the cash-on-delivery payout account skips the further cash-on-delivery rows of that
+  channel. The run never retries an uncertain outcome — resolve it on the shipment page (section "Check in Polkurier").
+- After `bulk.time_budget` seconds (default 30) the run starts no further order; the rest stays "not started" with a
+  **Ship the rest** button. One selection covers at most `bulk.max_shipments` shipments (default 50, one list page). The
+  waybill number goes into the Sylius shipment as with a single order.
+- **Labels:** the labels section gives one merged PDF per Polkurier account for orders that are created, have a waybill
+  and are not cancelled. The page shows how many orders and parcels the file should contain. Polkurier may silently
+  leave out an order without a label (e.g. a waybill deleted at the carrier) and orders the pages by carrier, not by
+  selection — compare the number of labels with the number of parcels. When any selected order cannot be fetched, the
+  plugin refuses the whole file instead of leaving it out silently. Labels of selected orders are also available from
+  **Polkurier → Polkurier shipments** (action **Polkurier: labels of selected**).
+- **Server timeouts:** one "Ship selected" request lasts up to `bulk.time_budget` plus the time of the last order (up to
+  `timeouts.total`, default 30 s), i.e. about 60 s with the defaults. The proxy timeout (nginx `fastcgi_read_timeout`,
+  load balancer) and PHP-FPM (`request_terminate_timeout`) must be longer — otherwise the browser shows an error and the
+  interrupted order is left in an uncertain state. With shorter limits lower `bulk.time_budget`.
+- The review page builds the draft of every shipment: with 50 shipments that is a few hundred SQL queries, a few seconds.
+
+Removing the bulk action from the order list — a grid mutator as in "Quick action on the order list"
+(`removeAction(OrderListShipmentActionMutator::BULK_ACTION, 'bulk')`); from the shipments list — a mutator of the grid
+`polkurier_sylius_admin_polkurier_shipment` (`removeAction(PolkurierShipmentGrid::BULK_ACTION, 'bulk')`).
+
 ### Polkurier shipments list
 
-**Polkurier → Polkurier shipments** is a read-only overview of the Polkurier shipments of all channels (newest first).
-Actions are done on the shipment page, which the order number in the list links to.
+**Polkurier → Polkurier shipments** is an overview of the Polkurier shipments of all channels (newest first). Actions
+are done on the shipment page, which the order number in the list links to; the only action on the list is the
+combined label of the selected orders ("Bulk shipping").
 
 - Columns: channel, environment, **State**, **Polkurier order number**, waybills, **Polkurier status**, last and next
   status check, and **Simulated** (a shipment from the `mock` transport).
@@ -600,6 +860,8 @@ Actions are done on the shipment page, which the order number in the list links 
   what to do in the uncertain states — steps 8 and 9 above.
 - Filters: channel, environment, state, Polkurier status, simulated, creation date range, **Order number** and
   **Polkurier order number**. Both numbers match only the exact value, not a fragment.
+- Every order is its own row: a shipment with an additional parcel has several rows with the same order number
+  (a detached order opens its own page, step 11).
 - The list does not show recipient data.
 
 ## Going to production
@@ -654,7 +916,7 @@ In the **Polkurier** section of the Sylius panel:
 - **Operation log** — a read-only list of API call attempts per shipment (operation, result, error category,
   codes, `correlation_id`), without personal data and without free text from the API response;
 - **Integration health** — a summary view: transport (`mock` / `http`), environment and account per channel, the last
-  status synchronisation run, paused API hosts;
+  status synchronisation run, paused API hosts, the notice about a newer plugin release;
 - **Polkurier shipments** — an overview of Polkurier shipments with their state and status
   ([Polkurier shipments list](#polkurier-shipments-list)).
 
@@ -665,7 +927,7 @@ Run the commands as the application user (like `www-data`); messages and logs ar
 | Command | Purpose |
 |---|---|
 | `polkurier:shipments:sync-statuses` | checking order statuses from cron (options and exit codes: [Automatic order status checks](#automatic-order-status-checks)) |
-| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty), the payment methods marked as cash on delivery in each channel (`cod.<CHANNEL>`, a warning when there are none) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors; with `--fail-on-warning` also on warnings (an "unknown" result does not count). On a fresh installation, before the first `sync-statuses` run, the status sync check is a warning |
+| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty), the payment methods marked as cash on delivery in each channel (`cod.<CHANNEL>`, a warning when there are none) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors; with `--fail-on-warning` also on warnings (an "unknown" result does not count). On a fresh installation, before the first `sync-statuses` run, the status sync check is a warning; a status sync backlog (`status_sync.backlog`, see "Capacity") is also a warning. The `plugin.version` check reports the installed and the latest known version from the cache (no network traffic) and is always OK, so it never breaks `--fail-on-warning` |
 | `polkurier:connection:test --channel=CODE [--environment=sandbox\|production]` | a connection test of the channel's saved profile (`heartbeat`, `test_auth_api` — read-only); without `--environment` the channel's active environment. On the `mock` transport the result is marked as a simulation. Exit code `0` (success), `1` (test failed), `2` (invalid options, unknown channel or a channel without Polkurier settings) |
 | `polkurier:retention:purge [--days=N] [--dry-run]` | retention of recipient data and read attempts (see [Data retention](#data-retention)) |
 | `polkurier:encryption:rotate-key --new-key=PATH [--dry-run]` | re-encrypting the tokens with a new key (see [Encryption key and rotation](#encryption-key-and-rotation)) |
@@ -708,23 +970,29 @@ A log entry contains the operation, channel, environment and error category, but
 
 ### Data retention
 
-Orders remember recipient data (the request snapshot, an overridden address, the recipient fingerprint), and every API operation leaves
-a row in `polkurier_shipment_attempt`. `polkurier:retention:purge` removes them after the retention period:
+Orders remember recipient data (the request snapshot, an overridden address, the recipient fingerprint), and every API operation
+started from the panel or by a submission leaves a row in `polkurier_shipment_attempt` (the automatic status checks of the cron
+write no row). `polkurier:retention:purge` removes them after the retention period:
 
-- **anonymises** orders finished more than N days ago — cancelled ones (counted from the cancellation) and created ones with a
-  final status whose statuses are no longer checked (counted from the last status change); the link to the shipment,
-  the order number and the status stay; an order cancelled in Polkurier (status `A`) that awaits acknowledgement in the
-  panel loses only the request snapshot, the overridden address stays for re-shipping;
+- **anonymises** orders nobody handles or checks for more than N days — cancelled ones (counted from the cancellation),
+  created ones with a final status (counted from the last status change) and other created ones whose status was not
+  checked for the whole period (counted from the last check, without one from the creation of the order); a created
+  order qualifies when no check is scheduled or the scheduled check is overdue by more than N days, so retention also
+  works without the status cron; the link to the shipment, the order number and the status stay; an order cancelled in
+  Polkurier (status `A`) that awaits acknowledgement in the panel loses only the request snapshot, the overridden
+  address stays for re-shipping until someone acknowledges it;
+- **clears the overridden recipient address and the recipient fingerprint of a draft** not changed for more than N days
+  (counted from the last save); the draft, parcels, sender, description and pickup point stay, and the draft page shows
+  the address of the order again;
 - **deletes** read attempts (`status_sync`, `get_orders`, `get_label`) older than N days, except attempts of orders
   that are still open;
-- **never touches** the attempts `create`, `cancel`, `release` and `resolve`, drafts, or shipments in the sending,
-  uncertain, cancelling or uncertain-cancelling state.
+- **never touches** the attempts `create`, `cancel`, `release` and `resolve`, shipments in the sending, uncertain,
+  cancelling or uncertain-cancelling state, or the content description and the additional carrier fields.
 
 The history of cancelled orders keeps neither the snapshot nor the overridden address from the moment of cancellation.
-The overridden address of a draft (also a draft restored after a cancellation) is working data of the order — it stays
-together with the Sylius order.
 
-N is `--days` (90 by default, range 30–3650); the work goes in batches of 500 rows. `--dry-run` only counts.
+N is `--days` (90 by default, range 30–3650); the work goes in batches of 500 rows with a short pause after every full
+batch. `--dry-run` only counts.
 Exit code `0` (success), `1` (the database rejected a step — the counters include batches committed earlier, details
 in the `polkurier` channel log), `2` (invalid `--days`). An example of a once-a-day cron:
 

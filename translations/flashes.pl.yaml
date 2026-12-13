@@ -85,12 +85,41 @@ polkurier_sylius:
         not_sent: 'Zlecenie nie zostało utworzone: żądanie nie opuściło wtyczki. Możesz spróbować ponownie.'
         rejected: 'Polkurier odrzucił Zlecenie. Popraw szkic i spróbuj ponownie.'
         rejected_fields: 'Polkurier odrzucił Zlecenie. Pola do poprawy: %fields%.'
+        rejected_fields_incomplete: 'Lista pól może być niepełna — przeczytaj treść odpowiedzi Polkurier w szkicu.'
+        rejected_bank_account_not_verified: 'Polkurier odrzucił Zlecenie: rachunek do zwrotu pobrania nie jest zweryfikowany. Zweryfikuj rachunek przyciskiem „Zweryfikuj rachunek” na stronie szkicu albo złóż oświadczenie o posiadaczu rachunku w panelu Polkurier (Ustawienia → Konta bankowe), a potem utwórz Zlecenie ponownie.'
+        rejected_bank_account_not_verified_accounts: 'Polkurier odrzucił Zlecenie: rachunek do zwrotu pobrania nie jest zweryfikowany (%accounts%). Zweryfikuj rachunek przyciskiem „Zweryfikuj rachunek” na stronie szkicu albo złóż oświadczenie o posiadaczu rachunku w panelu Polkurier (Ustawienia → Konta bankowe), a potem utwórz Zlecenie ponownie.'
+        rejected_bank_account_required: 'Polkurier odrzucił Zlecenie: zwrot pobrania na saldo pobrań (skarbonkę) wymaga rachunku bankowego w Polkurier. Dodaj rachunek w panelu Polkurier (Ustawienia → Konta bankowe) i utwórz Zlecenie ponownie.'
         unknown: 'Zlecenie mogło zostać utworzone w Polkurier. Nie twórz go ponownie: przesyłka jest zablokowana do czasu sprawdzenia wyniku w Polkurier.'
+        unknown_carrier: 'Polkurier nie zapisał Zlecenia i nic nie pobrał, ale przewoźnik mógł zarejestrować przesyłkę. Nie twórz Zlecenia ponownie: przesyłka jest zablokowana, a sprawdzenie w Polkurier jej nie znajdzie. Sprawdź przesyłkę u przewoźnika lub w Polkurier.'
+        unknown_outcome: 'Wynik nieznany: Zlecenie mogło powstać w Polkurier. Nie twórz go ponownie: przesyłka jest zablokowana. Sprawdź Zlecenie na stronie przesyłki; jeśli go tam nie ma, przesyłka może nadal istnieć u przewoźnika — skontaktuj się z Polkurier.'
+        rejected_reason:
+            postcode_unknown:
+                sender: 'Polkurier odrzucił Zlecenie: kod pocztowy nadawcy nie występuje w bazie kodów. Popraw go w szkicu.'
+                recipient: 'Polkurier odrzucił Zlecenie: kod pocztowy odbiorcy nie występuje w bazie kodów. Popraw go w szkicu.'
+                any: 'Polkurier odrzucił Zlecenie: kod pocztowy nie występuje w bazie kodów. Popraw kod pocztowy nadawcy lub odbiorcy w szkicu.'
+            city_postcode_mismatch:
+                sender: 'Polkurier odrzucił Zlecenie: miejscowość nadawcy nie pasuje do kodu pocztowego. Popraw ją w szkicu.'
+                recipient: 'Polkurier odrzucił Zlecenie: miejscowość odbiorcy nie pasuje do kodu pocztowego. Popraw ją w szkicu.'
+                any: 'Polkurier odrzucił Zlecenie: miejscowość nie pasuje do kodu pocztowego. Popraw miejscowość lub kod pocztowy nadawcy albo odbiorcy w szkicu.'
+            insufficient_funds:
+                any: 'Polkurier odrzucił Zlecenie: saldo konta jest niższe niż cena brutto tej przesyłki (orientacyjnie: wycena w szkicu). Nic nie pobrano ani nie zarezerwowano. Doładuj konto w panelu Polkurier i utwórz Zlecenie ponownie.'
+            carrier_unavailable:
+                any: 'Polkurier odrzucił Zlecenie: wybrana usługa przewoźnika jest niedostępna dla tego konta. Odśwież listę usług kanału, popraw mapowanie metody dostawy albo zmień usługę w szkicu i utwórz Zlecenie ponownie.'
+            order_valuation_failed:
+                any: 'Polkurier odrzucił Zlecenie: nie udało się wycenić przesyłki. Ponowienie nie utworzy drugiego Zlecenia. Spróbuj później; jeśli błąd się powtarza, zmień parametry przesyłki w szkicu lub skontaktuj się z Polkurier.'
+            multi_pickup_unavailable:
+                any: 'Polkurier odrzucił Zlecenie: zbiorczy podjazd kuriera jest niedostępny dla tej przesyłki. Wtyczka go nie zamawia, więc sprawdź rozszerzenia sklepu, które zmieniają żądanie.'
+            cod_required:
+                any: 'Polkurier odrzucił Zlecenie: konto obsługuje tylko przesyłki za pobraniem, a kwota pobrania jest niższa niż cena brutto przesyłki. Ustaw w szkicu pobranie co najmniej równe tej cenie (orientacyjnie: wycena w szkicu) i utwórz Zlecenie ponownie.'
+            account_blocked:
+                any: 'Polkurier odrzucił Zlecenie: konto jest zablokowane dla nowych Zleceń (np. niezweryfikowane dane kontaktowe, wniosek o dezaktywację, blokada weryfikacyjna). Nic nie zapisano. Szczegóły są w treści odpowiedzi Polkurier w szkicu; wyjaśnij sprawę w panelu Polkurier.'
+            additional_service_unavailable:
+                any: 'Polkurier odrzucił Zlecenie: dostawa weekendowa jest niedostępna. Można ją zamówić tylko do Paczkomatu InPost, od czwartku 18:00 do piątku wieczorem. Nic nie zapisano. Wyłącz tę usługę w szkicu albo utwórz Zlecenie w tym oknie.'
+        unknown_text_on_page: 'Treść odpowiedzi Polkurier jest na stronie przesyłki.'
         correlation: 'Identyfikator korelacji: %id%.'
         hint:
             sms_phone: 'Powiadomienie SMS wymaga polskiego numeru komórkowego odbiorcy.'
-            code_23: 'Dostawę weekendową można zamówić tylko do Paczkomatu InPost, od czwartku 18:00 do piątku 18:00.'
-            code_26: 'Przewoźnik wymaga spełnienia zabezpieczenia transportu zewnętrznego (Raben).'
+            code_26: 'Raben nie przyjął typu zabezpieczenia towaru. Odśwież listę przewoźników i wybierz typ ponownie.'
         refused:
             disabled: 'Tworzenie Zleceń Polkurier jest wyłączone w konfiguracji wtyczki.'
             busy: 'To Zlecenie jest właśnie tworzone innym żądaniem. Poczekaj chwilę i odśwież stronę.'
@@ -105,6 +134,59 @@ polkurier_sylius:
             conflict: 'Przesyłka zmieniła się lub została zajęta w międzyczasie. Odśwież stronę.'
             shipped_not_acknowledged: 'Przesyłka Sylius jest już oznaczona jako wysłana. Potwierdź, że paczka nie została nadana inną drogą, i utwórz Zlecenie ponownie.'
             unpaid_not_acknowledged: 'Zamówienie nie jest opłacone, a Zlecenie nie ma pobrania. Potwierdź na stronie potwierdzenia, że kurier nie pobierze należności, albo włącz pobranie w szkicu.'
+            additional_not_acknowledged: 'Ta przesyłka ma już inne aktywne Zlecenia Polkurier, a potwierdzenie nie dotyczyło dodatkowego Zlecenia przy dokładnie tych Zleceniach (np. formularz otwarty przed odłączeniem). Otwórz stronę potwierdzenia ponownie.'
+    bank_verification:
+        simulated: 'Symulacja transportu testowego (mock); nic nie wysłano do Polkurier.'
+        correlation: 'Identyfikator korelacji: %id%.'
+        begin:
+            ready: 'Przeczytaj oświadczenie o posiadaczu rachunku i zaakceptuj je, aby otrzymać kod.'
+            resumed: 'Weryfikacja trwa dalej. Jeśli kod został już wysłany, wpisz go — nowy SMS nie zostanie wysłany.'
+            already_verified: 'Rachunek zweryfikowany — możesz ponownie utworzyć Zlecenie.'
+            already_verified_bank_account: 'Rachunek jest już zweryfikowany w Polkurier.'
+            feature_off: 'Polkurier nie obsługuje teraz weryfikacji rachunków przez API. Zweryfikuj rachunek w panelu Polkurier (Ustawienia → Konta bankowe).'
+            feature_off_bank_account: 'Polkurier nie wymaga obecnie weryfikacji rachunku.'
+            no_refusal: 'Ostatnia próba utworzenia Zlecenia nie została odrzucona z powodu niezweryfikowanego rachunku. Nie ma czego weryfikować.'
+            profile_changed: 'Konto Polkurier tego kanału zmieniło się od odrzucenia Zlecenia. Utwórz Zlecenie ponownie.'
+            configuration: 'Połączenie Polkurier tego kanału nie nadaje się do użycia.'
+            failed: 'Nie udało się rozpocząć weryfikacji rachunku. Spróbuj ponownie.'
+        send:
+            sent: 'Kod potwierdzający został wysłany.'
+            resent: 'Kod potwierdzający został wysłany ponownie.'
+            already_sent: 'Kod został już wysłany i jest nadal ważny. Wpisz go poniżej.'
+            not_accepted: 'Zaznacz akceptację oświadczenia, aby otrzymać kod.'
+            too_soon: 'Kod można wysłać ponownie dopiero po minucie od poprzedniego.'
+            limit_reached: 'Wykorzystano limit wysyłek kodu. Rozpocznij weryfikację ponownie później.'
+            busy: 'Kod jest właśnie wysyłany innym żądaniem. Poczekaj chwilę.'
+            flow_invalid: 'Weryfikacja wygasła albo dotyczy innego rachunku lub konta. Rozpocznij ją ponownie ze strony szkicu.'
+            flow_invalid_bank_account: 'Weryfikacja wygasła albo dotyczy innego rachunku lub konta. Rozpocznij ją ponownie z listy rachunków.'
+            refused: 'Polkurier nie wysłał kodu (np. brak numeru telefonu na koncie albo chwilowa niedostępność SMS).'
+            failed: 'Nie udało się wysłać kodu. Spróbuj ponownie.'
+        confirm:
+            verified: 'Rachunek zweryfikowany — możesz ponownie utworzyć Zlecenie.'
+            verified_bank_account: 'Rachunek zweryfikowany w Polkurier.'
+            already_verified: 'Rachunek zweryfikowany — możesz ponownie utworzyć Zlecenie.'
+            already_verified_bank_account: 'Rachunek jest już zweryfikowany w Polkurier.'
+            invalid_code: 'Kod jest nieprawidłowy. Wpisz go ponownie.'
+            challenge_expired: 'Kod wygasł albo wpisano zbyt wiele błędnych kodów. Wyślij nowy kod.'
+            pin_required: 'To konto wymaga PIN-u do rachunków bankowych. Wpisz kod i PIN.'
+            pin_attempts_used_up: 'PIN został wpisany błędnie zbyt wiele razy, więc weryfikacja została przerwana, zanim Polkurier zablokuje zmiany rachunków bankowych całego konta (także w panelu Polkurier). Sprawdź PIN w panelu Polkurier, odczekaj co najmniej 15 minut i rozpocznij weryfikację od nowa.'
+            pin_blocked: 'PIN do rachunków bankowych został zablokowany po zbyt wielu próbach. Odblokuj go w panelu Polkurier.'
+            busy: 'Ten rachunek jest właśnie zapisywany innym żądaniem. Spróbuj ponownie za chwilę.'
+            statement_required: 'Polkurier wymaga ponownej akceptacji oświadczenia.'
+            code_missing: 'Wpisz kod potwierdzający.'
+            rejected: 'Polkurier odrzucił ten rachunek. Sprawdź numer rachunku w konfiguracji kanału.'
+            unknown: 'Nie wiadomo, czy rachunek został zapisany. Sprawdź go w panelu Polkurier (Ustawienia → Konta bankowe), zanim spróbujesz ponownie.'
+            flow_invalid: 'Weryfikacja wygasła albo dotyczy innego rachunku lub konta. Rozpocznij ją ponownie ze strony szkicu.'
+            flow_invalid_bank_account: 'Weryfikacja wygasła albo dotyczy innego rachunku lub konta. Rozpocznij ją ponownie z listy rachunków.'
+            failed: 'Nie udało się zweryfikować rachunku; nic nie zostało zapisane. Spróbuj ponownie.'
+        refused:
+            not_editable: 'Tej przesyłki nie można już zmieniać, więc jej rachunku nie weryfikuje się z tego miejsca.'
+            missing_account: 'Szkic nie ma pobrania ze zwrotem na rachunek bankowy, więc nie ma czego weryfikować.'
+            missing_account_bank_account: 'Rachunek nie ma numeru lub nazwy, więc nie ma czego weryfikować.'
+            flow_missing: 'Weryfikacja rachunku wygasła albo nie została rozpoczęta. Rozpocznij ją ze strony szkicu.'
+            flow_missing_bank_account: 'Weryfikacja rachunku wygasła albo nie została rozpoczęta. Rozpocznij ją z listy rachunków.'
+            submission_disabled: 'Wysyłanie do Polkurier jest wyłączone w konfiguracji wtyczki, więc rachunku nie można tu zweryfikować. Zweryfikuj go w panelu Polkurier (Ustawienia → Konta bankowe).'
+            account_changed: 'Konto Polkurier tego kanału zmieniło się od rozpoczęcia weryfikacji. Rozpocznij ją ponownie.'
     bank_account:
         create: 'Konto bankowe zostało zapisane.'
         update: 'Konto bankowe zostało zaktualizowane.'
@@ -125,7 +207,7 @@ polkurier_sylius:
         correlation: 'Identyfikator korelacji: %id%.'
         failed: 'Sprawdzenie w Polkurier nie powiodło się, więc nadal nic nie wiadomo o Zleceniu. Spróbuj ponownie później.'
         found_cancelled: 'Jedyne znalezione w Polkurier Zlecenie jest anulowane. Możesz ręcznie zwolnić przesyłkę.'
-        not_found: 'W Polkurier nie znaleziono Zlecenia o tym identyfikatorze. Jeśli niedawne sprawdzenie to potwierdziło, możesz ręcznie zwolnić przesyłkę.'
+        not_found: 'W Polkurier nie znaleziono Zlecenia o tym identyfikatorze. Warunki zwolnienia pokazuje strona zwolnienia.'
         reconciled: 'Zlecenie Polkurier %number% zostało znalezione i przypisane do tej przesyłki (listów przewozowych: %waybills%).'
         refused:
             busy: 'Inne żądanie obsługuje teraz tę przesyłkę. Poczekaj chwilę i spróbuj ponownie.'
@@ -138,11 +220,13 @@ polkurier_sylius:
         refused:
             blocked: 'Tej przesyłki nie można teraz zwolnić: najpierw wykonaj nowe sprawdzenie.'
             busy: 'Inna operacja na tej przesyłce jest w toku. Spróbuj za chwilę.'
+            carrier_declaration_missing: 'Potwierdź, że przed ponownym nadaniem sprawdzono przesyłkę u przewoźnika lub w Polkurier.'
             conflict: 'Przesyłka zmieniła się w międzyczasie. Odśwież stronę i spróbuj ponownie.'
             declaration_missing: 'Żadne niedawne sprawdzenie nie potwierdziło braku Zlecenia. Potwierdź, że Zlecenia nie ma w panelu Polkurier.'
             not_acknowledged: 'Potwierdź, że rozumiesz ryzyko zdublowanego Zlecenia.'
             not_unknown: 'Zwolnić można tylko przesyłkę o nieznanym wyniku wysyłki.'
         released:
+            carrier_declared: 'Przesyłka zamówienia %order% została zwolniona na Twoje oświadczenie, że sprawdzono ją u przewoźnika. W razie wątpliwości sprawdź jeszcze raz: przewoźnik może mieć przesyłkę, a druga może zostać rozliczona.'
             declared: 'Przesyłka zamówienia %order% została zwolniona na Twoje oświadczenie, że Zlecenia nie ma w panelu Polkurier. W razie wątpliwości sprawdź panel jeszcze raz: drugie Zlecenie może zostać rozliczone.'
             verified: 'Przesyłka zamówienia %order% została zwolniona. Możesz ponownie utworzyć Zlecenie Polkurier.'
     shipment_tracking:
@@ -155,9 +239,11 @@ polkurier_sylius:
         not_created: 'Ta przesyłka nie ma utworzonego Zlecenia w Polkurier, więc nie ma numeru listu do zapisania.'
         busy: 'Ta przesyłka jest właśnie przetwarzana. Spróbuj zapisać numer listu ponownie za chwilę.'
         failed: 'Zlecenie w Polkurier jest w porządku, ale zapis numeru listu w Sylius się nie udał. Użyj przycisku „Zapisz numer w Sylius” na tej stronie, aby spróbować ponownie.'
+        secondary: 'To nie jest pierwsze aktywne Zlecenie tej przesyłki: Sylius przechowuje numer listu pierwszego Zlecenia. Numer %waybill% jest widoczny w panelu.'
         correlation: 'Identyfikator korelacji: %id%.'
     shipment_cancel:
         cancelled: 'Zlecenie Polkurier %number% zostało anulowane. Przesyłka wróciła do szkicu i można ją nadać ponownie.'
+        cancelled_detached: 'Zlecenie %number% zostało anulowane. Pozostałe Zlecenia tej przesyłki są bez zmian.'
         tracking_cleared: 'Numer śledzenia usunięto z przesyłki Sylius.'
         tracking_kept_shipped: 'Numer śledzenia pozostawiono, bo przesyłka Sylius jest już wysłana.'
         simulated: 'Symulacja: odpowiedział transport testowy (mock), Polkurier nie był wywołany.'
@@ -173,6 +259,7 @@ polkurier_sylius:
         correlation: 'Identyfikator korelacji: %id%.'
     shipment_cancel_check:
         cancelled: 'Polkurier potwierdza, że Zlecenie %number% jest anulowane. Przesyłka wróciła do szkicu.'
+        cancelled_detached: 'Polkurier potwierdza, że Zlecenie %number% jest anulowane. Pozostałe Zlecenia tej przesyłki są bez zmian.'
         tracking_cleared: 'Numer śledzenia usunięto z przesyłki Sylius.'
         tracking_kept_shipped: 'Numer śledzenia pozostawiono, bo przesyłka Sylius jest już wysłana.'
         simulated: 'Symulacja: odpowiedział transport testowy (mock), Polkurier nie był wywołany.'
@@ -209,12 +296,12 @@ polkurier_sylius:
         simulated: 'Symulacja: odpowiedział transport testowy (mock), Polkurier nie był wywołany.'
         refused:
             not_created: 'Ta przesyłka nie ma utworzonego Zlecenia Polkurier z etykietą albo strona jest nieaktualna. Odśwież ją.'
-            stale: 'Strona jest nieaktualna: Zlecenie tej przesyłki zmieniło się. Odśwież ją i spróbuj ponownie.'
             busy: 'Etykieta tej przesyłki jest już pobierana. Spróbuj ponownie za chwilę.'
             conflict: 'Przesyłka została w międzyczasie zmieniona. Odśwież stronę i sprawdź jej aktualny stan.'
         correlation: 'Identyfikator korelacji: %id%.'
     shipment_remote_cancel_ack:
         acknowledged: 'Zlecenie %number% jest anulowane w Polkurier i przeniesiono je do historii. Przesyłka wróciła do szkicu.'
+        acknowledged_detached: 'Zlecenie %number% jest anulowane w Polkurier i przeniesiono je do historii. Pozostałe Zlecenia tej przesyłki są bez zmian.'
         tracking_cleared: 'Numer śledzenia usunięto z przesyłki Sylius.'
         tracking_kept_shipped: 'Numer śledzenia pozostawiono, bo przesyłka Sylius jest już wysłana.'
         refused:
@@ -224,6 +311,7 @@ polkurier_sylius:
         correlation: 'Identyfikator korelacji: %id%.'
     shipment_cancel_resolve:
         cancelled: 'Zlecenie %number% zapisano jako anulowane na podstawie Twojego oświadczenia. Przesyłka wróciła do szkicu.'
+        cancelled_detached: 'Zlecenie %number% zapisano jako anulowane na podstawie Twojego oświadczenia. Pozostałe Zlecenia tej przesyłki są bez zmian.'
         tracking_cleared: 'Numer śledzenia usunięto z przesyłki Sylius.'
         tracking_kept_shipped: 'Numer śledzenia pozostawiono, bo przesyłka Sylius jest już wysłana.'
         still_active: 'Zlecenie %number% zapisano jako nadal aktywne na podstawie Twojego oświadczenia.'
@@ -233,4 +321,15 @@ polkurier_sylius:
             not_acknowledged: 'Potwierdź, że sprawdzono Zlecenie w panelu Polkurier, i spróbuj ponownie.'
             conflict: 'Przesyłka została w międzyczasie zmieniona. Odśwież stronę i sprawdź jej aktualny stan.'
             invalid_choice: 'Wybierz, czy Zlecenie jest anulowane, czy nadal aktywne, i spróbuj ponownie.'
+        correlation: 'Identyfikator korelacji: %id%.'
+    shipment_additional:
+        started: 'Zlecenie %number% pozostaje aktywne i jest widoczne w karcie „Pozostałe Zlecenia tej przesyłki”. Przygotuj szkic dodatkowej paczki: wypełnij paczki; pobranie i ubezpieczenie nie zostały przeniesione.'
+        refused:
+            disabled: 'Tworzenie Zleceń Polkurier jest wyłączone w konfiguracji wtyczki, więc nie można nadać dodatkowej paczki.'
+            busy: 'Trwa inna operacja na tej przesyłce. Spróbuj ponownie za chwilę.'
+            not_created: 'Ta przesyłka nie ma utworzonego Zlecenia Polkurier, do którego można dodać paczkę, albo strona jest nieaktualna. Odśwież ją.'
+            remotely_cancelled: 'To Zlecenie jest anulowane w Polkurier. Najpierw przenieś je do historii, a potem nadaj przesyłkę ponownie.'
+            not_confirmed: 'Dodatkowa paczka nie została potwierdzona. Zaznacz potwierdzenie i spróbuj ponownie.'
+            not_editable: 'Zamówienia lub jego przesyłki nie można już zmieniać, więc nie można dla niej utworzyć kolejnego Zlecenia Polkurier.'
+            conflict: 'Przesyłka została w międzyczasie zmieniona. Odśwież stronę i sprawdź jej aktualny stan.'
         correlation: 'Identyfikator korelacji: %id%.'

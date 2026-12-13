@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettingsInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ChannelSettingsRepositoryInterface;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -63,7 +64,7 @@ final class ChannelProfileActionGuard
      */
     public function resolveWithToken(int $settingsId, string $environment, string $csrfToken, string $csrfTokenPrefix): array
     {
-        if (!$this->authorizationChecker->isGranted('ROLE_ADMINISTRATION_ACCESS')) {
+        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
             throw new AccessDeniedHttpException();
         }
 

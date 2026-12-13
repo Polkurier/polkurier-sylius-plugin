@@ -9,10 +9,11 @@ use Polkurier\SyliusPlugin\Application\Submission\ReconcileShipment;
 use Polkurier\SyliusPlugin\Application\Tracking\SyncShipmentTracking;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReconcileShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
@@ -26,7 +27,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * recorded one. The editability rules of the draft do not apply (E11). Runs ReconcileShipment once; for a
  * reconciled order it then saves the waybill in Sylius (SyncShipmentTracking, R6 S4) and adds a second
  * flash only if that needs attention. Flashes the outcome and redirects to the draft page
- * (post/redirect/get).
+ * (post/redirect/get). Closes the session before the API call so a slow call does not block the admin's other requests (ADR-0019 PERF-07); the flash reopens it.
  *
  * @internal
  */
@@ -45,20 +46,19 @@ final class ReconcileShipmentAction
         private readonly TokenStorageInterface $tokenStorage,
         private readonly SyncShipmentTracking $syncTracking,
         private readonly TrackingSyncPresenter $trackingPresenter,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
     public function __invoke(Request $request, int $id): RedirectResponse
     {
         $shipment = $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX, allowSubmitted: true);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         ExecutionTimeLimit::ensureAtLeast(self::TIME_LIMIT_SECONDS);
 
-        $report = ($this->reconcile)($id, $channelCode, (string) $request->request->get('external_order_id'), $this->adminId());
+        $this->sessionRelease->release();
+        $report = ($this->reconcile)($id, $channelCode, (string) $request->request->get('external_order_id'), AdminActor::idFrom($this->tokenStorage));
         $result = $this->presenter->present($report);
 
         // The waybill goes into Sylius only after the record is safely `created` (F1, F5); a failure there never undoes the order.
@@ -76,17 +76,5 @@ final class ReconcileShipmentAction
         }
 
         return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));
-    }
-
-    /** Id of the signed-in admin user for the attempt's audit trail (D17); null when the user has none. */
-    private function adminId(): ?int
-    {
-        $user = $this->tokenStorage->getToken()?->getUser();
-        if (null === $user || !method_exists($user, 'getId')) {
-            return null;
-        }
-        $id = $user->getId();
-
-        return \is_int($id) ? $id : null;
     }
 }

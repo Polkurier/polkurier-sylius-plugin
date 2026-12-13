@@ -49,10 +49,12 @@ final class IntegrationHealthAction
         'api.url_policy' => 'api_url_policy',
         'encryption.key' => 'encryption_key',
         'status_sync.cron' => 'status_sync',
+        'status_sync.backlog' => 'status_sync_backlog',
         'store.lock' => 'store_lock',
         'store.rate_limit_cache' => 'store_rate_limit_cache',
         'store.checkout_cache' => 'store_checkout_cache',
         'store.carrier_catalog_cache' => 'store_carrier_catalog_cache',
+        'plugin.version' => 'plugin_version',
     ];
 
     /** Checks whose English message must not reach the web UI (the encryption key check prints the key file path). */

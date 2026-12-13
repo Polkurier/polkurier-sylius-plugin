@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Submission\ReleaseShipment;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReleaseShipmentPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -46,7 +47,7 @@ final class ReleaseShipmentAction
             (string) $request->request->get('external_order_id'),
             '1' === (string) $request->request->get('acknowledged'),
             '1' === (string) $request->request->get('declared'),
-            $this->adminId(),
+            AdminActor::idFrom($this->tokenStorage),
         );
         $result = $this->presenter->present($report, (string) $shipment->getOrder()?->getNumber());
 
@@ -56,17 +57,5 @@ final class ReleaseShipmentAction
         }
 
         return new RedirectResponse($this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]));
-    }
-
-    /** Id of the signed-in admin user for the release row's audit trail (D17); null when the user has none. */
-    private function adminId(): ?int
-    {
-        $user = $this->tokenStorage->getToken()?->getUser();
-        if (null === $user || !method_exists($user, 'getId')) {
-            return null;
-        }
-        $id = $user->getId();
-
-        return \is_int($id) ? $id : null;
     }
 }

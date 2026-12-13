@@ -225,6 +225,12 @@ interface PolkurierShipmentInterface extends ResourceInterface, TimestampableInt
     public function getEnvironment(): ?string;
 
     /**
+     * Cleaned API text of the last create_order refusal (ADR-0029), at most 300 characters; set when the attempt returned
+     * to draft or became unknown, cleared by the next claim or success, kept by a release. Recipient-class data.
+     */
+    public function getRefusalText(): ?string;
+
+    /**
      * Polkurier service code sent.
      */
     public function getServiceCode(): ?string;

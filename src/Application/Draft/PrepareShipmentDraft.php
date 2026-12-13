@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Draft;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Pickup\PickupFingerprint;
 use Polkurier\SyliusPlugin\Application\Port\ActiveServiceCatalog;
 use Polkurier\SyliusPlugin\Application\Port\Query\PickupWindowQuery;
@@ -97,7 +98,7 @@ final class PrepareShipmentDraft
         private readonly PointServiceRegistry $pointServices,
         private readonly ActiveServiceCatalog $catalog,
         private readonly ClockInterface $clock = new NativeClock(),
-        private readonly RecipientPointRule $pointRule = new RecipientPointRule('http'),
+        private readonly RecipientPointRule $pointRule = new RecipientPointRule(ApiTransport::Http->value),
     ) {
     }
 
@@ -151,6 +152,12 @@ final class PrepareShipmentDraft
      * Cash on delivery on an order with several shipments and no typed amount reports the blocking error
      * `COD.codamount: multiple_shipments` (the fallback would collect the full order total on every parcel),
      * so the order is not sent until the admin types the amount of this shipment.
+     *
+     * Additional order (ADR-0024 H6, H7): when the shipment has other live Polkurier orders (DraftSource::$otherLiveOrders),
+     * the payment method no longer switches cash on delivery on, cash on delivery switched on by hand without a typed
+     * amount reports the blocking error `COD.codamount: additional_order` (instead of `multiple_shipments`), and the
+     * channel's order-total insurance is skipped with the warning `insurance: additional_order`. A manual or fixed
+     * insurance is unchanged. The rule reads the count, not the stored columns, so it also holds after "reset".
      *
      * Sender point and pickup (P10) need no query of their own. The sender's drop-off point is kept only
      * when the registry maps the service to the sender's point provider and the offered entry does not
@@ -650,6 +657,10 @@ final class PrepareShipmentDraft
         if (null !== $override) {
             $enabled = $override->enabled;
             $codSource = CodSource::Manual;
+        } elseif ($source->otherLiveOrders > 0) {
+            // ADR-0024 H6: the payment method's cash on delivery was taken by the shipment's first order.
+            $enabled = false;
+            $codSource = CodSource::None;
         } else {
             $enabled = null !== $source->paymentMethodCode &&
                 $this->configuration->isCashOnDelivery($source->channelCode, $source->paymentMethodCode);
@@ -679,7 +690,10 @@ final class PrepareShipmentDraft
         }
         // Several shipments without a typed amount would each collect the full order total: a blocking error (SEC-6),
         // cleared only by an explicit amount for this shipment.
-        if (null === $typedAmount && $source->shipmentCount > 1) {
+        // Beside other live orders of this shipment the full total would be collected twice as well (ADR-0024 H6).
+        if (null === $typedAmount && $source->otherLiveOrders > 0) {
+            $problems[] = new Problem('COD.codamount', Problem::ADDITIONAL_ORDER, Severity::Error);
+        } elseif (null === $typedAmount && $source->shipmentCount > 1) {
             $problems[] = new Problem('COD.codamount', Problem::MULTIPLE_SHIPMENTS, Severity::Error);
         }
 
@@ -717,6 +731,12 @@ final class PrepareShipmentDraft
         }
 
         $defaults = $channelDefaults();
+        // ADR-0024 H7: the order's value was declared with the shipment's first order; a fixed amount still applies.
+        if (InsuranceDefaultMode::OrderTotal === $defaults->insuranceMode && $source->otherLiveOrders > 0) {
+            $problems[] = new Problem('insurance', Problem::ADDITIONAL_ORDER, Severity::Warning);
+
+            return [null, InsuranceSource::None];
+        }
         $pln = 'PLN' === $source->currencyCode;
         if (InsuranceDefaultMode::OrderTotal === $defaults->insuranceMode && !$pln) {
             $problems[] = new Problem('insurance', Problem::UNSUPPORTED_CURRENCY, Severity::Warning);

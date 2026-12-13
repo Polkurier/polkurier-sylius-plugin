@@ -1,0 +1,69 @@
+{#
+ Result panel of the admin's last bulk run (ADR-0028 K4, K11, K12), read from the session by its token. Shows codes
+ turned into messages; an uncertain row links to its shipment page for the reconciliation, rows not started can be
+ offered again ("send the rest": the page re-reads everything and ticks those rows).
+#}
+{% set t = 'polkurier_sylius.ui.bulk_shipments' %}
+{% set tr = t ~ '.result' %}
+{% set counts = run.counts %}
+{% set not_started = run.notStartedShipmentIds %}
+
+<div class="col-12">
+    <div class="card" data-polkurier-bulk-results data-polkurier-bulk-run="{{ run.correlationId }}">
+        <div class="card-header"><h3 class="card-title">{{ (tr ~ '.title')|trans }}</h3></div>
+        <div class="card-body">
+            {% if stop is not null %}
+                <div class="alert alert-{{ stop.alertClass }}" role="alert" data-polkurier-bulk-stop="{{ run.stop }}">{{ stop.message }}</div>
+            {% endif %}
+            <p data-polkurier-bulk-result-counts>
+                {{ (tr ~ '.counts')|trans({
+                    '%created%': counts.created,
+                    '%skipped%': counts.skipped,
+                    '%unknown%': counts.unknown,
+                    '%not_started%': counts.not_started,
+                    '%benched%': counts.channel_benched + counts.cod_benched + counts.service_benched,
+                }) }}
+            </p>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th>{{ (t ~ '.create.column.order')|trans }}</th>
+                            <th>{{ (tr ~ '.column.outcome')|trans }}</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for result in results %}
+                            {% set row = result.row %}
+                            <tr data-polkurier-bulk-result="{{ row.shipmentId }}" data-polkurier-bulk-outcome="{{ row.outcome }}"{% if row.refusal is not null %} data-polkurier-bulk-refusal-code="{{ row.refusal }}"{% endif %}{% if row.reason is not null %} data-polkurier-bulk-reason="{{ row.reason }}"{% endif %}>
+                                <td>{{ row.orderNumber is not empty ? '#' ~ row.orderNumber : '#' ~ row.shipmentId }}</td>
+                                <td>
+                                    <span class="badge {{ row.outcome == 'created' ? 'bg-green-lt' : (row.outcome in ['unknown', 'channel_benched', 'cod_benched', 'service_benched'] ? 'bg-yellow-lt' : (row.outcome == 'not_started' ? 'bg-secondary-lt' : 'bg-red-lt')) }}">{{ (t ~ '.outcome.' ~ row.outcome)|trans }}</span>
+                                    <div class="small text-{{ result.message.alertClass }}" data-polkurier-bulk-result-message>{{ result.message.message }}</div>
+                                </td>
+                                <td class="text-end">
+                                    {% if row.orderNumber is not empty %}
+                                        {% if row.outcome == 'unknown' %}
+                                            <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: row.shipmentId}) }}" class="btn btn-sm btn-warning" data-polkurier-bulk-reconcile>{{ (tr ~ '.reconcile_link')|trans }}</a>
+                                        {% else %}
+                                            <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: row.shipmentId}) }}" class="btn btn-sm btn-outline-secondary" data-polkurier-bulk-shipment-link>{{ (tr ~ '.open_shipment')|trans }}</a>
+                                        {% endif %}
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% if not_started is not empty and not selection.labelsMode %}
+            <div class="card-footer">
+                <a href="{{ path('polkurier_sylius_admin_bulk_shipments', selection.routeParameters|merge({run: run_token, rest: 1})) }}" class="btn btn-primary" data-polkurier-bulk-send-rest>
+                    {{ (tr ~ '.send_rest')|trans({'%count%': not_started|length}) }}
+                </a>
+                <span class="text-secondary ms-2">{{ (tr ~ '.send_rest_help')|trans }}</span>
+            </div>
+        {% endif %}
+    </div>
+</div>

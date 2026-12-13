@@ -87,7 +87,7 @@
                                     </label>
                                     <button type="submit" class="btn {{ production ? 'btn-danger' : 'btn-warning' }}" data-polkurier-cancel-submit>{{ (t ~ '.submit')|trans }}</button>
                                 </form>
-                                <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: shipment.id}) }}" class="btn btn-outline-secondary ms-2" data-polkurier-cancel-back>{{ (t ~ '.back')|trans }}</a>
+                                <a href="{{ path(back_route|default('polkurier_sylius_admin_shipment_draft_show'), back_parameters|default({id: shipment.id})) }}" class="btn btn-outline-secondary ms-2" data-polkurier-cancel-back>{{ (t ~ '.back')|trans }}</a>
                             </div>
                         </div>
                     </div>

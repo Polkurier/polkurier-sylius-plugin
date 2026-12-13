@@ -80,12 +80,12 @@ final class DoctrineShipmentDraftStore implements ShipmentDraftStore
         $row = $this->connection->fetchAssociative(
             'SELECT version, sender_id, shipment_type, parcels, description, recipient_override, recipient_fingerprint, cod_enabled, cod_amount_minor, cod_bank_account_id, cod_settlement, cod_return, insurance_minor,'
             . ' pickup_date, pickup_time_from, pickup_time_to, pickup_fingerprint, no_courier_order, recipient_point,'
-            . ' cover_address_mode, cover_address_id, courier_services, additional_fields, service_override FROM ' . self::TABLE
+            . ' cover_address_mode, cover_address_id, courier_services, additional_fields, service_override, refusal_text FROM ' . self::TABLE
             . ' WHERE shipment_id = :shipment AND active_marker = 1 AND state = :state',
             ['shipment' => $shipmentId, 'state' => PolkurierShipmentInterface::STATE_DRAFT],
         );
 
-        return false === $row ? null : new StoredDraft($this->overridesOf($row), self::integer($row['version']));
+        return false === $row ? null : new StoredDraft($this->overridesOf($row), self::integer($row['version']), is_string($row['refusal_text']) ? $row['refusal_text'] : null);
     }
 
     public function save(int $shipmentId, DraftOverrides $overrides, ?int $expectedVersion): int

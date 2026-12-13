@@ -1,0 +1,5 @@
+{# Hidden fields that carry the selection (ids only) through a bulk POST and back to the page after its redirect. #}
+{% for id in selection.ids %}
+    <input type="hidden" name="ids[]" value="{{ id }}">
+{% endfor %}
+<input type="hidden" name="source" value="{{ selection.source }}">

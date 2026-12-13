@@ -44,6 +44,15 @@
                         {% endif %}
                     </div>
 
+                    {% if identical_orders|default([]) is not empty %}
+                        {# ADR-0024 H9: a warning only; sending the same parcel twice may be intended. #}
+                        <div class="col-12">
+                            <div class="alert alert-danger mb-0" role="alert" data-polkurier-create-identical>
+                                {{ (t ~ '.additional.identical')|trans({'%numbers%': identical_orders|map(other => other.orderNumber ?? other.externalOrderId)|join(', ')}) }}
+                            </div>
+                        </div>
+                    {% endif %}
+
                     <div class="col-12">
                         <div class="card" data-polkurier-create-section="summary">
                             <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.summary')|trans }}</h3></div>
@@ -141,6 +150,21 @@
                                     <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_token_id) }}">
                                     <input type="hidden" name="fingerprint" value="{{ fingerprint }}">
                                     <input type="hidden" name="target" value="{{ target }}">
+                                    {% if additional_orders_count|default(0) > 0 %}
+                                        {# ADR-0024 H8: bound to exactly these live orders; CreateShipment compares the key again under the shipment lock. #}
+                                        <div class="alert alert-warning" role="alert" data-polkurier-create-additional="{{ additional_orders_count }}">
+                                            <p>{{ (t ~ '.additional.warning')|trans({'%count%': additional_orders_count}) }}</p>
+                                            <ul class="mb-2">
+                                                {% for other in additional_orders %}
+                                                    <li data-polkurier-create-additional-order>{{ other.orderNumber ?? '—' }}{% if other.waybills is not empty %} ({{ other.waybills|first }}){% endif %}</li>
+                                                {% endfor %}
+                                            </ul>
+                                            <label class="form-check mb-0">
+                                                <input type="checkbox" class="form-check-input" name="additional_orders_key" value="{{ additional_orders_key }}" required data-polkurier-create-additional-acknowledged>
+                                                <span class="form-check-label">{{ (t ~ '.additional.acknowledge')|trans }}</span>
+                                            </label>
+                                        </div>
+                                    {% endif %}
                                     {% if shipped_acknowledgement %}
                                         {# ADR-0014 D2: checked again on the server, the required attribute only saves a round trip. #}
                                         <div class="alert alert-warning" role="alert" data-polkurier-create-shipped-warning>

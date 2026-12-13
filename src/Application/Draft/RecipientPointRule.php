@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Draft;
 
+use Polkurier\SyliusPlugin\Application\Api\ApiTransport;
 use Polkurier\SyliusPlugin\Application\Port\Result\RecipientPoint;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 
@@ -36,7 +37,7 @@ final class RecipientPointRule
     {
         return null !== $provider &&
             $point->point->getProvider() === $provider &&
-            $point->simulated === ('mock' === $this->transport) &&
+            $point->simulated === ApiTransport::isSimulated($this->transport) &&
             $point->point->getCountryCode() === strtoupper($countryCode);
     }
 

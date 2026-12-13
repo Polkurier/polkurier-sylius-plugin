@@ -9,13 +9,13 @@ use Polkurier\SyliusPlugin\Application\Label\LabelFetchOutcome;
 use Polkurier\SyliusPlugin\Application\Port\Result\LabelDocument;
 use Polkurier\SyliusPlugin\Application\Port\Result\SubmittedOrder;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\LabelFetchPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\HeaderUtils;
-use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
@@ -26,7 +26,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * external_order_id the admin is looking at, which FetchLabel compares with the recorded one. Runs FetchLabel once
  * (one get_label call). A fetched label is answered with the PDF from memory as a private, non-cacheable attachment
  * that a browser never renders inline; every other outcome flashes a message and redirects (303) to the page of the
- * order. The file is neither stored nor logged.
+ * order (ShipmentOrderPage: the draft page URL for the slot, its own page for a detached order, ADR-0024). The file is neither stored nor logged. Closes the session before the API call so a slow call does not block the admin's other requests (ADR-0019 PERF-07); a flash reopens it.
  *
  * @internal
  */
@@ -41,8 +41,9 @@ final class DownloadShipmentLabelAction
         private readonly ShipmentDraftAccess $access,
         private readonly FetchLabel $fetchLabel,
         private readonly LabelFetchPresenter $presenter,
-        private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly ShipmentOrderPage $orderPage,
         private readonly TokenStorageInterface $tokenStorage,
+        private readonly LiveSessionRelease $sessionRelease,
     ) {
     }
 
@@ -56,14 +57,12 @@ final class DownloadShipmentLabelAction
     public function __invoke(Request $request, int $id): Response
     {
         $shipment = $this->access->shipmentForPost($request, $id, self::CSRF_TOKEN_PREFIX, allowSubmitted: true);
-        $channelCode = $shipment->getOrder()?->getChannel()?->getCode();
-        if (null === $channelCode) {
-            throw new NotFoundHttpException();
-        }
+        $channelCode = $this->access->channelCodeOf($shipment);
 
         ExecutionTimeLimit::ensureAtLeast(self::TIME_LIMIT_SECONDS);
 
-        $report = ($this->fetchLabel)($id, $channelCode, (string) $request->request->get('external_order_id'), $this->adminId());
+        $this->sessionRelease->release();
+        $report = ($this->fetchLabel)($id, $channelCode, (string) $request->request->get('external_order_id'), AdminActor::idFrom($this->tokenStorage));
         if (LabelFetchOutcome::Fetched === $report->outcome && null !== $report->document && null !== $report->orderNumber) {
             return self::attachment($report->document, $report->orderNumber);
         }
@@ -74,10 +73,7 @@ final class DownloadShipmentLabelAction
             $session->getFlashBag()->add($result->type, $result->message);
         }
 
-        return new RedirectResponse(
-            $this->urlGenerator->generate('polkurier_sylius_admin_shipment_draft_show', ['id' => $id]),
-            Response::HTTP_SEE_OTHER,
-        );
+        return $this->orderPage->redirect($id, (string) $request->request->get('external_order_id'), Response::HTTP_SEE_OTHER);
     }
 
     /**
@@ -100,17 +96,5 @@ final class DownloadShipmentLabelAction
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;
-    }
-
-    /** Id of the signed-in admin user for the audit row of the call; null when the user has none. */
-    private function adminId(): ?int
-    {
-        $user = $this->tokenStorage->getToken()?->getUser();
-        if (null === $user || !method_exists($user, 'getId')) {
-            return null;
-        }
-        $id = $user->getId();
-
-        return \is_int($id) ? $id : null;
     }
 }

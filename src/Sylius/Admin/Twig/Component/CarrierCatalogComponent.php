@@ -12,6 +12,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChannelProfileActionGuard;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\RefreshCarrierCatalogAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ProfileActionResultPresenter;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\TwigHooks\LiveComponent\HookableLiveComponentTrait;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
@@ -26,7 +27,8 @@ use Symfony\UX\LiveComponent\DefaultActionTrait;
  * Renders the stored snapshots only. The carrier list is fetched only by the refresh() action, after
  * the same administrator and CSRF checks as the POST fallback (RefreshCarrierCatalogAction), which
  * the buttons keep using without JavaScript. After a refresh the per-request snapshot memo is reset,
- * so the summary rendered in the same request shows the new list.
+ * so the summary rendered in the same request shows the new list. The session lock is released
+ * (LiveSessionRelease) after those checks and before the API call, so other admin requests do not wait for it.
  *
  * @internal
  */
@@ -53,6 +55,7 @@ final class CarrierCatalogComponent
         private readonly ChannelCarrierCatalogs $catalogs,
         private readonly ProfileActionResultPresenter $presenter,
         private readonly ChannelSettingsRepositoryInterface $repository,
+        private readonly LiveSessionRelease $session,
     ) {
     }
 
@@ -75,6 +78,7 @@ final class CarrierCatalogComponent
     public function refresh(#[LiveArg] string $environment, #[LiveArg] string $token): void
     {
         [$channelCode, $apiEnvironment] = $this->guard->resolveWithToken((int) $this->settingsId, $environment, $token, RefreshCarrierCatalogAction::CSRF_TOKEN_PREFIX);
+        $this->session->release();
 
         $this->result = $this->presenter->carrierCatalog(($this->refreshCarrierCatalog)($channelCode, $apiEnvironment));
         $this->catalogs->reset();

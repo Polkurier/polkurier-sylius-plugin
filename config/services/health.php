@@ -13,15 +13,20 @@ use Polkurier\SyliusPlugin\Application\Status\StatusSyncHealthCheck;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineShipmentAttentionCounts;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\IntegrationHealthAction;
 use Psr\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /*
  * Read model of the "Stan integracji" dashboard (R9 S4, ADR-0018): attention counters and the health report.
  */
-return static function (ContainerConfigurator $container): void {
+return static function (ContainerConfigurator $container, ContainerBuilder $builder): void {
     $services = $container->services();
 
     $services->set('polkurier_sylius.shipment_attention_counts', DoctrineShipmentAttentionCounts::class)
-        ->args([service('doctrine.dbal.default_connection')]);
+        ->args([
+            service('doctrine.dbal.default_connection'),
+            // Overdue checks count the rows of the active transport only, the rows the status sync cron handles.
+            $builder->getParameter('polkurier_sylius.simulated'),
+        ]);
     $services->alias(ShipmentAttentionCounts::class, 'polkurier_sylius.shipment_attention_counts');
 
     $services->set(BuildIntegrationHealthReport::class)

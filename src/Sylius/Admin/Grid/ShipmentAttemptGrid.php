@@ -32,8 +32,10 @@ use Sylius\Component\Grid\Attribute\AsGrid;
  * the exact correlation id or order number (ExactValueFilter, never a free-text search).
  *
  * Rows come from ShipmentAttemptRepositoryInterface::createListQueryBuilder(), which joins only to-one associations,
- * so the grid paginates without fetch-join collections and output walkers: one COUNT and one page query plus a
- * constant warm-up of Sylius associations per page. Enum columns go through code_label.html.twig, which shows the raw
+ * read through ShipmentAttemptGridDataProvider (audit PERF-11): a COUNT of root ids with only the joins the filters
+ * need, then either an id query on the attempt table plus one hydration of those ids (filters without joins) or one
+ * joined page query (channel and order-number filters), plus a constant warm-up of Sylius associations per page.
+ * Enum columns go through code_label.html.twig, which shows the raw
  * stored code when a value has no translation (e.g. written by a newer plugin version). There are no actions; the
  * route exposes `index` only (config/routes/admin.yaml).
  *
@@ -56,6 +58,8 @@ final class ShipmentAttemptGrid
 
     private const ERROR_CATEGORY_PREFIX = 'polkurier_sylius.ui.operation_log.error_category.';
 
+    private const REFUSAL_REASON_PREFIX = 'polkurier_sylius.refusal_reason.';
+
     /**
      * @param class-string $channelClass resource model class of Sylius channels, for the channel filter
      */
@@ -67,7 +71,9 @@ final class ShipmentAttemptGrid
     {
         $gridBuilder
             ->setRepositoryMethod('createListQueryBuilder')
-            // Only to-one joins: no fetch-join collection, no output walkers (ADR-0018 "Dostęp do danych").
+            ->setProvider(ShipmentAttemptGridDataProvider::class)
+            // Only to-one joins: no fetch-join collection, no output walkers (ADR-0018 "Dostęp do danych"). Read by
+            // the default Sylius provider only; kept in case the grid goes back to it.
             ->setDriverOption('pagination', ['fetch_join_collection' => false, 'use_output_walkers' => false])
             ->setLimits([25, 50, 100])
             ->orderBy('startedAt', 'desc')
@@ -90,6 +96,10 @@ final class ShipmentAttemptGrid
                 TwigField::create('errorCategory', self::FIELD_TEMPLATES . 'code_label.html.twig')
                     ->setLabel(self::LABELS . 'error_category_label')
                     ->setOption('vars', ['prefix' => self::ERROR_CATEGORY_PREFIX]),
+                // ADR-0029: the recognised reason code only, translated; the API's own text is never in the log.
+                TwigField::create('refusalReason', self::FIELD_TEMPLATES . 'code_label.html.twig')
+                    ->setLabel(self::LABELS . 'refusal_reason')
+                    ->setOption('vars', ['prefix' => self::REFUSAL_REASON_PREFIX]),
                 TwigField::create('apiError', self::FIELD_TEMPLATES . 'api_error.html.twig')
                     ->setPath('.')
                     ->setLabel(self::LABELS . 'api_error'),

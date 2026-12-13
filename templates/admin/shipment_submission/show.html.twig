@@ -1,11 +1,13 @@
-{# Polkurier shipment page once the order was sent (R6): result, frozen request and attempt history. Same URL as the draft page. #}
+{# Polkurier shipment page once the order was sent (R6): result, frozen request and attempt history. Same URL as the draft page for the shipment's slot order; a detached order (ADR-0024) has its own URL and the same page without reconcile, release and "additional parcel". #}
 {% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
 
 {% set record = view.record %}
 {% set request = view.request %}
 {% set t = 'polkurier_sylius.ui.shipment_submission' %}
-{% set tracking_state = view.trackingState(sylius_tracking) %}
+{% set tracking_state = view.trackingState(sylius_tracking, other_order_waybills|default([])) %}
 {% set has_order = view.created or view.cancelling or view.cancelUnknown %}
+{% set detached = record.detached %}
+{% set order_query = detached ? {order: record.externalOrderId} : {} %}
 
 {% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
 
@@ -28,11 +30,18 @@
                             {% if record.simulated %}
                                 <span class="badge bg-yellow-lt ms-1" data-polkurier-submission-simulated>{{ (t ~ '.simulated')|trans }}</span>
                             {% endif %}
+                            {% if detached %}
+                                <span class="badge bg-purple-lt ms-1" data-polkurier-submission-detached>{{ (t ~ '.detached.badge')|trans }}</span>
+                            {% endif %}
                         </h1>
                         <div class="text-secondary">
                             <a href="{{ path('sylius_admin_order_show', {id: order.id}) }}" data-polkurier-draft-order>{{ order.number }}</a>
+                            {% if detached %}
+                                · <a href="{{ path('polkurier_sylius_admin_shipment_draft_show', {id: record.shipmentId}) }}" data-polkurier-shipment-link>{{ (t ~ '.detached.shipment_link')|trans }}</a>
+                            {% endif %}
                         </div>
                     </div>
+                    {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_back_to_bulk.html.twig' with {shipment_id: record.shipmentId} only %}
                 </div>
             </div>
         </div>
@@ -44,6 +53,10 @@
                         <div class="col-12">
                             <div class="alert {{ view.unknown ? 'alert-warning' : 'alert-info' }} mb-0" role="alert" data-polkurier-submission-notice="{{ view.state }}">
                                 {{ (t ~ '.notice.' ~ view.state)|trans }}
+                                {% if view.unknown and unknown_kind|default(null) is not null and unknown_kind.value != 'reconcilable' %}
+                                    <div class="mt-1" data-polkurier-unknown-kind="{{ unknown_kind.value }}">{{ (t ~ '.notice.unknown_' ~ unknown_kind.value)|trans }}</div>
+                                {% endif %}
+                                {% if view.unknown %}{% include '@PolkurierSyliusPlugin/admin/shipment_submission/_refusal_text.html.twig' with {text: view.record.refusalText, kind: unknown_kind|default(null)} only %}{% endif %}
                             </div>
                         </div>
                     {% endif %}
@@ -79,19 +92,20 @@
                                             <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
                                             <button type="submit" class="btn btn-primary" data-polkurier-cancel-check-submit{% if view.checkWaitSeconds > 0 %} disabled{% endif %}>{{ (t ~ '.cancel_check.submit')|trans }}</button>
                                         </form>
-                                        <a class="btn btn-outline-danger" href="{{ path('polkurier_sylius_admin_shipment_cancel_resolve_confirm', {id: record.shipmentId}) }}" data-polkurier-cancel-resolve-link>{{ (t ~ '.cancel_resolve.link')|trans }}</a>
+                                        <a class="btn btn-outline-danger" href="{{ path('polkurier_sylius_admin_shipment_cancel_resolve_confirm', {id: record.shipmentId}|merge(order_query)) }}" data-polkurier-cancel-resolve-link>{{ (t ~ '.cancel_resolve.link')|trans }}</a>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     {% endif %}
 
-                    {% if view.unknown %}
+                    {% if view.unknown and not detached %}
                         <div class="col-12">
                             <div class="card" data-polkurier-submission-section="reconcile">
                                 <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.reconcile')|trans }}</h3></div>
                                 <div class="card-body">
-                                    <p>{{ (t ~ '.reconcile.help')|trans }}</p>
+                                    {% set kind_value = unknown_kind|default(null) is null ? 'reconcilable' : unknown_kind.value %}
+                                    <p data-polkurier-reconcile-help="{{ kind_value }}">{{ (t ~ (kind_value == 'reconcilable' ? '.reconcile.help' : '.reconcile.help_' ~ kind_value))|trans }}</p>
                                     {% set check = view.lastCheck %}
                                     <p class="mb-3" data-polkurier-last-check="{{ check is null ? 'none' : check.result.value }}">
                                         {% if check is null %}
@@ -107,7 +121,7 @@
                                         <form method="post" action="{{ path('polkurier_sylius_admin_shipment_reconcile', {id: record.shipmentId}) }}" data-polkurier-reconcile>
                                             <input type="hidden" name="_csrf_token" value="{{ csrf_token(reconcile_csrf_token_id) }}">
                                             <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
-                                            <button type="submit" class="btn btn-primary" data-polkurier-reconcile-submit>{{ (t ~ '.reconcile.submit')|trans }}</button>
+                                            <button type="submit" class="btn {{ kind_value == 'carrier_unverified' ? 'btn-outline-secondary' : 'btn-primary' }}" data-polkurier-reconcile-submit>{{ (t ~ '.reconcile.submit')|trans }}</button>
                                         </form>
                                         <a class="btn btn-outline-danger" href="{{ path('polkurier_sylius_admin_shipment_release_confirm', {id: record.shipmentId}) }}" data-polkurier-release-link>{{ (t ~ '.reconcile.release')|trans }}</a>
                                     </div>
@@ -188,6 +202,25 @@
                                                 <dd class="col-sm-8" data-polkurier-status-error="{{ status.error.value }}">{{ (status_t ~ '.failure.' ~ status.error.value)|trans }}</dd>
                                             {% endif %}
                                         {% endif %}
+                                        {# ADR-0027 K16: the customer status e-mails of this Polkurier order; identifiers and outcomes only, never an address. #}
+                                        {% set status_emails = polkurier_sylius_status_emails(record.externalOrderId) %}
+                                        {% if status_emails is not empty %}
+                                            <dt class="col-sm-4 text-secondary">{{ (status_t ~ '.customer_email.title')|trans }}</dt>
+                                            <dd class="col-sm-8" data-polkurier-status-emails>
+                                                <ul class="list-unstyled mb-0">
+                                                    {% for email in status_emails %}
+                                                        <li data-polkurier-status-email="{{ email.status.value }}" data-polkurier-status-email-state="{{ email.state.value }}">
+                                                            {{- (status_t ~ '.customer_email.line')|trans({
+                                                                '%status%': (status_t ~ '.code.' ~ email.status.value)|trans,
+                                                                '%state%': (status_t ~ '.customer_email.state.' ~ email.state.value)|trans,
+                                                                '%date%': (email.finishedAt ?? email.createdAt)|date('Y-m-d H:i:s'),
+                                                            }) -}}
+                                                            {%- if email.state.value == 'failed' %} ({{ (status_t ~ '.customer_email.attempts')|trans({'%count%': email.attempts}) }}){% endif -%}
+                                                        </li>
+                                                    {% endfor %}
+                                                </ul>
+                                            </dd>
+                                        {% endif %}
                                     </dl>
                                 </div>
                                 {% if view.created %}
@@ -238,6 +271,9 @@
                                         <dt class="col-sm-5 text-secondary">{{ (t ~ '.tracking_sync.label')|trans }}</dt>
                                         <dd class="col-sm-7" data-polkurier-submission-tracking-state="{{ tracking_state }}">
                                             <div>{{ (t ~ '.tracking_sync.state.' ~ tracking_state)|trans }}</div>
+                                            {% if tracking_state == 'other_order' %}
+                                                <div class="text-secondary" data-polkurier-sylius-tracking-other-order>{{ (t ~ '.tracking_sync.in_sylius')|trans }} <code data-polkurier-sylius-tracking-value>{{ sylius_tracking }}</code>.</div>
+                                            {% endif %}
                                             {% if tracking_state == 'different' %}
                                                 <div class="text-secondary" data-polkurier-sylius-tracking-different>
                                                     {{ (t ~ '.tracking_sync.in_sylius')|trans }} <code data-polkurier-sylius-tracking-value>{{ sylius_tracking }}</code>,
@@ -247,6 +283,7 @@
                                             {% elseif tracking_state == 'empty' and view.created %}
                                                 <form method="post" action="{{ path('polkurier_sylius_admin_shipment_tracking_sync', {id: record.shipmentId}) }}" class="mt-2" data-polkurier-submission-tracking-sync>
                                                     <input type="hidden" name="_csrf_token" value="{{ csrf_token(tracking_sync_csrf_token_id) }}">
+                                                    <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
                                                     <button type="submit" class="btn btn-sm btn-primary" data-polkurier-submission-tracking-sync-submit>{{ (t ~ '.tracking_sync.submit')|trans }}</button>
                                                 </form>
                                             {% endif %}
@@ -277,7 +314,11 @@
                                         <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
                                         <button type="submit" class="btn btn-primary" data-polkurier-label-download>{{ (t ~ '.download_label')|trans }}</button>
                                     </form>
-                                    <a class="btn btn-outline-danger" href="{{ path('polkurier_sylius_admin_shipment_cancel_confirm', {id: record.shipmentId}) }}" data-polkurier-cancel-link>{{ (t ~ '.cancel.button')|trans }}</a>
+                                    <a class="btn btn-outline-danger" href="{{ path('polkurier_sylius_admin_shipment_cancel_confirm', {id: record.shipmentId}|merge(order_query)) }}" data-polkurier-cancel-link>{{ (t ~ '.cancel.button')|trans }}</a>
+                                    {% if not detached and additional_enabled|default(false) %}
+                                        {# ADR-0024: the first step of an additional order; its confirmation page explains it, nothing changes on GET. #}
+                                        <a class="btn btn-outline-primary" href="{{ path('polkurier_sylius_admin_shipment_additional_confirm', {id: record.shipmentId}) }}" data-polkurier-additional-link>{{ (t ~ '.additional.button')|trans }}</a>
+                                    {% endif %}
                                 </div>
                             {% endif %}
                         </div>
@@ -342,6 +383,12 @@
                         </div>
                     </div>
 
+                    {% if other_orders|default([]) is not empty %}
+                        <div class="col-12">
+                            {% include '@PolkurierSyliusPlugin/admin/shipment_submission/_other_orders.html.twig' with {other_orders: other_orders, shipment_id: record.shipmentId, label_csrf_token_id: label_csrf_token_id} only %}
+                        </div>
+                    {% endif %}
+
                     <div class="col-12">
                         <div class="card" data-polkurier-submission-section="attempts">
                             <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.attempts')|trans }}</h3></div>
@@ -354,6 +401,7 @@
                                             <th>{{ (t ~ '.attempts.result')|trans }}</th>
                                             <th>{{ (t ~ '.attempts.category')|trans }}</th>
                                             <th>{{ (t ~ '.attempts.api_code')|trans }}</th>
+                                            <th>{{ (t ~ '.attempts.reason')|trans }}</th>
                                             <th>{{ (t ~ '.attempts.fields')|trans }}</th>
                                             <th>{{ (t ~ '.attempts.simulated')|trans }}</th>
                                             <th>{{ (t ~ '.attempts.correlation_id')|trans }}</th>
@@ -368,12 +416,13 @@
                                                 {# Short category label in the cell, the merchant-facing message of ApiErrorCategory::translationKey() as its tooltip. #}
                                                 <td>{% if attempt.failure is not null %}<span data-polkurier-attempt-category="{{ attempt.failure.category.value }}" title="{{ attempt.failure.category.translationKey|trans }}">{{ ('polkurier_sylius.ui.operation_log.error_category.' ~ attempt.failure.category.value)|trans }}</span>{% endif %}</td>
                                                 <td>{% if attempt.failure is not null and attempt.failure.apiErrorCode is not null %}{{ attempt.failure.apiErrorCode }}{% endif %}</td>
+                                                <td data-polkurier-attempt-reason="{{ attempt.failure.refusalReason.value|default('') }}">{% if attempt.failure is not null and attempt.failure.refusalReason is not null %}{{ attempt.failure.refusalReason.translationKey|trans }}{% endif %}</td>
                                                 <td>{% if attempt.failure is not null %}{{ attempt.failure.fieldPaths|join(', ') }}{% endif %}</td>
                                                 <td>{% if attempt.simulated %}{{ (t ~ '.yes')|trans }}{% endif %}</td>
                                                 <td><code>{{ attempt.correlationId }}</code></td>
                                             </tr>
                                         {% else %}
-                                            <tr><td colspan="8" class="text-secondary">{{ (t ~ '.attempts.none')|trans }}</td></tr>
+                                            <tr><td colspan="9" class="text-secondary">{{ (t ~ '.attempts.none')|trans }}</td></tr>
                                         {% endfor %}
                                     </tbody>
                                 </table>

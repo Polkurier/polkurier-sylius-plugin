@@ -26,6 +26,9 @@ enum ReleaseRefusal: string
     /** No recent clean check, and the admin did not declare they verified the panel (E6). */
     case DeclarationMissing = 'declaration_missing';
 
+    /** CARRIER_ERROR / ORDER_OUTCOME_UNKNOWN: the admin did not declare that the carrier was checked (ADR-0029, K4). */
+    case CarrierDeclarationMissing = 'carrier_declaration_missing';
+
     /** The row changed between the read and the write. */
     case Conflict = 'conflict';
 }

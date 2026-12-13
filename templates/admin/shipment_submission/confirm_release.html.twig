@@ -5,6 +5,8 @@
 {% set production = view.production %}
 {% set verdict_value = verdict.value %}
 {% set t = 'polkurier_sylius.ui.shipment_release' %}
+{# ADR-0029 K4: a carrier-side uncertain outcome (CARRIER_ERROR / ORDER_OUTCOME_UNKNOWN) is released only on a declaration that the carrier was checked. #}
+{% set carrier_declaration = verdict_value == 'carrier_declaration_required' %}
 
 {% block title %}{{ (t ~ '.title')|trans }} {{ order.number }} | {{ parent() }}{% endblock %}
 
@@ -45,6 +47,7 @@
                         <div class="alert {{ verdict_value == 'blocked' ? 'alert-danger' : (verdict_value == 'verified' ? 'alert-success' : 'alert-warning') }} mb-0" role="alert" data-polkurier-release-verdict="{{ verdict_value }}">
                             {{ (t ~ '.verdict.' ~ verdict_value)|trans }}
                         </div>
+                        {% include '@PolkurierSyliusPlugin/admin/shipment_submission/_refusal_text.html.twig' with {text: record.refusalText, kind: unknown_kind|default(null)} only %}
                     </div>
 
                     <div class="col-md-6">
@@ -121,6 +124,9 @@
                                 {% if verdict_value == 'blocked' %}
                                     <p class="mb-0 text-danger" data-polkurier-release-blocked>{{ (t ~ '.blocked_explanation')|trans }}</p>
                                 {% else %}
+                                    {% if carrier_declaration and unknown_kind is not null %}
+                                        <p class="mb-2 {{ production ? 'text-danger fw-bold' : 'text-secondary' }}" data-polkurier-release-carrier-risk="{{ unknown_kind.value }}">{{ (t ~ '.duplicate_risk_' ~ unknown_kind.value)|trans }}</p>
+                                    {% endif %}
                                     <p class="mb-0 {{ production ? 'text-danger fw-bold' : 'text-secondary' }}" data-polkurier-release-duplicate-risk>{{ (t ~ '.duplicate_risk')|trans }}</p>
                                 {% endif %}
                             </div>
@@ -129,10 +135,10 @@
                                     <form method="post" class="d-inline" action="{{ path('polkurier_sylius_admin_shipment_release', {id: shipment.id}) }}" data-polkurier-release-form>
                                         <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrf_token_id) }}">
                                         <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
-                                        {% if verdict_value == 'declaration_required' %}
+                                        {% if verdict.requiresDeclaration %}
                                             <label class="form-check mb-2">
                                                 <input type="checkbox" class="form-check-input" name="declared" value="1" required data-polkurier-release-declared>
-                                                <span class="form-check-label">{{ (t ~ '.declaration')|trans }}</span>
+                                                <span class="form-check-label">{{ (t ~ (carrier_declaration ? '.declaration_carrier' : '.declaration'))|trans }}</span>
                                             </label>
                                         {% endif %}
                                         <label class="form-check mb-3">

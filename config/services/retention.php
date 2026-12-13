@@ -8,7 +8,7 @@ use Polkurier\SyliusPlugin\Application\Port\RetentionStore;
 use Polkurier\SyliusPlugin\Application\Retention\PurgeRetainedData;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineRetentionStore;
 use Polkurier\SyliusPlugin\Sylius\Console\PurgeRetentionCommand;
-use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\ClockInterface;
 
 /*
  * Data retention `polkurier:retention:purge` (R10 S6, ADR-0019 D7): the store, the use case and the command.

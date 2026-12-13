@@ -1,0 +1,52 @@
+{# Polkurier tracking of the order's shipments on the customer account order page (ADR-0025), after the shipment list.
+   Renders nothing unless the order's channel turns customer tracking on and a shipment has a live, non-simulated
+   Polkurier order. One query per page, no API call; the page is authorized by Sylius before this block runs. The label
+   comes from the status enum, never from the raw code; the method name is shown only for orders with several shipments
+   and the parcel number only for shipments with several Polkurier orders (ADR-0024). The link opens the carrier page
+   without a referrer, because the account URL holds the order number (K10). #}
+{% set order = hookable_metadata.context.order|default(null) %}
+{% set tracking = polkurier_sylius_order_tracking(order) %}
+{% if tracking is not empty %}
+    {% set several_shipments = order.shipments|length > 1 %}
+    <div class="card-body border-top d-flex flex-column gap-3" data-polkurier-customer-tracking>
+        <div class="fw-semibold">{{ 'polkurier_sylius.shop.tracking.title'|trans }}</div>
+        {% for shipment in order.shipments %}
+            {% set live_orders = tracking[shipment.id] ?? [] %}
+            {% if live_orders is not empty %}
+                <div class="d-flex flex-column gap-2" data-polkurier-tracking-shipment="{{ shipment.id }}">
+                    {% if several_shipments %}
+                        <div class="text-body-secondary">{{ shipment.method.name|default('') }}</div>
+                    {% endif %}
+                    {% for item in live_orders %}
+                        <div class="d-flex flex-column gap-1" data-polkurier-tracking-order>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                {% if live_orders|length > 1 %}
+                                    <span class="fw-semibold">{{ 'polkurier_sylius.shop.tracking.parcel'|trans({'%number%': loop.index}) }}</span>
+                                {% endif %}
+                                <span class="badge text-bg-light border" data-polkurier-tracking-status>{{ item.statusLabelKey|trans }}</span>
+                                {% if item.showsDeliveryDate %}
+                                    <span class="small" data-polkurier-tracking-delivered>{{ 'polkurier_sylius.shop.tracking.delivered_at'|trans({'%date%': item.deliveredAt|format_date}) }}</span>
+                                {% endif %}
+                            </div>
+                            {% if item.waybills is not empty %}
+                                <div class="small">
+                                    <span class="text-body-secondary">{{ (item.waybills|length > 1 ? 'polkurier_sylius.shop.tracking.waybills_many' : 'polkurier_sylius.shop.tracking.waybills')|trans }}:</span>
+                                    <span data-polkurier-tracking-waybills>{{ item.waybills|join(', ') }}</span>
+                                </div>
+                            {% endif %}
+                            {% if item.trackingUrl is not null %}
+                                <div class="small">
+                                    <a href="{{ item.trackingUrl }}" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer"
+                                       title="{{ 'polkurier_sylius.shop.tracking.track_help'|trans }}" data-polkurier-tracking-link>{{ 'polkurier_sylius.shop.tracking.track'|trans }}</a>
+                                </div>
+                            {% endif %}
+                            {% if item.checkedAt is not null %}
+                                <div class="small text-body-secondary" data-polkurier-tracking-checked-at>{{ 'polkurier_sylius.shop.tracking.checked_at'|trans({'%date%': item.checkedAt|format_datetime('medium', 'short')}) }}</div>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endfor %}
+    </div>
+{% endif %}

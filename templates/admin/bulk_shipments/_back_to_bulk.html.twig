@@ -1,0 +1,14 @@
+{#
+ # "Back to bulk shipping" button of the shipment draft and Polkurier order pages (ADR-0028 follow-up): shown only when
+ # the shipment belongs to the admin's last bulk selection kept in the session (BulkReturnMemory). The parameters come
+ # from stored integers, never from the URL. Variable: shipment_id (Sylius shipment id).
+ #}
+{% set bulk_return = polkurier_sylius_bulk_return(shipment_id) %}
+{% if bulk_return is not null %}
+    <div class="col-auto">
+        <a href="{{ path('polkurier_sylius_admin_bulk_shipments', bulk_return) }}" class="btn btn-outline-secondary" data-polkurier-back-to-bulk>
+            {{ ux_icon('tabler:arrow-left', {class: 'icon'}) }}
+            {{ 'polkurier_sylius.ui.bulk_shipments.back_to_bulk'|trans }}
+        </a>
+    </div>
+{% endif %}

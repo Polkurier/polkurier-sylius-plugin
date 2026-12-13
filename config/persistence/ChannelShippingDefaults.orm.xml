@@ -44,6 +44,17 @@
             </options>
         </field>
 
+        <!-- Shipment tracking on the customer account order page of the channel (ADR-0025 K2): off by default. -->
+        <field name="customerTrackingEnabled" column="customer_tracking_enabled" type="boolean">
+            <options>
+                <option name="default">0</option>
+            </options>
+        </field>
+
+        <!-- Statuses the channel e-mails its customers about and when that list last changed (ADR-0027 K2, K9); NULL = none. -->
+        <field name="customerStatusEmails" column="customer_status_emails" type="json" nullable="true" />
+        <field name="customerStatusEmailsSince" column="customer_status_emails_since" type="datetime_immutable" nullable="true" />
+
         <!-- SET NULL: deleting the template stops the channel default; the admin panel refuses it first (P11a). -->
         <many-to-one field="coverAddress" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\CoverAddressInterface">
             <join-column name="default_cover_address_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />

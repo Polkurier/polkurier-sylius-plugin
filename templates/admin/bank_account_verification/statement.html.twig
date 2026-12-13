@@ -1,0 +1,76 @@
+{#
+ # Account holder statement of the payout account verification (ADR-0021 W3). Calls no API: the account is shown under
+ # its local name, the new book entry under the name Polkurier will keep (book_name, cut to book_name_limit characters).
+ # The statement text comes from the flow in the session, shown verbatim (escaped). The checkbox is unticked and required; the form POSTs to the
+ # send action, which sends the two-factor code only for a ticked statement.
+ #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set bv = 'polkurier_sylius.ui.bank_verification' %}
+
+{% block title %}{{ (bv ~ '.statement.title')|trans }} {{ header.label }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (bv ~ '.statement.title')|trans }}</h1>
+                        <div class="text-secondary">
+                            {% if header.url %}<a href="{{ header.url }}">{{ header.label }}</a>{% else %}{{ header.label }}{% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-bank-verification-page="statement">
+                <div class="row row-cards">
+                    <div class="col-12">
+                        {% include '@PolkurierSyliusPlugin/admin/bank_account_verification/_banner.html.twig' %}
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-header"><h3 class="card-title">{{ (bv ~ '.account')|trans }}</h3></div>
+                            <div class="card-body">
+                                <div data-polkurier-bank-verification-account>{{ account_name }} ({{ account_number|polkurier_sylius_mask_bank_account }})</div>
+                                {% if not flow.inBook %}
+                                    <div class="form-hint mt-2" data-polkurier-bank-verification-new-book-entry="{{ book_name }}">{{ (bv ~ '.statement.new_book_entry')|trans({'%name%': book_name}) }}</div>
+                                    {% if book_name_shortened %}
+                                        <div class="alert alert-warning mt-2 mb-0" role="status" data-polkurier-bank-verification-name-shortened>{{ (bv ~ '.statement.new_book_entry_shortened')|trans({'%limit%': book_name_limit, '%full%': account_name}) }}</div>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        <form method="post" action="{{ send_url }}" class="card" data-polkurier-bank-verification-statement-form>
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token(send_csrf_token_id) }}">
+                            <div class="card-header"><h3 class="card-title">{{ (bv ~ '.statement.heading')|trans }}</h3></div>
+                            <div class="card-body">
+                                <div class="border rounded p-3 mb-3 bg-body-tertiary" data-polkurier-bank-verification-statement>{{ flow.statementText|nl2br }}</div>
+                                <label class="form-check">
+                                    <input type="checkbox" class="form-check-input" name="statement_accepted" value="1" required data-polkurier-bank-verification-accept>
+                                    <span class="form-check-label">{{ (bv ~ '.statement.accept')|trans }}</span>
+                                </label>
+                            </div>
+                            <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                                <button type="submit" class="btn btn-primary" data-polkurier-bank-verification-send>{{ (bv ~ '.statement.send')|trans }}</button>
+                                <a href="{{ cancel_url }}" class="btn btn-ghost-secondary" data-polkurier-bank-verification-cancel>{{ (bv ~ '.cancel')|trans }}</a>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

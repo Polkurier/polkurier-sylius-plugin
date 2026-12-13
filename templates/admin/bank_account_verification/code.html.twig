@@ -1,0 +1,99 @@
+{#
+ # Two-factor code of the payout account verification (ADR-0021 W3). Calls no API and has no own JavaScript: the expiry
+ # is static (minutes left at render time plus the clock time in the application time zone, as every date of the plugin), the resend button is enabled only when the controller says it may be used now. The code and the PIN
+ # fields are never prefilled.
+ #}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+
+{% set bv = 'polkurier_sylius.ui.bank_verification' %}
+
+{% block title %}{{ (bv ~ '.code.title')|trans }} {{ header.label }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    {% include '@SyliusAdmin/shared/crud/common/sidebar.html.twig' %}
+    {% include '@SyliusAdmin/shared/crud/common/navbar.html.twig' %}
+
+    <div class="page-wrapper">
+        {% include '@SyliusAdmin/shared/crud/common/content/flashes.html.twig' %}
+
+        <div class="page-header">
+            <div class="container-xl">
+                <div class="row mt-3 row-gap-2 align-items-center">
+                    <div class="col">
+                        <h1 class="page-title">{{ (bv ~ '.code.title')|trans }}</h1>
+                        <div class="text-secondary">
+                            {% if header.url %}<a href="{{ header.url }}">{{ header.label }}</a>{% else %}{{ header.label }}{% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="page-body">
+            <div class="container-xl" data-polkurier-bank-verification-page="code">
+                <div class="row row-cards">
+                    <div class="col-12">
+                        {% include '@PolkurierSyliusPlugin/admin/bank_account_verification/_banner.html.twig' %}
+                    </div>
+
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-header"><h3 class="card-title">{{ (bv ~ '.account')|trans }}</h3></div>
+                            <div class="card-body">
+                                <div data-polkurier-bank-verification-account>{{ account_name }} ({{ account_number|polkurier_sylius_mask_bank_account }})</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12">
+                        {% if challenge_live %}
+                            <form method="post" action="{{ confirm_url }}" class="card" autocomplete="off" data-polkurier-bank-verification-code-form>
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token(confirm_csrf_token_id) }}">
+                                <div class="card-body">
+                                    <p class="mb-3" data-polkurier-bank-verification-expires="{{ challenge_expires_at|date('c') }}" data-polkurier-bank-verification-expires-in="{{ challenge_seconds_left }}">{{ (bv ~ '.code.valid_until')|trans({'%minutes%': max(1, (challenge_seconds_left / 60)|round(0, 'ceil')), '%time%': challenge_expires_at|date('H:i T')}) }}</p>
+                                    <div class="mb-3">
+                                        <label class="form-label required" for="polkurier-bank-verification-code">{{ (bv ~ '.code.code')|trans }}</label>
+                                        <input type="text" id="polkurier-bank-verification-code" name="code" class="form-control" autocomplete="one-time-code" inputmode="numeric" maxlength="16" required autofocus data-polkurier-bank-verification-code>
+                                    </div>
+                                    {% if flow.pinRequired %}
+                                        <div class="mb-3">
+                                            <label class="form-label required" for="polkurier-bank-verification-pin">{{ (bv ~ '.code.pin')|trans }}</label>
+                                            <input type="password" id="polkurier-bank-verification-pin" name="pin" class="form-control" autocomplete="off" maxlength="16" required data-polkurier-bank-verification-pin>
+                                            <div class="form-hint mt-1">{{ (bv ~ '.code.pin_help')|trans }}</div>
+                                        </div>
+                                    {% endif %}
+                                </div>
+                                <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                                    <button type="submit" class="btn btn-primary" data-polkurier-bank-verification-confirm>{{ (bv ~ '.code.confirm')|trans }}</button>
+                                    <a href="{{ cancel_url }}" class="btn btn-ghost-secondary" data-polkurier-bank-verification-cancel>{{ (bv ~ '.cancel')|trans }}</a>
+                                </div>
+                            </form>
+
+                            <form method="post" action="{{ send_url }}" class="mt-3 d-flex flex-wrap align-items-center gap-2" data-polkurier-bank-verification-resend-form>
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token(send_csrf_token_id) }}">
+                                <input type="hidden" name="resend" value="1">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm"{% if not can_resend %} disabled{% endif %} data-polkurier-bank-verification-resend="{{ can_resend ? 'enabled' : 'disabled' }}">{{ (bv ~ '.code.resend')|trans }}</button>
+                                {% if not can_resend %}
+                                    <span class="text-secondary small" data-polkurier-bank-verification-resend-wait="{{ resend_wait_seconds }}">
+                                        {{ resend_wait_seconds > 0 ? (bv ~ '.code.resend_wait')|trans({'%seconds%': resend_wait_seconds}) : (bv ~ '.code.resend_unavailable')|trans }}
+                                    </span>
+                                {% endif %}
+                            </form>
+                        {% else %}
+                            <form method="post" action="{{ send_url }}" class="card" data-polkurier-bank-verification-expired>
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token(send_csrf_token_id) }}">
+                                <div class="card-body">
+                                    <div class="alert alert-warning mb-0" role="alert">{{ (bv ~ '.code.expired')|trans }}</div>
+                                </div>
+                                <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+                                    <button type="submit" class="btn btn-primary" data-polkurier-bank-verification-send-new>{{ (bv ~ '.code.send_new')|trans }}</button>
+                                    <a href="{{ cancel_url }}" class="btn btn-ghost-secondary" data-polkurier-bank-verification-cancel>{{ (bv ~ '.cancel')|trans }}</a>
+                                </div>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

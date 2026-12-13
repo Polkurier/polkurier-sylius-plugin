@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use Polkurier\SyliusPlugin\Application\BankAccountVerification\RemoteAccountBooks;
+use Polkurier\SyliusPlugin\Application\BankAccountVerification\VerificationAvailability;
 use Polkurier\SyliusPlugin\Application\Cancellation\AcknowledgeRemoteCancellation;
 use Polkurier\SyliusPlugin\Application\Cancellation\CancelledOrderTracking;
 use Polkurier\SyliusPlugin\Application\Cancellation\CancelShipment;
@@ -34,11 +36,13 @@ use Polkurier\SyliusPlugin\Application\PickupPoint\MapTokens;
 use Polkurier\SyliusPlugin\Application\PickupPoint\PickupPointLookups;
 use Polkurier\SyliusPlugin\Application\Port\ActiveServiceCatalog;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
+use Polkurier\SyliusPlugin\Application\Port\BankAccountVerificationStore;
 use Polkurier\SyliusPlugin\Application\Port\CarrierCatalog;
 use Polkurier\SyliusPlugin\Application\Port\CheckoutClientLimiter;
 use Polkurier\SyliusPlugin\Application\Port\ConnectionCheckStore;
 use Polkurier\SyliusPlugin\Application\Port\ConnectionTester;
 use Polkurier\SyliusPlugin\Application\Port\CredentialGaps;
+use Polkurier\SyliusPlugin\Application\Port\CustomerTrackingReader;
 use Polkurier\SyliusPlugin\Application\Port\LabelProvider;
 use Polkurier\SyliusPlugin\Application\Port\MapTokenIssuer;
 use Polkurier\SyliusPlugin\Application\Port\OrderCancellation;
@@ -58,6 +62,8 @@ use Polkurier\SyliusPlugin\Application\Port\ShipmentWeights;
 use Polkurier\SyliusPlugin\Application\Port\ShippingConfiguration;
 use Polkurier\SyliusPlugin\Application\Port\ShopApiBudget;
 use Polkurier\SyliusPlugin\Application\Port\SimulatedPickupPointCatalog;
+use Polkurier\SyliusPlugin\Application\Port\StatusEmailStore;
+use Polkurier\SyliusPlugin\Application\Port\StatusSyncBacklogReader;
 use Polkurier\SyliusPlugin\Application\Port\StatusSyncRunStore;
 use Polkurier\SyliusPlugin\Application\Port\TokenCipher;
 use Polkurier\SyliusPlugin\Application\Port\Valuation;
@@ -71,6 +77,7 @@ use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
 use Polkurier\SyliusPlugin\Application\Submission\ReconcileShipment;
 use Polkurier\SyliusPlugin\Application\Submission\ReleaseEligibility;
 use Polkurier\SyliusPlugin\Application\Submission\ReleaseShipment;
+use Polkurier\SyliusPlugin\Application\Submission\StartAdditionalOrder;
 use Polkurier\SyliusPlugin\Application\Tracking\SyncShipmentTracking;
 use Polkurier\SyliusPlugin\Domain\Carrier\PointServiceRegistry;
 use Polkurier\SyliusPlugin\Domain\Shipment\ShipmentRequestValidator;
@@ -80,6 +87,7 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettings;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Listener\ChannelSettingsChangeLogger;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineApiProfileProvider;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCredentialGaps;
+use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCustomerTrackingReader;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineShipmentDraftStore;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineShipmentEligibilityReader;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineShipmentRecipientPoints;
@@ -103,6 +111,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmCreateShipmentAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmReleaseShipmentAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmResolveCancellationAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmSenderPointAction;
+use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmStartAdditionalOrderAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\CreateShipmentAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadShipmentLabelAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\FetchPickupWindowsAction;
@@ -116,6 +125,9 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ResolveCancellationAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\RestoreDraftSectionAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentDraftAccess;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentDraftPageAction;
+use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentOrderPage;
+use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShowShipmentOrderAction;
+use Polkurier\SyliusPlugin\Sylius\Admin\Controller\StartAdditionalOrderAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\SyncShipmentTrackingAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\TestConnectionAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\UpdateShipmentDraftAction;
@@ -158,9 +170,11 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReconcileShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReleaseShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ResolveCancellationPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceComparisonPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\StartAdditionalOrderPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\StatusRefreshPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Submission\DetachedOrdersProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\BankAccountExtension;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\CarrierCatalogComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ChannelSettingsFormComponent;
@@ -192,9 +206,11 @@ use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PointMethodResolver;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PointsMapAssets;
 use Polkurier\SyliusPlugin\Sylius\Shop\EventListener\CheckoutCompletionPickupPointListener;
 use Polkurier\SyliusPlugin\Sylius\Shop\Form\Extension\SelectShippingTypeExtension;
-use Polkurier\SyliusPlugin\Sylius\Shop\Twig\Component\PickupPointComponent;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CarrierLogoExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CarrierLogoRuntime;
+use Polkurier\SyliusPlugin\Sylius\Shop\Twig\Component\PickupPointComponent;
+use Polkurier\SyliusPlugin\Sylius\Shop\Twig\OrderTrackingExtension;
+use Polkurier\SyliusPlugin\Sylius\Shop\Twig\OrderTrackingRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\PickupPointExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\PickupPointRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Validator\PickupPointChosenValidator;
@@ -509,6 +525,20 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('twig.runtime')
         ->tag('kernel.reset', ['method' => 'reset']);
 
+    // Shipment tracking block of the customer account order page in channels that turn it on in their shipping defaults:
+    // one query per order, no API call (ADR-0025). The page itself is authorized by Sylius.
+    $services->set('polkurier_sylius.customer_tracking_reader', DoctrineCustomerTrackingReader::class)
+        ->args([service('doctrine.dbal.default_connection')]);
+    $services->alias(CustomerTrackingReader::class, 'polkurier_sylius.customer_tracking_reader');
+
+    $services->set('polkurier_sylius.twig.extension.order_tracking', OrderTrackingExtension::class)
+        ->tag('twig.extension');
+
+    $services->set(OrderTrackingRuntime::class)
+        ->args([service(CustomerTrackingReader::class)])
+        ->tag('twig.runtime')
+        ->tag('kernel.reset', ['method' => 'reset']);
+
     $services->set('polkurier_sylius.checkout.points_map_assets', PointsMapAssets::class)
         ->args([param('polkurier_sylius.points_map')]);
 
@@ -645,12 +675,27 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ])
         ->tag('sylius.live_component.admin', ['key' => 'polkurier_sylius_admin:bank_account:form']);
 
+    // The verification column is added only while Polkurier reports the verification as active for a configured
+    // channel (ADR-0022 D4): the grid is built per request, so it reads the flag live, shared with the cells.
     $services->set(BankAccountGrid::class)
-        ->args([param('sylius.model.channel.class')])
+        ->args([
+            param('sylius.model.channel.class'),
+            service(VerificationAvailability::class),
+            service('polkurier_sylius.repository.channel_settings'),
+        ])
         ->autoconfigure();
 
+    // The list reads the verification flag live per channel (one get_system_info per channel and request, shared with
+    // the grid) and, only while it is on, the channel's Polkurier account book (one get_bank_accounts per channel and
+    // request) for the status of each account (ADR-0022 D4, ADR-0021 W2).
     $services->set(BankAccountExtension::class)
-        ->tag('twig.extension');
+        ->args([
+            service(VerificationAvailability::class),
+            service(RemoteAccountBooks::class),
+            $builder->getParameter('polkurier_sylius.simulated'),
+        ])
+        ->tag('twig.extension')
+        ->tag('kernel.reset', ['method' => 'reset']);
 
     // Label address templates per channel (P11a): no default marker, so no ChannelDefaultListener; a template that is
     // the channel default cannot be deleted.
@@ -798,6 +843,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(TestConnection::class),
             service('router'),
             service(ProfileActionResultPresenter::class),
+            service(LiveSessionRelease::class),
         ])
         ->public()
         ->tag('controller.service_arguments');
@@ -808,6 +854,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(RefreshCarrierCatalog::class),
             service('router'),
             service(ProfileActionResultPresenter::class),
+            service(LiveSessionRelease::class),
         ])
         ->public()
         ->tag('controller.service_arguments');
@@ -820,6 +867,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ProfileActionResultPresenter::class),
             service('polkurier_sylius.repository.channel_settings'),
             service(ConnectionCheckStore::class),
+            service(LiveSessionRelease::class),
         ])
         ->tag('sylius.live_component.admin', [
             'key' => 'polkurier_sylius_admin:channel_settings:connection_test',
@@ -833,6 +881,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ChannelCarrierCatalogs::class),
             service(ProfileActionResultPresenter::class),
             service('polkurier_sylius.repository.channel_settings'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('sylius.live_component.admin', [
             'key' => 'polkurier_sylius_admin:channel_settings:carrier_catalog',
@@ -894,7 +943,13 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(RecipientPointRule::class),
         ]);
 
-    $services->set(ShipmentDraftSourceFactory::class);
+    // Live detached orders of a shipment per request (ADR-0024): the draft's COD and insurance rules count them.
+    $services->set(DetachedOrdersProvider::class)
+        ->args([service(ShipmentSubmissionStore::class)])
+        ->tag('kernel.reset', ['method' => 'reset']);
+
+    $services->set(ShipmentDraftSourceFactory::class)
+        ->args([service(DetachedOrdersProvider::class)]);
 
     // Stored draft edits (ADR-0011 D3, "Model draftu"; R5 P6). Plain DBAL statements: a failed ORM
     // flush would close the EntityManager for the rest of the request.
@@ -910,6 +965,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->alias(ShipmentCancellationStore::class, 'polkurier_sylius.shipment_submission_store');
     $services->alias(ShipmentLabelStore::class, 'polkurier_sylius.shipment_submission_store');
     $services->alias(ShipmentStatusStore::class, 'polkurier_sylius.shipment_submission_store');
+    // Backlog of the automatic status checks for `polkurier:diagnose` (PERF-10), same filters as dueForStatusSync().
+    $services->alias(StatusSyncBacklogReader::class, 'polkurier_sylius.shipment_submission_store');
 
     $services->set(SaveShipmentDraft::class)
         ->args([
@@ -970,14 +1027,14 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('logger'),
             param('polkurier_sylius.order_submission.enabled'),
             param('polkurier_sylius.order_submission.application_id'),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(CreateShipment::class, 'polkurier_sylius.create_shipment');
 
     // Release of an `unknown` attempt (R6 S3, D16, E5–E7): verified by a recent clean check or declared by the admin.
     $services->set(ReleaseEligibility::class)
-        ->args(['mock' === $builder->getParameter('polkurier_sylius.transport') ? 0 : 300]);
+        ->args([$builder->getParameter('polkurier_sylius.simulated') ? 0 : 300]);
 
     $services->set('polkurier_sylius.release_shipment', ReleaseShipment::class)
         ->args([
@@ -999,7 +1056,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(ReconcileShipment::class, 'polkurier_sylius.reconcile_shipment');
@@ -1036,7 +1093,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(CancelShipment::class, 'polkurier_sylius.cancel_shipment');
@@ -1051,7 +1108,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(CheckCancellation::class, 'polkurier_sylius.check_cancellation');
@@ -1069,7 +1126,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(RefreshShipmentStatus::class, 'polkurier_sylius.refresh_shipment_status');
@@ -1082,7 +1139,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(SymfonyClockInterface::class),
             service('logger'),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
             param('polkurier_sylius.status_sync.enabled'),
             param('polkurier_sylius.status_sync.requests_per_minute'),
             param('polkurier_sylius.status_sync.batch_limit'),
@@ -1094,7 +1151,12 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
 
     $services->set(SyncShipmentStatusesCommand::class)
         // The guard exists on the http transport only; on mock there is nothing to inspect.
-        ->args([service(SyncDueShipmentStatuses::class), service('polkurier_sylius.api_guard')->nullOnInvalid()])
+        ->args([
+            service(SyncDueShipmentStatuses::class),
+            service('polkurier_sylius.api_guard')->nullOnInvalid(),
+            // ADR-0027: the customer status e-mails run after the checks.
+            service('polkurier_sylius.send_due_status_emails'),
+        ])
         ->tag('console.command');
 
     // Finished runs of the automatic checks and the "last run" line of the status card (R8 S6).
@@ -1120,7 +1182,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
-            'mock' === $builder->getParameter('polkurier_sylius.transport'),
+            $builder->getParameter('polkurier_sylius.simulated'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(FetchLabel::class, 'polkurier_sylius.fetch_label');
@@ -1148,6 +1210,23 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(AcknowledgeRemoteCancellation::class, 'polkurier_sylius.acknowledge_remote_cancellation');
+
+    // "Additional parcel" (ADR-0024): detaches the slot's created order, no API call; refused while submission is off (H14).
+    $services->set('polkurier_sylius.start_additional_order', StartAdditionalOrder::class)
+        ->args([
+            service(ShipmentSubmissionStore::class),
+            service(ShipmentEligibilityReader::class),
+            service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
+            service(ClockInterface::class),
+            service('logger'),
+            param('polkurier_sylius.order_submission.enabled'),
+        ])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(StartAdditionalOrder::class, 'polkurier_sylius.start_additional_order');
+
+    // Page of one Polkurier order after an action on it: the draft page for the slot, its own page for a detached order (ADR-0024).
+    $services->set(ShipmentOrderPage::class)
+        ->args([service('router'), service(ShipmentSubmissionStore::class)]);
 
     $services->set(ShipmentDraftAccess::class)
         ->args([
@@ -1188,6 +1267,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentCancellationStore::class),
             service(OfferedDraftServices::class),
             service(StatusSyncHealthCheck::class),
+            service(BankAccountVerificationStore::class),
+            service(VerificationAvailability::class),
+            service(DetachedOrdersProvider::class),
         ]);
 
     $services->set(ShipmentDraftPageAction::class)
@@ -1205,6 +1287,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('router'),
             service('translator'),
             service(ShipmentDraftQuoter::class),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1243,6 +1326,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('translator'),
             param('polkurier_sylius.order_submission.enabled'),
             param('polkurier_sylius.transport'),
+            service(DetachedOrdersProvider::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1256,6 +1340,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('security.token_storage'),
             service(SyncShipmentTracking::class),
             service(TrackingSyncPresenter::class),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1272,6 +1357,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('security.token_storage'),
             service(SyncShipmentTracking::class),
             service(TrackingSyncPresenter::class),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1284,7 +1370,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(SyncShipmentTracking::class),
             service(TrackingSyncPresenter::class),
-            service('router'),
+            service(ShipmentOrderPage::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1355,8 +1441,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(CancelShipment::class),
             service(CancelShipmentPresenter::class),
-            service('router'),
+            service(ShipmentOrderPage::class),
             service('security.token_storage'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1365,8 +1452,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(CheckCancellation::class),
             service(CancellationCheckPresenter::class),
-            service('router'),
+            service(ShipmentOrderPage::class),
             service('security.token_storage'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1379,10 +1467,11 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(RefreshShipmentStatus::class),
             service(StatusRefreshPresenter::class),
-            service('router'),
+            service(ShipmentOrderPage::class),
             service('security.token_storage'),
             service(SyncShipmentTracking::class),
             service(TrackingSyncPresenter::class),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1395,8 +1484,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(FetchLabel::class),
             service(LabelFetchPresenter::class),
-            service('router'),
+            service(ShipmentOrderPage::class),
             service('security.token_storage'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1405,7 +1495,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(ResolveCancellation::class),
             service(ResolveCancellationPresenter::class),
-            service('router'),
+            service(ShipmentOrderPage::class),
             service('security.token_storage'),
             service('translator'),
         ])
@@ -1416,8 +1506,45 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(AcknowledgeRemoteCancellation::class),
             service(AcknowledgeRemoteCancellationPresenter::class),
+            service(ShipmentOrderPage::class),
+            service('security.token_storage'),
+        ])
+        ->tag('controller.service_arguments');
+
+    // Additional parcel (ADR-0024 S3): confirmation page (GET, no API call), the detach action (POST) and the page of a
+    // detached order.
+    $services->set(StartAdditionalOrderPresenter::class)
+        ->args([service('translator')]);
+
+    $services->set(ConfirmStartAdditionalOrderAction::class)
+        ->args([
+            service(ShipmentDraftAccess::class),
+            service(ShipmentSubmissionStore::class),
+            service(DetachedOrdersProvider::class),
+            service(ClockInterface::class),
+            service('twig'),
+            service('router'),
+            service('translator'),
+            param('polkurier_sylius.order_submission.enabled'),
+        ])
+        ->tag('controller.service_arguments');
+
+    $services->set(StartAdditionalOrderAction::class)
+        ->args([
+            service(ShipmentDraftAccess::class),
+            service(StartAdditionalOrder::class),
+            service(StartAdditionalOrderPresenter::class),
             service('router'),
             service('security.token_storage'),
+        ])
+        ->tag('controller.service_arguments');
+
+    $services->set(ShowShipmentOrderAction::class)
+        ->args([
+            service(ShipmentDraftAccess::class),
+            service(ShipmentSubmissionStore::class),
+            service(ShipmentDraftPageRenderer::class),
+            service('router'),
         ])
         ->tag('controller.service_arguments');
 
@@ -1437,6 +1564,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftPageRenderer::class),
             service('router'),
             service('translator'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1445,6 +1573,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftAccess::class),
             service(ShipmentDraftQuoter::class),
             service('router'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1455,7 +1584,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([
             service($builder->getParameter('polkurier_sylius.carrier_catalog.cache_pool')),
             param('polkurier_sylius.transport'),
-        ]);
+            service('logger'),
+        ])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
 
     $services->set('polkurier_sylius.fetch_pickup_windows', FetchPickupWindows::class)
         ->args([
@@ -1468,7 +1599,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->alias(FetchPickupWindows::class, 'polkurier_sylius.fetch_pickup_windows');
 
     $services->set(AvailablePickupWindows::class)
-        ->args([service(ApiProfileProvider::class), service(PickupWindowCache::class), param('polkurier_sylius.pickup_windows.auto_fetch')]);
+        ->args([service(ApiProfileProvider::class), service(PickupWindowCache::class), param('polkurier_sylius.pickup_windows.auto_fetch'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
 
     $services->set(ChoosePickupWindow::class)
         ->args([service(ShipmentDraftStore::class), service(AvailablePickupWindows::class)]);
@@ -1483,10 +1615,12 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(FetchPickupWindows::class),
             service(PickupWindowsPresenter::class),
             service('router'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
-    // Closes the admin or customer session before a live action calls the API (ADR-0014 W7b-D5, ADR-0009).
+    // Closes the admin or customer session before a live action or an admin POST action calls the API (ADR-0014
+    // W7b-D5, ADR-0009, ADR-0019 PERF-07).
     $services->set(LiveSessionRelease::class)
         ->args([service('request_stack')]);
 
@@ -1572,6 +1706,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(OverrideRecipientPoint::class),
             service('router'),
             service(RecipientPointChangePresenter::class),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1599,6 +1734,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ClockInterface::class),
             service('router'),
             service('translator'),
+            service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -1613,7 +1749,12 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('twig.extension');
 
     $services->set(ShipmentSubmissionRuntime::class)
-        ->args([service(ShipmentSubmissionStore::class), service(ClockInterface::class)])
+        ->args([
+            service(ShipmentSubmissionStore::class),
+            service(ClockInterface::class),
+            service(DetachedOrdersProvider::class),
+            service(StatusEmailStore::class),
+        ])
         ->tag('twig.runtime')
         ->tag('kernel.reset', ['method' => 'reset']);
 };

@@ -30,7 +30,7 @@ use Symfony\Component\Lock\LockFactory;
  *
  * Lives in the Application layer between the Sylius admin POST action and the LabelProvider port. Order of work:
  * its own non-blocking lock per shipment (separate from the create/cancel lock: fetching a label changes nothing),
- * the shipment row (state `created` with the posted external_order_id and an order number), the profile of the
+ * the order row addressed by the posted external_order_id (the slot's or a detached one; state `created` with an order number), the profile of the
  * create attempt (RecordedProfileGuard: same host, account and transport), one `get_label` call, one `get_label`
  * audit row, the report. Refusals and a mismatching profile call and record nothing. Nothing is retried, although
  * the call only reads: the admin retries.
@@ -72,12 +72,12 @@ final class FetchLabel
      * Fetches the label of the shipment's created order and records the call.
      *
      * Never throws for API, transport or configuration failures: they are reported (and, after a call, recorded).
-     * An order that vanished before the call was recorded is Refused (Conflict). Only another failure of the audit
+     * An id that matches no live order of the shipment is Refused (NotCreated); an order that vanished before the call was recorded is Refused (Conflict). Only another failure of the audit
      * write propagates, after a critical log line, and the file is not handed out.
      *
      * @param int      $shipmentId            Sylius shipment id
      * @param string   $channelCode           channel of the order, whose profile for the recorded environment is used
-     * @param string   $postedExternalOrderId external_order_id the admin saw on the page; must still be the row's
+     * @param string   $postedExternalOrderId external_order_id of the order whose label is wanted (the admin saw it on the page)
      * @param int|null $adminUserId           Sylius admin who asked for the label, recorded with the call
      *
      * @return LabelFetchReport outcome, the PDF for Fetched, sanitized failure and the order number
@@ -111,12 +111,11 @@ final class FetchLabel
     private function guardedFetch(int $shipmentId, string $channelCode, string $postedExternalOrderId, ?int $adminUserId, array $log): LabelFetchReport
     {
         $now = $this->clock->now();
-        $record = $this->submissions->lookup($shipmentId)->record;
+        // The posted id selects the order: the slot's or a detached one (ADR-0024). Draft, cancelled, another
+        // shipment's and unknown ids find no row.
+        $record = $this->submissions->lookupOrder($shipmentId, $postedExternalOrderId);
         if (null === $record || ShipmentRecord::STATE_CREATED !== $record->effectiveState($now) || null === $record->orderNumber) {
             return $this->refused(LabelFetchRefusal::NotCreated, $log, $record);
-        }
-        if (!hash_equals($record->externalOrderId, $postedExternalOrderId)) {
-            return $this->refused(LabelFetchRefusal::Stale, $log, $record);
         }
         $log['environment'] = $record->environment->value;
 

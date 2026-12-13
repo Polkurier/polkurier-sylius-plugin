@@ -23,7 +23,7 @@ final class AttentionCounters
      * @param int    $stuckSubmitting     rows in `submitting` older than the stuck threshold (a lost request)
      * @param int    $cancelledInPolkurier `created` rows whose Polkurier status is `A` (cancelled), waiting to move to history
      * @param int    $failedChecks        `created` rows whose automatic status check stopped after StatusPollingPolicy::MAX_FAILURES failures
-     * @param int    $overdueChecks       `created` rows whose next status check is overdue by more than the grace period
+     * @param int    $overdueChecks       `created` rows of the active transport (mock or http) whose next status check is overdue by more than the grace period
      */
     public function __construct(
         public readonly string $channelCode,

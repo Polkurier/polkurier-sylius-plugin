@@ -1,0 +1,12 @@
+{#
+ # The cleaned text Polkurier sent with a refusal of create_order (ADR-0029), for the submission and the release
+ # confirmation pages. Printed with plain autoescaping only: it is the API's text, so it never goes through |trans or |raw.
+ # Parameters: text (string|null), kind (UnknownOutcomeKind|null, K4). Prints nothing without a text. CARRIER_ERROR gets a note of its own.
+ #}
+{% if text is not empty %}
+    <div class="mt-2" data-polkurier-refusal-text>
+        <div class="text-secondary small">{{ 'polkurier_sylius.ui.refusal.text'|trans }}</div>
+        <div class="fst-italic">{{ text }}</div>
+        <div class="mt-1" data-polkurier-refusal-note>{{ (kind is not null and kind.value == 'carrier_unverified' ? 'polkurier_sylius.ui.refusal.carrier_note_carrier_error' : 'polkurier_sylius.ui.refusal.carrier_note')|trans }}</div>
+    </div>
+{% endif %}
