@@ -5,9 +5,6 @@
 Integracja [Polkurier.pl](https://www.polkurier.pl) dla sklepów [Sylius](https://sylius.com): tworzenie przesyłek
 z zamówień, mapowanie metod dostawy na usługi przewoźników, etykiety i śledzenie przesyłek.
 
-> **Wersja przedpremierowa (0.x).** Do wydania 1.0.0 nowa wersja minor (np. 0.3 → 0.4) może zawierać zmiany
-> niekompatybilne. Przed każdą aktualizacją przeczytaj [`UPGRADE.md`](UPGRADE.md).
-
 ## Wymagania
 
 | Składnik | Wersja |
@@ -1112,6 +1109,10 @@ standardowe nazwy tabel (`sylius_*`): migracje pluginu tworzą klucze obce do ty
 warstwy aplikacji (`Polkurier\SyliusPlugin\Application\Port`) są eksperymentalnymi punktami rozszerzeń: można je
 implementować, ale ich sygnatury mogą się zmienić w wersji pobocznej, co zostanie opisane w `CHANGELOG.md`. Typy występujące w sygnaturach tych portów (obiekty
 zapytań i wyników) podlegają tej samej polityce co same porty.
+Tak samo eksperymentalne są funkcje Twig sklepu (`polkurier_sylius_order_tracking`,
+`polkurier_sylius_order_tracking_for_email`), ścieżka szablonu e-maila ze śledzeniem
+(`@PolkurierSyliusPlugin/shop/email/_tracking.html.twig`) i identyfikatory usług adapterów portów (np.
+`polkurier_sylius.protocol_provider.http`).
 Treść komunikatów w panelu, logach i w danych wyjściowych poleceń nie jest częścią API.
 
 **Zdarzenia Zleceń (eksperymentalne).** Po utworzeniu, anulowaniu, odłączeniu Zlecenia i po zmianie jego statusu

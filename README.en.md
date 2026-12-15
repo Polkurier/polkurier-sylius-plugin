@@ -5,9 +5,6 @@
 [Polkurier.pl](https://www.polkurier.pl) integration for [Sylius](https://sylius.com) shops: creating shipments
 from orders, mapping shipping methods to carrier services, labels and shipment tracking.
 
-> **Pre-release version (0.x).** Until 1.0.0, a new minor version (e.g. 0.3 → 0.4) may contain breaking changes.
-> Read [`UPGRADE.md`](UPGRADE.md) before every upgrade (it is written in Polish, like [`CHANGELOG.md`](CHANGELOG.md)).
-
 ## Requirements
 
 | Component | Version |
@@ -1123,6 +1120,9 @@ standard table names (`sylius_*`): the plugin migrations create foreign keys to 
 of the application layer (`Polkurier\SyliusPlugin\Application\Port`) are experimental extension points: you can
 implement them, but their signatures may change in a minor version, which will be described in `CHANGELOG.md`. The types that appear in the signatures of these ports (query and result
 objects) follow the same policy as the ports themselves.
+The shop Twig functions (`polkurier_sylius_order_tracking`, `polkurier_sylius_order_tracking_for_email`), the path of
+the tracking e-mail template (`@PolkurierSyliusPlugin/shop/email/_tracking.html.twig`) and the service ids of the port
+adapters (e.g. `polkurier_sylius.protocol_provider.http`) are experimental in the same way.
 The text of messages in the panel, in logs and in command output is not part of the API.
 
 **Order events (experimental).** After an order is created, cancelled or detached and after its status changes, the

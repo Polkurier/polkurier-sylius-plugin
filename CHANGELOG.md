@@ -5,6 +5,12 @@ Istotne zmiany pluginu. Format: [Keep a Changelog](https://keepachangelog.com/pl
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-15
+
+### Zmienione
+- Pierwsze stabilne wydanie, bez zmian działania względem 0.6.0; obowiązuje polityka zgodności z README (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Funkcje Twig sklepu, ścieżka szablonu e-maila ze śledzeniem i identyfikatory usług portów oznaczone jako eksperymentalne.
+
 ## [0.6.0] - 2026-12-15
 
 ### Dodane

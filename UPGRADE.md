@@ -83,6 +83,12 @@ sprawdzić w panelu Polkurier).
 
 Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANGELOG.md` z odnośnikiem.
 
+### Wersja `1.0.0`
+
+Pierwsze stabilne wydanie, bez zmian kodu i działania względem `0.6.0`. Ograniczenie `^0.6` nie obejmuje `1.0.0`:
+zmień je poleceniem `composer require polkurier/sylius-plugin:^1.0`, a potem wykonaj stałe kroki (nowych migracji
+nie ma). Od tej wersji `^1.0` obejmuje całą linię 1.x, a zakres gwarancji opisuje „Polityka zgodności” w README.
+
 ### Wersja `0.6.0`
 
 W wersjach 0.x ograniczenie `^0.5` nie obejmuje `0.6.0`, więc samo `composer update` jej nie zainstaluje: zmień
