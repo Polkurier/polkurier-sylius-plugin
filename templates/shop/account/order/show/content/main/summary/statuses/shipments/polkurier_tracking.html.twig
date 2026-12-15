@@ -1,9 +1,9 @@
 {# Polkurier tracking of the order's shipments on the customer account order page (ADR-0025), after the shipment list.
    Renders nothing unless the order's channel turns customer tracking on and a shipment has a live, non-simulated
-   Polkurier order. One query per page, no API call; the page is authorized by Sylius before this block runs. The label
-   comes from the status enum, never from the raw code; the method name is shown only for orders with several shipments
-   and the parcel number only for shipments with several Polkurier orders (ADR-0024). The link opens the carrier page
-   without a referrer, because the account URL holds the order number (K10). #}
+   Polkurier order and the logged-in customer owns the order (checked by the Twig function, no extra query). One query
+   per page, no API call. The label comes from the status enum, never from the raw code; the method name is shown only
+   for orders with several shipments and the parcel number only for shipments with several Polkurier orders (ADR-0024).
+   The link opens the carrier page without a referrer, because the account URL holds the order number (K10). #}
 {% set order = hookable_metadata.context.order|default(null) %}
 {% set tracking = polkurier_sylius_order_tracking(order) %}
 {% if tracking is not empty %}

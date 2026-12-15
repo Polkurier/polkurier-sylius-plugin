@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Bulk;
 
-use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
-use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
-use Symfony\Component\Security\Csrf\CsrfToken;
-use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
 /**
  * Shared entry check of the bulk shipping page and its two POST actions (ADR-0028 K19).
@@ -23,14 +21,16 @@ use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 final class BulkShipmentsAccess
 {
     /** CSRF token id of the "send selected" form. */
-    public const CREATE_TOKEN_ID = 'polkurier_bulk_create';
+    public const CREATE_TOKEN_ID = CsrfTokenIds::BULK_CREATE;
 
     /** CSRF token id of the combined label forms. */
-    public const LABELS_TOKEN_ID = 'polkurier_bulk_labels';
+    public const LABELS_TOKEN_ID = CsrfTokenIds::BULK_LABELS;
+
+    /** CSRF token id of the combined handover protocol forms (R7b-P2). */
+    public const PROTOCOLS_TOKEN_ID = CsrfTokenIds::BULK_PROTOCOLS;
 
     public function __construct(
-        private readonly AuthorizationCheckerInterface $authorizationChecker,
-        private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly AdminRequestGuard $guard,
     ) {
     }
 
@@ -39,26 +39,19 @@ final class BulkShipmentsAccess
      */
     public function assertAdministrator(): void
     {
-        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
-            throw new AccessDeniedHttpException();
-        }
+        $this->guard->assertAdministrator();
     }
 
     /**
      * Entry check of a bulk POST: administrator and the `_csrf_token` field of the given token id.
      *
-     * @param string $tokenId CREATE_TOKEN_ID or LABELS_TOKEN_ID
+     * @param string $tokenId CREATE_TOKEN_ID, LABELS_TOKEN_ID or PROTOCOLS_TOKEN_ID
      *
      * @throws AccessDeniedHttpException when the user is not an administrator or the CSRF token is invalid
      */
     public function assertPost(Request $request, string $tokenId): void
     {
-        $this->assertAdministrator();
-
-        $token = $request->request->get('_csrf_token');
-        if (!\is_string($token) || !$this->csrfTokenManager->isTokenValid(new CsrfToken($tokenId, $token))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
-        }
+        $this->guard->assertPost($request, $tokenId);
     }
 
     /**

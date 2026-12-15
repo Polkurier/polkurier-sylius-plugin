@@ -49,6 +49,11 @@
                 <input type="hidden" name="external_order_id" value="{{ submission.record.externalOrderId }}">
                 <button type="submit" class="btn btn-sm btn-outline-primary" data-polkurier-label-download>{{ 'polkurier_sylius.ui.shipment_submission.download_label'|trans }}</button>
             </form>
+            <form class="mt-2" method="post" action="{{ path('polkurier_sylius_admin_shipment_protocol', {id: submission.record.shipmentId}) }}" data-turbo="false" data-polkurier-protocol-form>
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Controller\\DownloadShipmentProtocolAction::CSRF_TOKEN_PREFIX') ~ submission.record.shipmentId) }}">
+                <input type="hidden" name="external_order_id" value="{{ submission.record.externalOrderId }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary" data-polkurier-protocol-download>{{ 'polkurier_sylius.ui.shipment_submission.download_protocol'|trans }}</button>
+            </form>
         {% endif %}
     </div>
 {% elseif blocked %}
@@ -116,6 +121,11 @@
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Controller\\DownloadShipmentLabelAction::CSRF_TOKEN_PREFIX') ~ other.record.shipmentId) }}">
                         <input type="hidden" name="external_order_id" value="{{ other.record.externalOrderId }}">
                         <button type="submit" class="btn btn-sm btn-outline-primary" data-polkurier-label-download>{{ 'polkurier_sylius.ui.shipment_submission.download_label'|trans }}</button>
+                    </form>
+                    <form class="mt-2" method="post" action="{{ path('polkurier_sylius_admin_shipment_protocol', {id: other.record.shipmentId}) }}" data-turbo="false" data-polkurier-protocol-form>
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Controller\\DownloadShipmentProtocolAction::CSRF_TOKEN_PREFIX') ~ other.record.shipmentId) }}">
+                        <input type="hidden" name="external_order_id" value="{{ other.record.externalOrderId }}">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary" data-polkurier-protocol-download>{{ 'polkurier_sylius.ui.shipment_submission.download_protocol'|trans }}</button>
                     </form>
                 {% endif %}
             </div>

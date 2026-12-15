@@ -44,7 +44,7 @@ final readonly class BulkSelection
     ) {
     }
 
-    /** Whether the page offers only the combined labels of the selected Polkurier rows (no create section). */
+    /** Whether the page offers only the combined labels and protocol of the selected Polkurier rows (no create section). */
     public function isLabelsMode(): bool
     {
         return self::SOURCE_SHIPMENTS === $this->source;
@@ -58,6 +58,26 @@ final readonly class BulkSelection
     public function routeParameters(): array
     {
         return ['ids' => $this->ids, 'source' => $this->source];
+    }
+
+    /**
+     * The same selection narrowed to the given shipments (ids, source, limit and refusal are kept), so work that
+     * needs only some rows, such as building drafts for the ticked ones, does not touch the rest. Ids that are not
+     * shipments of the selection are ignored; the order of the selection is kept.
+     *
+     * @param list<int> $shipmentIds shipment ids to keep
+     */
+    public function only(array $shipmentIds): self
+    {
+        $keep = array_flip($shipmentIds);
+
+        return new self(
+            $this->ids,
+            $this->source,
+            array_values(array_filter($this->shipments, static fn (BulkSelectedShipment $shipment): bool => isset($keep[$shipment->shipmentId]))),
+            $this->refusal,
+            $this->limit,
+        );
     }
 
     /** The loaded shipment with the given id, or null when it is not part of the selection. */

@@ -11,6 +11,7 @@ use Polkurier\SyliusPlugin\Application\BankAccountVerification\VerificationAvail
 use Polkurier\SyliusPlugin\Application\Port\Query\PayoutAccount;
 use Polkurier\SyliusPlugin\Domain\Shipment\BankAccountMask;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\BankAccountInterface;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Contracts\Service\ResetInterface;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFilter;
@@ -30,7 +31,9 @@ use Twig\TwigFunction;
  * unless the verification is Enabled for the account's channel, otherwise an AccountVerificationVerdict judged from
  * the channel's Polkurier account book (RemoteAccountBooks: one `get_bank_accounts` per channel and request, read only
  * while the flag is Enabled), the local marker and the transport. Full numbers from the book stay in PHP: the verdict
- * carries only the status and the local date. The memo is dropped on reset. The services are optional so the filter
+ * carries only the status and the local date. The memo is dropped on reset. Before a read that is not memoized yet (flag or book) the session lock is released
+ * (ADR-0019 PERF-07), because the template may have reopened the session since the last read; nothing is cached across
+ * requests. The services are optional so the filter
  * stays usable without them; without RemoteAccountBooks the book counts as unavailable.
  *
  * @internal
@@ -47,11 +50,13 @@ final class BankAccountExtension extends AbstractExtension implements ResetInter
      * @param VerificationAvailability|null $availability live verification flag and account key per channel
      * @param RemoteAccountBooks|null       $books        Polkurier account book per channel; null = book unavailable
      * @param bool                          $simulated    whether the transport is the stateless mock (local marker wins)
+     * @param LiveSessionRelease|null       $sessionRelease releases the session lock before a live read; null = no release
      */
     public function __construct(
         private readonly ?VerificationAvailability $availability = null,
         private readonly ?RemoteAccountBooks $books = null,
         private readonly bool $simulated = false,
+        private readonly ?LiveSessionRelease $sessionRelease = null,
     ) {
     }
 
@@ -91,6 +96,10 @@ final class BankAccountExtension extends AbstractExtension implements ResetInter
     public function verificationAvailability(string $channelCode): VerificationAvailabilityState
     {
         $availability = $this->availability ?? throw new \LogicException('The verification availability is not wired.');
+
+        if (!isset($this->states[$channelCode]) && !$availability->isResolved($channelCode)) {
+            $this->sessionRelease?->release();
+        }
 
         return $this->states[$channelCode] ??= $availability->resolve($channelCode);
     }
@@ -134,6 +143,9 @@ final class BankAccountExtension extends AbstractExtension implements ResetInter
             return null;
         }
 
+        if (null !== $this->books && !$this->books->isLoaded($channelCode)) {
+            $this->sessionRelease?->release();
+        }
         $book = $this->books?->forChannel($channelCode);
         $number = $account->getNumber();
         $remote = null !== $book && null !== $number && '' !== $number

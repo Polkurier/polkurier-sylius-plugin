@@ -72,7 +72,7 @@ final class AvailablePickupWindows
             // Rendering the draft must not fail on configuration: no windows and no automatic fetch.
             return new PickupWindowsAvailability(null, false);
         } catch (\Throwable $error) {
-            $this->logger->warning('Could not read the cached Polkurier pickup windows for the draft page.', ['exception' => $error::class, 'channel' => $channelCode]);
+            $this->logger->warning('Could not read the cached Polkurier pickup windows for the draft page.', ['exception_class' => $error::class, 'channel' => $channelCode]);
 
             return new PickupWindowsAvailability(null, false);
         }
@@ -97,7 +97,7 @@ final class AvailablePickupWindows
             // Rendering the draft must not fail on configuration: no windows means "fetch them first".
             return null;
         } catch (\Throwable $error) {
-            $this->logger->warning('Could not read the cached Polkurier pickup windows for a draft.', ['exception' => $error::class, 'channel' => $channelCode]);
+            $this->logger->warning('Could not read the cached Polkurier pickup windows for a draft.', ['exception_class' => $error::class, 'channel' => $channelCode]);
 
             return null;
         }

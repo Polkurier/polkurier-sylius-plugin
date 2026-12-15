@@ -10,8 +10,8 @@ use Polkurier\SyliusPlugin\Application\Port\Result\LabelDocument;
 use Polkurier\SyliusPlugin\Application\Port\Result\SubmittedOrder;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\LabelFetchPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
-use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -32,7 +32,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class DownloadShipmentLabelAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_label_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_LABEL_PREFIX;
 
     /** Seconds the request may run: one get_label call, bounded by the SDK executor (55 s). */
     private const TIME_LIMIT_SECONDS = 120;
@@ -86,15 +86,6 @@ final class DownloadShipmentLabelAction
             ? \sprintf('polkurier-label-%s.pdf', $orderNumber)
             : 'polkurier-label.pdf';
 
-        $response = new Response($document->content(), Response::HTTP_OK, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $fileName),
-            'Content-Length' => (string) $document->size(),
-            'X-Content-Type-Options' => 'nosniff',
-            'Content-Security-Policy' => 'sandbox',
-        ]);
-        $response->headers->set('Cache-Control', 'private, no-store');
-
-        return $response;
+        return PdfAttachmentResponse::create($document, $fileName);
     }
 }

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\PickupPoint;
 
+use Polkurier\SyliusPlugin\Application\Api\AccountFingerprint;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 
 /**
  * Cache keys of checkout data that belong to one Polkurier account under one transport.
  *
- * The account part is a fingerprint of environment, API URL and login (as for the carrier catalog
+ * The account part is the AccountFingerprint of environment, API URL and login (as for the carrier catalog
  * snapshots, ADR-0008, decision 6), so changed credentials or another transport never see an entry
  * of the previous ones; the login itself never appears in a key.
  *
@@ -24,9 +25,7 @@ final class AccountCacheKey
      */
     public static function for(string $prefix, string $transport, ApiProfile $profile, array $parts = []): string
     {
-        $account = hash('sha256', implode("\0", [$profile->getEnvironment()->value, $profile->getApiUrl(), $profile->getLogin(), ...$parts]));
-
-        return sprintf('%s.%s.%s', $prefix, $transport, $account);
+        return sprintf('%s.%s.%s', $prefix, $transport, AccountFingerprint::of($profile, $parts));
     }
 
     /**

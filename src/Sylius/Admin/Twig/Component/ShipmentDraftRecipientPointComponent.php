@@ -10,12 +10,12 @@ use Polkurier\SyliusPlugin\Application\Draft\OverrideRecipientPoint;
 use Polkurier\SyliusPlugin\Application\Draft\RecipientPointChangeOutcome;
 use Polkurier\SyliusPlugin\Application\Draft\ShipmentDraft;
 use Polkurier\SyliusPlugin\Domain\PickupPoint\PickupPoint;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChangeRecipientPointAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentDraftAccess;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\RecipientPointChangePresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -92,7 +92,7 @@ final class ShipmentDraftRecipientPointComponent
      * message is shown in the card. A shipment submitted or locked since the page was shown locks the card without
      * an API call.
      *
-     * @param string $token CSRF token issued for this shipment (ChangeRecipientPointAction::CSRF_TOKEN_PREFIX)
+     * @param string $token CSRF token issued for this shipment (CsrfTokenIds::RECIPIENT_POINT_PREFIX)
      *
      * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException for a non-administrator or an invalid token
      * @throws NotFoundHttpException                                              when the shipment or its channel is unknown
@@ -101,7 +101,7 @@ final class ShipmentDraftRecipientPointComponent
     public function change(#[LiveArg] string $token): ?RedirectResponse
     {
         try {
-            $shipment = $this->access->shipmentForToken((int) $this->shipmentId, $token, ChangeRecipientPointAction::CSRF_TOKEN_PREFIX);
+            $shipment = $this->access->shipmentForToken((int) $this->shipmentId, $token, CsrfTokenIds::RECIPIENT_POINT_PREFIX);
         } catch (ConflictHttpException) {
             $this->lock();
 
@@ -167,7 +167,7 @@ final class ShipmentDraftRecipientPointComponent
     /** CSRF token id of the change action (the same as of the POST fallback), for the template. */
     public function tokenId(): string
     {
-        return ChangeRecipientPointAction::CSRF_TOKEN_PREFIX . (int) $this->shipmentId;
+        return CsrfTokenIds::RECIPIENT_POINT_PREFIX . (int) $this->shipmentId;
     }
 
     private function lock(): void

@@ -28,6 +28,19 @@ interface ShippingMethodMappingRepositoryInterface extends RepositoryInterface
     public function findOneByChannelAndShippingMethodCodes(string $channelCode, string $shippingMethodCode): ?ShippingMethodMappingInterface;
 
     /**
+     * Service code and `requires_point` of every shipping method mapping of one channel, keyed by shipping
+     * method code, read in one query without hydrating entities. The checkout's PointMethodResolver asks for
+     * the whole channel once per request instead of once per method (audit PERF-14). Like the entity lookup it
+     * does not filter detached mappings.
+     *
+     * @param string $channelCode code of the order's channel
+     *
+     * @return array<string, array{service_code: string|null, requires_point: bool}> shipping method code => stored
+     *                                                                               service (null when none is assigned); unmapped methods are absent
+     */
+    public function findPointResolutionsByChannelCode(string $channelCode): array;
+
+    /**
      * Service code, name and `requires_point` of the mapping of a shipping method in a channel as plain
      * scalars, in one query that hydrates no entity (the shipment draft needs nothing else).
      *

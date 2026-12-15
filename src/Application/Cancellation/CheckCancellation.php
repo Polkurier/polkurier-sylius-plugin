@@ -8,17 +8,22 @@ use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
+use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentCancelled;
 use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
 use Polkurier\SyliusPlugin\Application\Port\Query\OrderLookupCriteria;
 use Polkurier\SyliusPlugin\Application\Port\Result\FoundOrder;
 use Polkurier\SyliusPlugin\Application\Port\Result\FoundOrders;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptOperation;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
-use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
 use Polkurier\SyliusPlugin\Application\Submission\ReconciliationAttempt;
+use Polkurier\SyliusPlugin\Application\Submission\RecordedProfile;
+use Polkurier\SyliusPlugin\Application\Submission\RecordedProfileGuard;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionConflictException;
 use Psr\Clock\ClockInterface;
@@ -38,7 +43,8 @@ use Symfony\Component\Lock\LockFactory;
  * moves it to history (and clears our waybill from the Sylius tracking code), one active order returns the row to
  * `created`, nothing found or more than one changes nothing. Every check writes exactly one `get_orders` row through
  * ShipmentCancellationStore::recordCheck(). Logs (channel `polkurier`) carry ids, counts, the order number and
- * categories; never recipient data, the description, API texts or credentials.
+ * categories; never recipient data, the description, API texts or credentials. An order found cancelled is announced as
+ * ShipmentCancelled (origin `check`) through ShipmentEvents after the lock is released (ARCH-12).
  *
  * @phpstan-type LogContext array{channel: string, environment: string|null, host: string|null, correlation_id: string, shipment_id: int, external_order_id: string, exception_class?: string}
  *
@@ -52,7 +58,8 @@ final class CheckCancellation
     private readonly RecordedProfileGuard $guard;
 
     /**
-     * @param bool $simulated whether the transport is `mock`; an order created by another transport is not checked
+     * @param bool           $simulated whether the transport is `mock`; an order created by another transport is not checked
+     * @param ShipmentEvents $events    receives ShipmentCancelled after a recorded cancellation (ARCH-12); no-op by default
      */
     public function __construct(
         ApiProfileProvider $profileProvider,
@@ -64,6 +71,7 @@ final class CheckCancellation
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
         private readonly bool $simulated,
+        private readonly ShipmentEvents $events = new NullShipmentEvents(),
     ) {
         $this->guard = new RecordedProfileGuard($profileProvider, $submissions, $simulated);
     }
@@ -93,16 +101,33 @@ final class CheckCancellation
             'external_order_id' => $postedExternalOrderId,
         ];
 
-        $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(CancellationCheckRefusal::Busy, $log);
         }
 
         try {
-            return $this->guardedCheck($shipmentId, $channelCode, $postedExternalOrderId, $adminUserId, $log);
+            $report = $this->guardedCheck($shipmentId, $channelCode, $postedExternalOrderId, $adminUserId, $log);
         } finally {
             $lock->release();
         }
+
+        // Cancelled only after recordCheck() moved the row with the posted external_order_id to history.
+        if (CancellationCheckOutcome::Cancelled === $report->outcome && null !== $report->environment) {
+            $this->events->publish(new ShipmentCancelled(
+                $shipmentId,
+                $postedExternalOrderId,
+                $report->orderNumber,
+                $report->environment->value,
+                $report->simulated,
+                ShipmentCancelled::ORIGIN_CHECK,
+                $report->detached,
+                $report->correlationId,
+                $this->clock->now(),
+            ));
+        }
+
+        return $report;
     }
 
     /**
@@ -328,7 +353,7 @@ final class CheckCancellation
             $this->logger->critical('Polkurier order cancellation check could not be recorded.', [
                 'channel' => $log['channel'],
                 'result' => $attempt->result->value,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 'correlation_id' => $log['correlation_id'],
                 'shipment_id' => $log['shipment_id'],
                 'external_order_id' => $log['external_order_id'],

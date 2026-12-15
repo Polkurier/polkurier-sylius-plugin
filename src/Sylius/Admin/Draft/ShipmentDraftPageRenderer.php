@@ -24,19 +24,10 @@ use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\UnknownOutcomeKind;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodReturn;
 use Polkurier\SyliusPlugin\Domain\Shipment\Problem;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\AcknowledgeRemoteCancellationAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChangeRecipientPointAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChoosePickupWindowAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\CompareDraftServicesAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\FetchPickupWindowsAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\QuoteShipmentDraftAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\RefreshShipmentStatusAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ResetShipmentDraftAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\RestoreDraftSectionAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\StartBankAccountVerificationAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Form\Model\ShipmentDraftFormData;
 use Polkurier\SyliusPlugin\Sylius\Admin\Form\ShipmentDraftType;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceComparisonView;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Admin\Submission\DetachedOrdersProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Submission\ShipmentSubmissionView;
 use Psr\Clock\ClockInterface;
@@ -74,24 +65,6 @@ use Twig\Environment;
  */
 final class ShipmentDraftPageRenderer
 {
-    /** Same value as ReconcileShipmentAction::CSRF_TOKEN_PREFIX (that action is written in parallel with this page). */
-    private const RECONCILE_CSRF_PREFIX = 'polkurier_shipment_reconcile_';
-
-    /** Same value as SyncShipmentTrackingAction::CSRF_TOKEN_PREFIX (that action is written in parallel with this page). */
-    private const TRACKING_SYNC_CSRF_PREFIX = 'polkurier_shipment_tracking_sync_';
-
-    /** Same value as CancelShipmentAction::CSRF_TOKEN_PREFIX (that action is written in parallel with this page). */
-    private const CANCEL_CSRF_PREFIX = 'polkurier_shipment_cancel_';
-
-    /** Same value as CheckCancellationAction::CSRF_TOKEN_PREFIX (that action is written in parallel with this page). */
-    private const CANCEL_CHECK_CSRF_PREFIX = 'polkurier_shipment_cancel_check_';
-
-    /** Same value as ResolveCancellationAction::CSRF_TOKEN_PREFIX (that action is written in parallel with this page). */
-    private const CANCEL_RESOLVE_CSRF_PREFIX = 'polkurier_shipment_cancel_resolve_';
-
-    /** Same value as DownloadShipmentLabelAction::CSRF_TOKEN_PREFIX. */
-    private const LABEL_CSRF_PREFIX = 'polkurier_shipment_label_';
-
     public function __construct(
         private readonly ShipmentDraftProvider $drafts,
         private readonly FormFactoryInterface $forms,
@@ -168,11 +141,11 @@ final class ShipmentDraftPageRenderer
             'shipment' => $shipment,
             'order' => $order,
             'draft' => $draft,
-            'quote_csrf_token_id' => QuoteShipmentDraftAction::CSRF_TOKEN_PREFIX . $draft->shipmentId,
-            'compare_csrf_token_id' => CompareDraftServicesAction::CSRF_TOKEN_PREFIX . $draft->shipmentId,
+            'quote_csrf_token_id' => CsrfTokenIds::QUOTE_DRAFT_PREFIX . $draft->shipmentId,
+            'compare_csrf_token_id' => CsrfTokenIds::COMPARE_DRAFT_PREFIX . $draft->shipmentId,
             'service_comparison' => $editable ? $comparison : null,
-            'reset_csrf_token_id' => ResetShipmentDraftAction::CSRF_TOKEN_PREFIX . $draft->shipmentId,
-            'restore_section_csrf_token_id' => RestoreDraftSectionAction::CSRF_TOKEN_PREFIX . $draft->shipmentId,
+            'reset_csrf_token_id' => CsrfTokenIds::RESET_DRAFT_PREFIX . $draft->shipmentId,
+            'restore_section_csrf_token_id' => CsrfTokenIds::RESTORE_DRAFT_SECTION_PREFIX . $draft->shipmentId,
             'editable' => $editable,
             'parcel_rows_changed' => $parcelRowsChanged,
             'parcel_focus_row' => $parcelRowsChanged ? $focusParcelRow : null,
@@ -180,12 +153,13 @@ final class ShipmentDraftPageRenderer
             // ADR-0024: the shipment's live detached orders (the memo the draft source already filled, no extra query).
             'other_orders' => $this->detachedViews($draft->shipmentId, $this->clock->now()),
             'other_orders_count' => $this->detachedOrders?->of($draft->shipmentId)->count ?? 0,
-            'label_csrf_token_id' => self::LABEL_CSRF_PREFIX . $draft->shipmentId,
+            'label_csrf_token_id' => CsrfTokenIds::SHIPMENT_LABEL_PREFIX . $draft->shipmentId,
+            'protocol_csrf_token_id' => CsrfTokenIds::SHIPMENT_PROTOCOL_PREFIX . $draft->shipmentId,
             'refusal' => $this->refusalOf($draft),
             'create_enabled' => $this->createEnabled,
-            'pickup_windows_csrf_token_id' => FetchPickupWindowsAction::CSRF_TOKEN_PREFIX . $draft->shipmentId,
-            'pickup_choice_csrf_token_id' => ChoosePickupWindowAction::CSRF_TOKEN_PREFIX . $draft->shipmentId,
-            'recipient_point_csrf_token_id' => ChangeRecipientPointAction::CSRF_TOKEN_PREFIX . $draft->shipmentId,
+            'pickup_windows_csrf_token_id' => CsrfTokenIds::PICKUP_WINDOWS_PREFIX . $draft->shipmentId,
+            'pickup_choice_csrf_token_id' => CsrfTokenIds::PICKUP_CHOICE_PREFIX . $draft->shipmentId,
+            'recipient_point_csrf_token_id' => CsrfTokenIds::RECIPIENT_POINT_PREFIX . $draft->shipmentId,
         ];
         // Windows are offered only on an editable draft, so a locked one costs no settings queries. The page reads the
         // cache only; the pickup live card fetches by itself when told so (ADR-0014 W7a).
@@ -199,7 +173,7 @@ final class ShipmentDraftPageRenderer
         $context['bank_account_signal'] = $editable && null !== $codReturn && ($codReturn->requiresBankAccount() || CodReturn::MoneyBox === $codReturn)
             ? $this->bankAccountVerifications?->latestSignal($draft->shipmentId)
             : null;
-        $context['bank_verification_csrf_token_id'] = StartBankAccountVerificationAction::CSRF_TOKEN_PREFIX . $draft->shipmentId;
+        $context['bank_verification_csrf_token_id'] = CsrfTokenIds::BANK_VERIFICATION_START_PREFIX . $draft->shipmentId;
         $context['bank_accounts_link'] = $this->offersBankAccountsLink($context['bank_account_signal'], $codReturn, $channelCode);
         if ($editable) {
             if (null === $form) {
@@ -261,15 +235,16 @@ final class ShipmentDraftPageRenderer
             'unknown_kind' => ShipmentRecord::STATE_UNKNOWN === $effective
                 ? UnknownOutcomeKind::ofFailure($this->submissions->lastAttempt($record->shipmentId, $record->externalOrderId, AttemptOperation::CreateOrder)?->failure)
                 : null,
-            'reconcile_csrf_token_id' => self::RECONCILE_CSRF_PREFIX . $record->shipmentId,
+            'reconcile_csrf_token_id' => CsrfTokenIds::SHIPMENT_RECONCILE_PREFIX . $record->shipmentId,
             'sylius_tracking' => $shipment->getTracking(),
-            'tracking_sync_csrf_token_id' => self::TRACKING_SYNC_CSRF_PREFIX . $record->shipmentId,
-            'cancel_csrf_token_id' => self::CANCEL_CSRF_PREFIX . $record->shipmentId,
-            'cancel_check_csrf_token_id' => self::CANCEL_CHECK_CSRF_PREFIX . $record->shipmentId,
-            'cancel_resolve_csrf_token_id' => self::CANCEL_RESOLVE_CSRF_PREFIX . $record->shipmentId,
-            'label_csrf_token_id' => self::LABEL_CSRF_PREFIX . $record->shipmentId,
-            'status_refresh_csrf_token_id' => RefreshShipmentStatusAction::CSRF_TOKEN_PREFIX . $record->shipmentId,
-            'remote_cancel_ack_csrf_token_id' => AcknowledgeRemoteCancellationAction::CSRF_TOKEN_PREFIX . $record->shipmentId,
+            'tracking_sync_csrf_token_id' => CsrfTokenIds::SHIPMENT_TRACKING_SYNC_PREFIX . $record->shipmentId,
+            'cancel_csrf_token_id' => CsrfTokenIds::SHIPMENT_CANCEL_PREFIX . $record->shipmentId,
+            'cancel_check_csrf_token_id' => CsrfTokenIds::SHIPMENT_CANCEL_CHECK_PREFIX . $record->shipmentId,
+            'cancel_resolve_csrf_token_id' => CsrfTokenIds::SHIPMENT_CANCEL_RESOLVE_PREFIX . $record->shipmentId,
+            'label_csrf_token_id' => CsrfTokenIds::SHIPMENT_LABEL_PREFIX . $record->shipmentId,
+            'protocol_csrf_token_id' => CsrfTokenIds::SHIPMENT_PROTOCOL_PREFIX . $record->shipmentId,
+            'status_refresh_csrf_token_id' => CsrfTokenIds::SHIPMENT_STATUS_REFRESH_PREFIX . $record->shipmentId,
+            'remote_cancel_ack_csrf_token_id' => CsrfTokenIds::SHIPMENT_REMOTE_CANCEL_ACK_PREFIX . $record->shipmentId,
             // R8 S6: one indexed read, only while the order is still checked automatically.
             'status_sync_health' => ShipmentRecord::STATE_CREATED === $effective && null !== $record->status->nextCheckAt
                 ? $this->statusSyncHealth?->check($record->simulated) : null,

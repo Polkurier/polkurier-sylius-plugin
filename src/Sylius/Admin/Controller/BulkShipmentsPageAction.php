@@ -7,9 +7,11 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkResultsMemory;
 use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkReturnMemory;
 use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkReviewBuilder;
+use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkSelectedShipment;
 use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkSelectionLoader;
 use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkShipmentsAccess;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\BulkCreatePresenter;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -24,8 +26,10 @@ use Twig\Environment;
  * (BulkReviewBuilder) and, with `run=<token>`, the result panel of the admin's last run (BulkResultsMemory); with
  * `rest=1` the rows the run did not start are ticked instead of the default ones ("send the rest", K4). Never calls the
  * Polkurier API, never fetches pickup windows and never writes to the database (invariant 1); it only remembers the
- * selection's ids in the session (BulkReturnMemory) for the way back from the draft pages. The page lists orders of customers, so
- * the response is private and no-store.
+ * selection's ids in the session (BulkReturnMemory) for the way back from the draft pages. Without a valid `run` in orders mode it
+ * asks BulkResultsMemory::latestFor() for a recent run of the same shipments, whose redirect may have been lost to a proxy
+ * timeout, and offers a link to its result (`recent_run_token`). The page lists orders of customers, so the response is
+ * private and no-store.
  *
  * @internal
  */
@@ -39,6 +43,7 @@ final class BulkShipmentsPageAction
         private readonly BulkReturnMemory $returnMemory,
         private readonly BulkCreatePresenter $presenter,
         private readonly Environment $twig,
+        private readonly ClockInterface $clock,
     ) {
     }
 
@@ -54,6 +59,9 @@ final class BulkShipmentsPageAction
         $token = $request->query->get('run');
         $run = \is_string($token) && '' !== $token ? $this->memory->recall($token) : null;
         $preselect = null !== $run && '1' === $request->query->get('rest') ? $run->notStartedShipmentIds() : null;
+        $recentRunToken = null === $run && !$selection->isLabelsMode()
+            ? $this->memory->latestFor(array_map(static fn (BulkSelectedShipment $shipment): int => $shipment->shipmentId, $selection->shipments), $this->clock->now())
+            : null;
         $review = $this->builder->build($selection, $preselect);
         $this->returnMemory->remember($selection);
 
@@ -67,10 +75,12 @@ final class BulkShipmentsPageAction
             'selection' => $selection,
             'run' => $run,
             'run_token' => null !== $run ? $token : null,
+            'recent_run_token' => $recentRunToken,
             'results' => $results,
             'stop' => null !== $run ? $this->presenter->stop($run) : null,
             'create_token_id' => BulkShipmentsAccess::CREATE_TOKEN_ID,
             'labels_token_id' => BulkShipmentsAccess::LABELS_TOKEN_ID,
+            'protocols_token_id' => BulkShipmentsAccess::PROTOCOLS_TOKEN_ID,
         ]));
         $response->headers->set('Cache-Control', 'private, no-store');
 

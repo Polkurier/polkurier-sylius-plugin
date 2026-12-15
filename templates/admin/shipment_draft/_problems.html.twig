@@ -1,0 +1,74 @@
+{#
+ # Summary and problems card of the shipment draft page (ADR-0011 D8, D9). Included by show.html.twig in the right column
+ # with the full page context; expects `draft`, `request`, `parcel`, `cod`, `total_weight_kg`, `piece_count`, `t`,
+ # `form_ids`, `has_form` and optionally `create_enabled`. Shows the ready/problems status, the short summary, the problem
+ # list with field labels and the footer notes or the standalone quote button (it names the quote helper form). Reads no API.
+ #}
+<div class="card mb-3" data-polkurier-draft-section="problems">
+    <div class="card-header"><h3 class="card-title">{{ (t ~ '.section.summary')|trans }}</h3></div>
+    <div class="card-body">
+        {% if draft.report.problems is empty or draft.sendable %}
+            <span class="badge bg-green-lt" data-polkurier-draft-status="ready">{{ (t ~ '.status.ready')|trans }}</span>
+        {% else %}
+            <span class="badge bg-red-lt" data-polkurier-draft-status="problems">{{ (t ~ '.status.problems')|trans({'%number%': draft.report.errors|length}) }}</span>
+        {% endif %}
+        <dl class="row mb-0 mt-3">
+            <dt class="col-5 text-secondary">{{ (t ~ '.section.service')|trans }}</dt>
+            <dd class="col-7">{{ draft.serviceName ?? (t ~ '.not_configured')|trans }}</dd>
+            {% if parcel is not null %}
+                <dt class="col-5 text-secondary">{{ (t ~ '.parcel.weight')|trans }}</dt>
+                <dd class="col-7" data-polkurier-draft-total-weight>{{ total_weight_kg }} kg</dd>
+                <dt class="col-5 text-secondary">{{ (t ~ '.parcels.pieces')|trans }}</dt>
+                <dd class="col-7" data-polkurier-draft-parcel-count>{{ piece_count }}</dd>
+            {% endif %}
+            <dt class="col-5 text-secondary">{{ (t ~ '.section.cod')|trans }}</dt>
+            <dd class="col-7">{{ cod is null ? (t ~ '.summary.none')|trans : (cod.amountMinor / 100)|number_format(2, '.', '') ~ ' ' ~ cod.currency }}</dd>
+        </dl>
+
+        {% if draft.report.problems is not empty %}
+            <div class="fw-bold mt-3 mb-1">{{ (t ~ '.section.problems')|trans }}</div>
+            <ul class="list-unstyled mb-0">
+                {% for problem in draft.report.problems %}
+                    {# `packs[1].weight` -> label key `packs.weight` and "Parcel 2" prefix when the request has several parcels. #}
+                    {% set path_head = problem.path|split('[', 2) %}
+                    {% set path_tail = (path_head[1] ?? '')|split(']', 2) %}
+                    {% set label_path = path_head[0] ~ (path_tail[1] ?? '') %}
+                    {% set field_key = t ~ '.field.' ~ label_path %}
+                    {% set field_label = field_key|trans %}
+                    {% if request.parcels|length > 1 and path_head[1] is defined and path_tail[0] matches '/^\\d+$/' %}
+                        {% set field_label = (t ~ '.parcels.row')|trans({'%number%': path_tail[0] + 1}) ~ ' / ' ~ field_label %}
+                    {% endif %}
+                    {% if problem.path starts with 'additional_fields.' %}
+                        {% set extra_field = draft.serviceOptions.field(problem.path|slice(18)) %}
+                        {% set field_label = extra_field is not null ? extra_field.label : problem.path|slice(18) %}
+                        {% set field_key = '' %}
+                    {% elseif problem.path starts with 'courierservice.' %}
+                        {% set service_key = 'polkurier_sylius.ui.additional_service.' ~ problem.path|slice(15) %}
+                        {% set field_label = service_key|trans %}
+                        {% set field_key = service_key %}
+                    {% endif %}
+                    {% set code_key = t ~ '.problem.' ~ problem.code %}
+                    {% set code_label = code_key|trans %}
+                    <li class="mb-1 {{ problem.error ? 'text-danger' : 'text-warning' }}" data-polkurier-draft-problem="{{ problem.path }}:{{ problem.code }}" data-severity="{{ problem.severity.value }}">
+                        <strong>{{ field_label == field_key ? problem.path : field_label }}</strong>:
+                        {{ code_label == code_key ? problem.code : code_label }}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+    </div>
+    {% set standalone_quote = draft.quotable and not has_form %}
+    {% set create_note = draft.sendable and has_form and not create_enabled|default(false) %}
+    {% if not draft.quotable or standalone_quote or create_note %}
+        <div class="card-footer">
+            {% if not draft.quotable %}
+                <div class="text-secondary" data-polkurier-draft-quote-note>{{ (t ~ '.quote_blocked')|trans }}</div>
+            {% elseif standalone_quote %}
+                <button type="submit" form="{{ form_ids.quote }}" class="btn btn-outline-primary" data-polkurier-draft-quote>{{ (t ~ '.quote')|trans }}</button>
+            {% endif %}
+            {% if create_note %}
+                <div class="text-secondary" data-polkurier-draft-create-disabled>{{ (t ~ '.create_disabled')|trans }}</div>
+            {% endif %}
+        </div>
+    {% endif %}
+</div>

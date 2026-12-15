@@ -1,4 +1,4 @@
-{# ADR-0024: the other live Polkurier orders of the same Sylius shipment, on the draft page and on every order page. Needs `other_orders` (list of ShipmentSubmissionView), `shipment_id` and `label_csrf_token_id`. #}
+{# ADR-0024: the other live Polkurier orders of the same Sylius shipment, on the draft page and on every order page. Needs `other_orders` (list of ShipmentSubmissionView), `shipment_id`, `label_csrf_token_id` and `protocol_csrf_token_id`. #}
 {% set oo_t = 'polkurier_sylius.ui.shipment_submission.other_orders' %}
 <div class="card mb-3" data-polkurier-submission-section="other_orders">
     <div class="card-header"><h3 class="card-title">{{ (oo_t ~ '.title')|trans }}</h3></div>
@@ -35,6 +35,11 @@
                                         <input type="hidden" name="_csrf_token" value="{{ csrf_token(label_csrf_token_id) }}">
                                         <input type="hidden" name="external_order_id" value="{{ other_record.externalOrderId }}">
                                         <button type="submit" class="btn btn-sm btn-outline-primary" data-polkurier-other-order-label>{{ 'polkurier_sylius.ui.shipment_submission.download_label'|trans }}</button>
+                                    </form>
+                                    <form method="post" action="{{ path('polkurier_sylius_admin_shipment_protocol', {id: shipment_id}) }}" data-turbo="false" data-polkurier-protocol-form>
+                                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(protocol_csrf_token_id) }}">
+                                        <input type="hidden" name="external_order_id" value="{{ other_record.externalOrderId }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" data-polkurier-other-order-protocol>{{ 'polkurier_sylius.ui.shipment_submission.download_protocol'|trans }}</button>
                                     </form>
                                 {% endif %}
                             </div>

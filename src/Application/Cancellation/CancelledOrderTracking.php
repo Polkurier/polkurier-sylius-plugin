@@ -52,7 +52,7 @@ final class CancelledOrderTracking
                 'correlation_id' => $correlationId,
                 'shipment_id' => $record->shipmentId,
                 'external_order_id' => $record->externalOrderId,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
 
             return null;

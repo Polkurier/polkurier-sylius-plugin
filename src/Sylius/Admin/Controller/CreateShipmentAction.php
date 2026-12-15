@@ -17,6 +17,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\CreateShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -42,7 +43,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class CreateShipmentAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_create_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_CREATE_PREFIX;
 
     /** Seconds the request may run: the SDK executor allows 55 s (ADR-0013 risk), a killed process would leave `submitting`. */
     private const TIME_LIMIT_SECONDS = 120;

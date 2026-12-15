@@ -23,7 +23,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
 
     $services->set('polkurier_sylius.shipment_attention_counts', DoctrineShipmentAttentionCounts::class)
         ->args([
-            service('doctrine.dbal.default_connection'),
+            service('polkurier_sylius.connection'),
             // Overdue checks count the rows of the active transport only, the rows the status sync cron handles.
             $builder->getParameter('polkurier_sylius.simulated'),
         ]);

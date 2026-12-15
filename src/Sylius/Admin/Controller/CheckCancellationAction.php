@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Application\Cancellation\CheckCancellation;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\CancellationCheckPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -28,7 +29,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class CheckCancellationAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_cancel_check_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_CANCEL_CHECK_PREFIX;
 
     /** Seconds the request may run: one get_orders call, bounded by the SDK executor (55 s). */
     private const TIME_LIMIT_SECONDS = 120;

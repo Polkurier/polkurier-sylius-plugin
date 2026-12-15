@@ -1,0 +1,37 @@
+{#
+ # Cancelled Polkurier orders card of the shipment draft page (R6b, ADR-0013 D4). Included by show.html.twig in the right
+ # column with the full page context; expects `cancelled_orders` (CancelledOrder list, optional). Renders nothing when the
+ # shipment has no cancelled order. Reads no API.
+ #}
+{% if cancelled_orders is defined and cancelled_orders is not empty %}
+    <div class="card" data-polkurier-draft-section="cancelled_orders">
+        <div class="card-header"><h3 class="card-title">{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.title'|trans }}</h3></div>
+        <div class="table-responsive">
+            <table class="table table-vcenter card-table" data-polkurier-cancelled-orders>
+                <thead>
+                    <tr>
+                        <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.order_number'|trans }}</th>
+                        <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.waybills'|trans }}</th>
+                        <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.environment'|trans }}</th>
+                        <th>{{ 'polkurier_sylius.ui.shipment_submission.cancelled_orders.cancelled_at'|trans }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for cancelled in cancelled_orders %}
+                        <tr data-polkurier-cancelled-order>
+                            <td data-polkurier-cancelled-order-number>{{ cancelled.orderNumber }}</td>
+                            <td data-polkurier-cancelled-waybills>{{ cancelled.waybills is empty ? '-' : cancelled.waybills|join(', ') }}</td>
+                            <td>
+                                <span class="badge {{ cancelled.environment.value == 'production' ? 'bg-red-lt' : 'bg-azure-lt' }}" data-polkurier-cancelled-environment="{{ cancelled.environment.value }}">{{ ('polkurier_sylius.ui.shipment_submission.environment.' ~ cancelled.environment.value)|trans }}</span>
+                                {% if cancelled.simulated %}
+                                    <span class="badge bg-yellow-lt ms-1" data-polkurier-cancelled-simulated>{{ 'polkurier_sylius.ui.shipment_submission.simulated'|trans }}</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ cancelled.cancelledAt|date('Y-m-d H:i:s') }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+{% endif %}

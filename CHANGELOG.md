@@ -5,6 +5,19 @@ Istotne zmiany pluginu. Format: [Keep a Changelog](https://keepachangelog.com/pl
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Dodane
+- „Wyślij” z pustym polem śledzenia wpisuje numer listu Polkurier, także z formularza otwartego przed utworzeniem Zlecenia.
+- Pobieranie protokołu zdawczo-odbiorczego Zlecenia (PDF) obok etykiety.
+- Protokół zdawczo-odbiorczy wielu Zleceń naraz na stronie „Wysyłka masowa”, jeden plik na konto Polkurier.
+
+### Zmienione
+- Wewnętrzna refaktoryzacja blokad, magazynu prób i szkicu przesyłki bez zmian działania; stałe blokad przeniesione do `ShipmentLocks` (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Limit prób PIN i wysyłek SMS weryfikacji rachunku liczony na konto Polkurier (3 PIN-y na 45 min, 7 na dobę); przy niedostępnej pamięci limitu PIN nie jest wysyłany (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Funkcja Twig `polkurier_sylius_order_tracking` zwraca dane tylko właścicielowi zamówienia; e-mail korzysta z `polkurier_sylius_order_tracking_for_email` (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Wysyłka masowa: wynik ostatniej partii po przerwanym żądaniu, kontrola czasu żądania w diagnostyce, etykiety zbiorcze domyślnie po 20 Zleceń w pliku (`bulk.label_group_size`; zob. [`UPGRADE.md`](UPGRADE.md)).
+
 ## [0.5.0] - 2026-12-13
 
 ### Dodane

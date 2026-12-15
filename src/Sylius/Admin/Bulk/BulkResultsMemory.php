@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Application\Bulk\BulkCreateReport;
 use Polkurier\SyliusPlugin\Application\Bulk\BulkRowOutcome;
 use Polkurier\SyliusPlugin\Application\Bulk\BulkStop;
 use Polkurier\SyliusPlugin\Application\Submission\CreateOrderHint;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
@@ -19,6 +20,10 @@ use Symfony\Component\HttpFoundation\RequestStack;
  * never names, addresses, the request or API texts. Only the last few runs are kept, so the session stays small; a
  * token of another session or an expired one simply shows no results.
  *
+ * Each run also keeps the time it was stored (`at`, Unix seconds). When a proxy times out the admin loses the redirect
+ * while the run still finishes and is remembered; latestFor() lets the bulk page offer the newest recent run that
+ * covered any of the shipments on the page, without the token (session only, nothing is written to the database).
+ *
  * @internal
  */
 final class BulkResultsMemory
@@ -28,12 +33,17 @@ final class BulkResultsMemory
     /** Runs kept per session; older ones are dropped. */
     public const KEEP = 5;
 
+    /** How long after it was stored a run is still offered by latestFor(), in seconds. */
+    public const RECENT_SECONDS = 900;
+
     private const TOKEN_PATTERN = '/^[0-9a-f]{32}\z/';
 
     private const CODE_PATTERN = '/^[A-Za-z0-9_.-]{1,64}\z/';
 
-    public function __construct(private readonly RequestStack $requestStack)
-    {
+    public function __construct(
+        private readonly RequestStack $requestStack,
+        private readonly ClockInterface $clock,
+    ) {
     }
 
     /**
@@ -70,7 +80,7 @@ final class BulkResultsMemory
         $session = $this->requestStack->getSession();
         $runs = $session->get(self::SESSION_KEY, []);
         $runs = \is_array($runs) ? $runs : [];
-        $runs[$token] = ['correlation' => $report->correlationId, 'stop' => $report->stop?->value, 'rows' => $rows];
+        $runs[$token] = ['correlation' => $report->correlationId, 'stop' => $report->stop?->value, 'at' => $this->clock->now()->getTimestamp(), 'rows' => $rows];
         $session->set(self::SESSION_KEY, \array_slice($runs, -self::KEEP, null, true));
 
         return $token;
@@ -114,6 +124,55 @@ final class BulkResultsMemory
         $stop = BulkStop::tryFrom((string) ($run['stop'] ?? ''));
 
         return new BulkRunResult($run['correlation'], $stop?->value, $rows);
+    }
+
+    /**
+     * Token of the newest run stored within the last RECENT_SECONDS that covered any of the given shipments, or null.
+     *
+     * Lets the bulk page point the admin back to a run whose redirect was lost (proxy timeout while the run went on).
+     * A run "covers" a shipment when one of its result rows names it, whatever the outcome (created, skipped, refused or
+     * not started): the result panel of that run says what happened to it. Entries without a valid token, time or rows
+     * (older plugin versions, tampering) and entries dated in the future are ignored.
+     *
+     * @param list<int>          $shipmentIds Sylius shipment ids of the current selection
+     * @param \DateTimeImmutable $now         current time (the caller's clock)
+     *
+     * @return string|null the run token for the `run` query parameter
+     */
+    public function latestFor(array $shipmentIds, \DateTimeImmutable $now): ?string
+    {
+        if ([] === $shipmentIds) {
+            return null;
+        }
+        $runs = $this->requestStack->getSession()->get(self::SESSION_KEY, []);
+        if (!\is_array($runs)) {
+            return null;
+        }
+
+        $wanted = array_flip($shipmentIds);
+        $nowSeconds = $now->getTimestamp();
+        $latest = null;
+        $latestAt = null;
+        foreach ($runs as $token => $run) {
+            if (!\is_string($token) || 1 !== preg_match(self::TOKEN_PATTERN, $token) || !\is_array($run) ||
+                !\is_int($run['at'] ?? null) || !\is_array($run['rows'] ?? null)) {
+                continue;
+            }
+            $age = $nowSeconds - $run['at'];
+            if ($age < 0 || $age > self::RECENT_SECONDS || (null !== $latestAt && $run['at'] < $latestAt)) {
+                continue;
+            }
+            foreach ($run['rows'] as $row) {
+                if (\is_array($row) && \is_int($row['shipment'] ?? null) && isset($wanted[$row['shipment']])) {
+                    $latest = $token;
+                    $latestAt = $run['at'];
+
+                    break;
+                }
+            }
+        }
+
+        return $latest;
     }
 
     /**

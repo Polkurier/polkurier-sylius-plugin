@@ -36,6 +36,31 @@ class ShippingMethodMappingRepository extends EntityRepository implements Shippi
         return $mapping;
     }
 
+    public function findPointResolutionsByChannelCode(string $channelCode): array
+    {
+        /** @var list<array{methodCode: string|null, serviceCode: string|null, requiresPoint: bool|int|string}> $rows */
+        $rows = $this->createQueryBuilder('o')
+            ->select('shippingMethod.code AS methodCode', 'o.serviceCode AS serviceCode', 'o.requiresPoint AS requiresPoint')
+            ->innerJoin('o.channel', 'channel')
+            ->innerJoin('o.shippingMethod', 'shippingMethod')
+            ->andWhere('channel.code = :channelCode')
+            ->setParameter('channelCode', $channelCode)
+            ->getQuery()
+            ->getArrayResult();
+
+        $resolutions = [];
+        foreach ($rows as $row) {
+            if (null !== $row['methodCode']) {
+                $resolutions[$row['methodCode']] = [
+                    'service_code' => $row['serviceCode'],
+                    'requires_point' => !in_array($row['requiresPoint'], [false, 0, '0'], true),
+                ];
+            }
+        }
+
+        return $resolutions;
+    }
+
     public function findServiceByChannelAndShippingMethodCodes(string $channelCode, string $shippingMethodCode): ?array
     {
         /** @var array{code: string|null, name: string|null, requires_point: bool|int|string}|null $row */

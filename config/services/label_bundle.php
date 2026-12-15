@@ -31,6 +31,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('logger'),
             $builder->getParameter('polkurier_sylius.simulated'),
             param('polkurier_sylius.bulk.max_shipments'),
+            param('polkurier_sylius.bulk.label_group_size'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(FetchLabelBundle::class, 'polkurier_sylius.fetch_label_bundle');

@@ -38,7 +38,7 @@ final class DoctrineLocalBankAccountVerifications implements LocalBankAccountVer
             $this->update([$bankAccountId], $accountKey, $statementVersion);
         } catch (\Throwable $exception) {
             $this->logger->warning('Polkurier bank account verification marker could not be stored.', [
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 'bank_account_id' => $bankAccountId,
             ]);
         }
@@ -66,7 +66,7 @@ final class DoctrineLocalBankAccountVerifications implements LocalBankAccountVer
             }
         } catch (\Throwable $exception) {
             $this->logger->warning('Polkurier bank account verification marker could not be stored.', [
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 'channel' => $channelCode,
             ]);
         }

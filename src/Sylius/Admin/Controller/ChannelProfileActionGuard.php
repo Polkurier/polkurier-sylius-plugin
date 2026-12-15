@@ -7,13 +7,10 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettingsInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ChannelSettingsRepositoryInterface;
-use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
-use Symfony\Component\Security\Csrf\CsrfToken;
-use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
 /**
  * Shared entry check of the admin actions that work on one saved profile of a channel (test
@@ -32,8 +29,7 @@ final class ChannelProfileActionGuard
      */
     public function __construct(
         private readonly ChannelSettingsRepositoryInterface $repository,
-        private readonly AuthorizationCheckerInterface $authorizationChecker,
-        private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly AdminRequestGuard $guard,
     ) {
     }
 
@@ -64,14 +60,8 @@ final class ChannelProfileActionGuard
      */
     public function resolveWithToken(int $settingsId, string $environment, string $csrfToken, string $csrfTokenPrefix): array
     {
-        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
-            throw new AccessDeniedHttpException();
-        }
-
-        $token = new CsrfToken($csrfTokenPrefix . $settingsId, $csrfToken);
-        if (!$this->csrfTokenManager->isTokenValid($token)) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
-        }
+        $this->guard->assertAdministrator();
+        $this->guard->assertCsrf($csrfTokenPrefix . $settingsId, $csrfToken);
 
         $channelCode = $this->repository->find($settingsId)?->getChannel()?->getCode();
         $apiEnvironment = ApiEnvironment::tryFrom($environment);

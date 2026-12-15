@@ -16,6 +16,8 @@ use Polkurier\SyliusPlugin\Application\Port\OrderSubmission;
 use Polkurier\SyliusPlugin\Application\Port\PickupPointDirectory;
 use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
 use Polkurier\SyliusPlugin\Application\Port\PluginReleaseSource;
+use Polkurier\SyliusPlugin\Application\Port\ProtocolBundleProvider;
+use Polkurier\SyliusPlugin\Application\Port\ProtocolProvider;
 use Polkurier\SyliusPlugin\Application\Port\SimulatedPickupPointCatalog;
 use Polkurier\SyliusPlugin\Application\Port\TwoFactorChallenges;
 use Polkurier\SyliusPlugin\Application\Port\Valuation;
@@ -29,6 +31,7 @@ use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockOrderQuery;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockOrderSubmission;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockPickupPointDirectory;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockPickupWindows;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockProtocolProvider;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockTwoFactorChallenges;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Mock\MockValuation;
 use Polkurier\SyliusPlugin\Infrastructure\UpdateCheck\LocalPluginReleaseSource;
@@ -76,6 +79,11 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(LabelProvider::class, 'polkurier_sylius.label_provider.mock');
     // ADR-0028 K14: the same adapter sends the combined get_label of several orders of one account.
     $services->alias(LabelBundleProvider::class, 'polkurier_sylius.label_provider.mock');
+
+    // R7b (ADR-0033) markers in the create description: [mock:protocol-not-sent], [mock:protocol-broken], [mock:protocol-pending].
+    $services->set('polkurier_sylius.protocol_provider.mock', MockProtocolProvider::class);
+    $services->alias(ProtocolProvider::class, 'polkurier_sylius.protocol_provider.mock');
+    $services->alias(ProtocolBundleProvider::class, 'polkurier_sylius.protocol_provider.mock');
 
     // ADR-0021 W3 markers in the local account label: [mock:verified], [mock:in-book], [mock:pin] (PIN 1234),
     // [mock:save-unknown]; [mock:no-phone], [mock:max-tokens], [mock:expired] for the code. Valid code 123456.

@@ -81,6 +81,19 @@ final class VerificationAvailability implements ResetInterface
     }
 
     /**
+     * Whether resolve() already holds the answer for the channel in this request, so asking again costs no API call.
+     *
+     * A pure query for callers that must prepare for a live read (release the session lock) just before it happens;
+     * it never reads anything itself.
+     *
+     * @param string $channelCode channel whose memoized answer is looked up
+     */
+    public function isResolved(string $channelCode): bool
+    {
+        return isset($this->resolved[$channelCode]);
+    }
+
+    /**
      * Whether Polkurier currently reports the verification as active for at least one of the channels; the bank
      * account list shows its verification column only then. Each channel is judged by resolve().
      *

@@ -62,26 +62,4 @@ final class IntegrationHealthReport
             array_values(array_filter($this->counters, static fn (AttentionCounters $row): bool => $row->channelCode === $channelCode)),
         );
     }
-
-    /**
-     * Rows needing attention in all counted channels and environments of this report.
-     */
-    public function attentionTotal(): int
-    {
-        return array_sum(array_map(static fn (AttentionCounters $row): int => $row->total(), $this->counters));
-    }
-
-    /**
-     * Whether any host is blocked by its rate-limit breaker at the time of the report.
-     */
-    public function hasBlockedHost(): bool
-    {
-        foreach ($this->hosts as $host) {
-            if ($host->blocked) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

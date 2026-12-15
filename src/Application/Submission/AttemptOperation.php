@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Submission;
 
-use Polkurier\SyliusPlugin\Application\Api\ApiOperation;
-
 /**
  * What one row of `polkurier_shipment_attempt` records (R6, ADR-0013 S3).
  *
@@ -19,7 +17,8 @@ use Polkurier\SyliusPlugin\Application\Api\ApiOperation;
  * (`verify_bank_account`), as the audit of who submitted the ownership statement. The stored strings of the API
  * operations other than `status_sync` and `verify_bank_account` equal ApiOperation values. Since ADR-0024 also the
  * admin's detach of a created order from the shipment's slot before an additional order (`detach`, no API call), as
- * the audit of who started the additional order.
+ * the audit of who started the additional order. Since R7b (ADR-0033) every `get_protocol` call of a created order,
+ * as the same audit as `get_label`.
  *
  * @internal
  */
@@ -31,20 +30,8 @@ enum AttemptOperation: string
     case CancelOrder = 'cancel_order';
     case Resolve = 'resolve';
     case GetLabel = 'get_label';
+    case GetProtocol = 'get_protocol';
     case StatusSync = 'status_sync';
     case VerifyBankAccount = 'verify_bank_account';
     case Detach = 'detach';
-
-    /** The API operation behind the row, or null for a manual decision. */
-    public function apiOperation(): ?ApiOperation
-    {
-        return match ($this) {
-            self::CreateOrder => ApiOperation::CreateOrder,
-            self::GetOrders, self::StatusSync => ApiOperation::GetOrders,
-            self::CancelOrder => ApiOperation::CancelOrder,
-            self::GetLabel => ApiOperation::GetLabel,
-            self::VerifyBankAccount => ApiOperation::SaveBankAccount,
-            self::Release, self::Resolve, self::Detach => null,
-        };
-    }
 }

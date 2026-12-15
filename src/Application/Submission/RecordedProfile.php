@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Polkurier\SyliusPlugin\Application\Cancellation;
+namespace Polkurier\SyliusPlugin\Application\Submission;
 
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 

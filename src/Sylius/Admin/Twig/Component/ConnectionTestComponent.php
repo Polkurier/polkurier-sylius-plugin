@@ -11,9 +11,9 @@ use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettingsInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ChannelSettingsRepositoryInterface;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChannelProfileActionGuard;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\TestConnectionAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ProfileActionResultPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\TwigHooks\LiveComponent\HookableLiveComponentTrait;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
@@ -89,7 +89,7 @@ final class ConnectionTestComponent
     #[LiveAction]
     public function test(#[LiveArg] string $environment, #[LiveArg] string $token): void
     {
-        [$channelCode, $apiEnvironment] = $this->guard->resolveWithToken((int) $this->settingsId, $environment, $token, TestConnectionAction::CSRF_TOKEN_PREFIX);
+        [$channelCode, $apiEnvironment] = $this->guard->resolveWithToken((int) $this->settingsId, $environment, $token, CsrfTokenIds::TEST_CONNECTION_PREFIX);
         $this->session->release();
 
         $this->result = $this->presenter->connectionTest(($this->testConnection)($channelCode, $apiEnvironment));

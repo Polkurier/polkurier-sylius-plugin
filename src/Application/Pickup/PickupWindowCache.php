@@ -15,7 +15,7 @@ use Psr\Log\NullLogger;
 /**
  * Local cache of pickup windows per account and query (ADR-0011 P10, decision 7).
  *
- * Keys come from AccountCacheKey (transport, environment, host, login) plus a hash of the query, so two
+ * Keys come from AccountCacheKey (transport, environment, API URL, login) plus a hash of the query, so two
  * channels or accounts never share an entry and no postcode appears in a key. An unreadable entry is a
  * miss; a pool failure is a miss on read and ignored on write.
  *

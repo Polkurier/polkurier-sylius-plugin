@@ -12,6 +12,7 @@ use Polkurier\SyliusPlugin\Application\Port\Result\PickupDay;
 use Polkurier\SyliusPlugin\Application\Port\Result\TimeWindow;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -31,7 +32,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  */
 final class ChoosePickupWindowAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_pickup_choice_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::PICKUP_CHOICE_PREFIX;
 
     private const FLASH = 'polkurier_sylius.shipment_draft.pickup_choice.';
 

@@ -12,6 +12,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\RecipientPointChangePresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,7 +36,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  */
 final class ChangeRecipientPointAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_recipient_point_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::RECIPIENT_POINT_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

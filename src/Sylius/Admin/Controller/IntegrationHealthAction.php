@@ -55,6 +55,7 @@ final class IntegrationHealthAction
         'store.checkout_cache' => 'store_checkout_cache',
         'store.carrier_catalog_cache' => 'store_carrier_catalog_cache',
         'plugin.version' => 'plugin_version',
+        'bulk.request_time' => 'bulk_request_time',
     ];
 
     /** Checks whose English message must not reach the web UI (the encryption key check prints the key file path). */

@@ -21,6 +21,7 @@ enum ApiOperation: string
     case CreateOrder = 'create_order';
     case GetOrders = 'get_orders';
     case GetLabel = 'get_label';
+    case GetProtocol = 'get_protocol';
     case GetStatus = 'get_status';
     case CancelOrder = 'cancel_order';
     case GetCourierPoint = 'get_courier_point';

@@ -236,7 +236,7 @@ final class SyncDueShipmentStatuses
                 $this->logger->critical('Polkurier status sync run stopped: a result could not be stored.', [
                     'correlation_id' => $correlationId,
                     'shipment_id' => $check->shipmentId,
-                    'exception' => get_debug_type($exception),
+                    'exception_class' => get_debug_type($exception),
                 ]);
                 ++$state->failed;
 
@@ -268,7 +268,7 @@ final class SyncDueShipmentStatuses
         } catch (\Throwable $exception) {
             $this->logger->error('Polkurier status sync run could not be recorded.', [
                 'correlation_id' => $report->correlationId,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
         }
     }

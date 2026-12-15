@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Application\Pickup\FetchPickupWindows;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\PickupWindowsPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -26,7 +27,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  */
 final class FetchPickupWindowsAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_pickup_windows_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::PICKUP_WINDOWS_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

@@ -47,7 +47,7 @@ final class StatusSyncHealthCheck
         try {
             $lastRun = $this->runs->lastRun($simulated);
         } catch (\Throwable $exception) {
-            $this->logger->warning('Polkurier status sync runs could not be read.', ['exception' => get_debug_type($exception)]);
+            $this->logger->warning('Polkurier status sync runs could not be read.', ['exception_class' => get_debug_type($exception)]);
 
             return new StatusSyncHealth(true, null, false);
         }

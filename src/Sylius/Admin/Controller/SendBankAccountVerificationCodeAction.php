@@ -10,6 +10,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\BankAccountVerification\VerificationNavi
 use Polkurier\SyliusPlugin\Sylius\Admin\BankAccountVerification\VerificationSteps;
 use Polkurier\SyliusPlugin\Sylius\Admin\BankAccountVerification\VerificationSubjectResolver;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\BankAccountVerificationPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -31,7 +32,7 @@ use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
  */
 final class SendBankAccountVerificationCodeAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_bank_verification_send_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::BANK_VERIFICATION_SEND_PREFIX;
 
     /** One call (`two_factor_token_register` or `two_factor_token_resend`) of at most 55 s plus the guard's lock wait. */
     public const TIME_LIMIT_SECONDS = 120;

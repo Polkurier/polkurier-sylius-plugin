@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Application\Submission;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -52,7 +53,7 @@ final class ReleaseShipment
     {
         $correlationId = CorrelationId::generate();
 
-        $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(ReleaseRefusal::Busy, $shipmentId, $correlationId);
         }
@@ -106,7 +107,7 @@ final class ReleaseShipment
                 'external_order_id' => $record->externalOrderId,
                 'basis' => $basis->value,
                 'unknown_kind' => $kind->value,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
 
             throw $exception;

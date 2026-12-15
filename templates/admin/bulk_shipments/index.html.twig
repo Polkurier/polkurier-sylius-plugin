@@ -43,6 +43,16 @@
                         {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_results.html.twig' %}
                     {% endif %}
 
+                    {% if recent_run_token is not null %}
+                        {# A recent run of these shipments whose redirect was lost (e.g. proxy timeout); session only, codes and ids. #}
+                        <div class="col-12">
+                            <div class="alert alert-info mb-0" role="status" data-polkurier-bulk-recent-run>
+                                {{ (t ~ '.recent_run.message')|trans }}
+                                <a href="{{ path('polkurier_sylius_admin_bulk_shipments', selection.routeParameters|merge({run: recent_run_token})) }}" class="alert-link" data-polkurier-bulk-recent-run-link>{{ (t ~ '.recent_run.link')|trans }}</a>
+                            </div>
+                        </div>
+                    {% endif %}
+
                     {% if selection.refusal is not null %}
                         <div class="col-12">
                             <div class="alert {{ selection.refusal == 'too_many' ? 'alert-danger' : 'alert-warning' }} mb-0" role="alert" data-polkurier-bulk-refusal="{{ selection.refusal }}">
@@ -54,6 +64,7 @@
                             {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_create.html.twig' %}
                         {% endif %}
                         {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_labels.html.twig' %}
+                        {% include '@PolkurierSyliusPlugin/admin/bulk_shipments/_protocols.html.twig' %}
                     {% endif %}
                 </div>
             </div>

@@ -18,7 +18,7 @@ return static function (ContainerConfigurator $container): void {
     $services = $container->services();
 
     $services->set('polkurier_sylius.retention_store', DoctrineRetentionStore::class)
-        ->args([service('doctrine.dbal.default_connection')]);
+        ->args([service('polkurier_sylius.connection')]);
     $services->alias(RetentionStore::class, 'polkurier_sylius.retention_store');
 
     $services->set(PurgeRetainedData::class)

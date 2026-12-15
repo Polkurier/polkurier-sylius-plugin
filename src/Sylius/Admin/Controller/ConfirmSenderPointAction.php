@@ -10,7 +10,8 @@ use Polkurier\SyliusPlugin\Application\Sender\PointConfirmationScope;
 use Polkurier\SyliusPlugin\Application\Sender\SenderPointConfirmation;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\SenderInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\SenderRepositoryInterface;
-use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -19,9 +20,6 @@ use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
-use Symfony\Component\Security\Csrf\CsrfToken;
-use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -40,15 +38,14 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  */
 final class ConfirmSenderPointAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_confirm_sender_point_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::CONFIRM_SENDER_POINT_PREFIX;
 
     /**
      * @param SenderRepositoryInterface<SenderInterface> $senders the sender repository
      */
     public function __construct(
         private readonly SenderRepositoryInterface $senders,
-        private readonly AuthorizationCheckerInterface $authorizationChecker,
-        private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly AdminRequestGuard $guard,
         private readonly ConfirmSenderPoint $confirmSenderPoint,
         private readonly PointConfirmationScope $scope,
         private readonly ClockInterface $clock,
@@ -64,12 +61,8 @@ final class ConfirmSenderPointAction
      */
     public function __invoke(Request $request, int $id): RedirectResponse
     {
-        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
-            throw new AccessDeniedHttpException();
-        }
-        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_TOKEN_PREFIX . $id, (string) $request->request->get('_csrf_token')))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
-        }
+        $this->guard->assertAdministrator();
+        $this->guard->assertCsrf(self::CSRF_TOKEN_PREFIX . $id, (string) $request->request->get('_csrf_token'));
         $sender = $this->senders->find($id);
         if (!$sender instanceof SenderInterface) {
             throw new NotFoundHttpException();

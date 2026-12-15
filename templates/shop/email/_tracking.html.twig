@@ -3,10 +3,12 @@
    Variables: order (required), shipment (optional, limits the list to that Sylius shipment), localeCode (optional, the
    e-mail locale, as in Sylius e-mails). No status, because it is out of date as soon as the parcel leaves, and no order
    number or price. Inline styles only, as mail clients drop style sheets. Renders nothing when the channel has customer
-   tracking off or there is no number or link to show. Uses the same runtime as the account page: it reads one table row
-   set, never calls the API, and does not check the order owner, so include it only in mails sent to the order's customer. #}
+   tracking off or there is no number or link to show. Uses the same runtime as the account page (one table row set, never
+   the API), but through polkurier_sylius_order_tracking_for_email, which does not check the logged-in customer: e-mails
+   are rendered from the admin panel, CLI or webhooks with nobody logged in. Include it only in mails sent to the order's
+   customer. #}
 {% set locale = localeCode|default(null) %}
-{% set tracking = polkurier_sylius_order_tracking(order|default(null)) %}
+{% set tracking = polkurier_sylius_order_tracking_for_email(order|default(null)) %}
 {% set entries = [] %}
 {% for tracked_shipment in order.shipments|default([]) %}
     {% if shipment|default(null) is null or tracked_shipment.id == shipment.id %}

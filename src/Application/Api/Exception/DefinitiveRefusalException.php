@@ -16,8 +16,9 @@ use Polkurier\SyliusPlugin\Application\Api\RefusalReason;
  * with cash on delivery: BANK_ACCOUNT_NOT_VERIFIED (35) and BANK_ACCOUNT_REQUIRED (36), which the API checks in
  * its order creator before saving the order, taking a payment or calling a carrier (confirmed against the API
  * code, ADR-0021). ADDITIONAL_SERVICE_UNAVAILABLE (23, weekend delivery) is checked while the order is built, before
- * the same steps (verified from the API code on 1.18.0 and 1.19.0, 2026-12-13). K4 phase 2 (API 1.19.0, assumed until its release, ADR-0029) adds the create_order codes 44-48,
- * each carrying a RefusalReason set by the mapper, as does 23. SdkExceptionMapper decides which codes qualify per operation.
+ * the same steps (verified from the API code on 1.18.0 and 1.19.0, 2026-12-13). K4 phase 2 (API 1.19.0, ADR-0029; per-code verification status in docs/api-contracts.md, section 6.5) adds the
+ * create_order codes 44-48 and FORBIDDEN (403), each carrying a RefusalReason set by the mapper, as does 23.
+ * SdkExceptionMapper decides which codes qualify per operation.
  *
  * The account numbers the API listed as unverified are kept masked only (`•••• 1234`): enough for the admin to
  * recognise the account, never a full number in a message, a log or the database.

@@ -2,20 +2,18 @@
 
 declare(strict_types=1);
 
-namespace Polkurier\SyliusPlugin\Application\Cancellation;
+namespace Polkurier\SyliusPlugin\Application\Submission;
 
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
-use Polkurier\SyliusPlugin\Application\Submission\AttemptOperation;
-use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
-use Polkurier\SyliusPlugin\Application\Submission\SubmissionAccountKey;
 
 /**
  * Decides which API profile may act on an already created Polkurier order (R6b, G10, G15).
  *
- * Application-layer helper shared by CancelShipment and CheckCancellation. It reads the channel's profile of the
- * environment recorded on the shipment (never the channel's active one) from ApiProfileProvider and compares it with
+ * Application-layer helper shared by CancelShipment, CheckCancellation, ReconcileShipment, RefreshShipmentStatus,
+ * FetchLabel and FetchLabelBundle. It reads the channel's profile of the environment recorded on the shipment (never
+ * the channel's active one) from ApiProfileProvider and compares it with
  * the order's `create_order` attempt read from ShipmentSubmissionStore: same host, same account fingerprint (when
  * one was stored) and the same transport (mock or http) as the one that created the order. Anything else means the
  * call could reach another account or a transport that never saw the order, so no profile is returned.

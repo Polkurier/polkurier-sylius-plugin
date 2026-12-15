@@ -80,16 +80,6 @@ enum PolkurierOrderStatus: string
     }
 
     /**
-     * Whether a customer e-mail may be sent about this status (ADR-0027 K3).
-     *
-     * @return bool true for InTransit, Delivered, Exception and Returned
-     */
-    public function isCustomerEmailStatus(): bool
-    {
-        return in_array($this, self::customerEmailStatuses(), true);
-    }
-
-    /**
      * Whether a customer e-mail about this status ends the e-mails of the order (ADR-0027 K4): after "delivered" or
      * "returned" the customer hears nothing more, even when the service later reports another status.
      *

@@ -19,7 +19,9 @@ final readonly class BulkReview
      * @param list<BulkChannelSection> $sections      create part per channel; empty in labels mode
      * @param list<BulkLabelGroup>     $labelGroups   combined label groups per account
      * @param list<BulkLabelOrder>     $labelExcluded created or ticked orders that cannot join a combined label, with the reason
-     * @param bool                     $createEnabled `polkurier_sylius.order_submission.enabled`
+     * @param bool                     $createEnabled  `polkurier_sylius.order_submission.enabled`
+     * @param list<BulkLabelGroup>     $protocolGroups combined handover protocol groups per account (R7b-P2): the orders
+     *                                                 of the label groups, split by `bulk.max_shipments` only
      */
     public function __construct(
         public BulkSelection $selection,
@@ -27,6 +29,7 @@ final readonly class BulkReview
         public array $labelGroups,
         public array $labelExcluded,
         public bool $createEnabled,
+        public array $protocolGroups = [],
     ) {
     }
 

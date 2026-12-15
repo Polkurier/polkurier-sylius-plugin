@@ -12,7 +12,8 @@ use Polkurier\SyliusPlugin\Application\Status\StatusSyncBacklog;
  * A cron run checks at most status_sync.batch_limit due orders, so when the queue grows faster than the runs drain it
  * nothing in the run's report shows it. This read counts the orders ShipmentStatusStore::dueForStatusSync() would list
  * without the limit and how long the oldest of them has waited. Reads only; the production implementation is
- * DoctrineShipmentSubmissionStore, the diagnostic check StatusSyncBacklogCheck reads it.
+ * DoctrineShipmentStatusStore behind the DoctrineShipmentSubmissionStore facade, the diagnostic check
+ * StatusSyncBacklogCheck reads it.
  *
  * @experimental Experimental extension point: may change in a minor 1.x release (ADR-0019 D14).
  */

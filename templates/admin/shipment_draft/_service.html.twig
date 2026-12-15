@@ -1,0 +1,42 @@
+{#
+ # Service card of the shipment draft page (ADR-0011, ADR-0014 W6). Included by show.html.twig with the full page context;
+ # expects `draft`, `request`, `t`, `changed_sections`, `has_form` and, when editable, `form`. Shows the chosen service, the
+ # notes comparing it with the mapping (the customer's choice) and, on an editable draft, the service select of the main
+ # draft form. Reads no API.
+ #}
+<div class="col-12">
+    <div class="card" id="polkurier-draft-service" data-polkurier-draft-section="service">
+        <div class="card-header">
+            <h3 class="card-title">{{ (t ~ '.section.service')|trans }}</h3>
+            <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'service'} %}</div>
+        </div>
+        <div class="card-body">
+            {% if draft.serviceName is null %}
+                <span class="text-warning">{{ (t ~ '.not_configured')|trans }}</span>
+            {% else %}
+                <strong>{{ draft.serviceName }}</strong>
+                <span class="text-secondary" data-polkurier-draft-service-code="{{ request.serviceCode }}">({{ request.serviceCode }})</span>
+            {% endif %}
+            {# The admin's choice wins over the mapping (ADR-0014 W6-D2); notes compare it with the mapping, i.e. the customer's choice (Q2). #}
+            {% if draft.defaultServiceCode is null %}
+                <div class="form-hint mt-2" data-polkurier-draft-service-note="no_mapping">{{ (t ~ '.service.no_mapping_note')|trans }}</div>
+            {% else %}
+                <div class="form-hint mt-2" data-polkurier-draft-service-note="default">{{ (t ~ '.service.default_note')|trans({'%name%': draft.defaultServiceName ?? draft.defaultServiceCode, '%code%': draft.defaultServiceCode}) }}</div>
+                {% if request.serviceCode != draft.defaultServiceCode %}
+                    <div class="alert alert-info mt-2 mb-0" data-polkurier-draft-service-note="changed">{{ (t ~ '.service.changed_note')|trans }}</div>
+                {% endif %}
+            {% endif %}
+            {% if 'service' in changed_sections and draft.report.forPath('courier')|filter(problem => problem.code == 'service_unavailable') is not empty %}
+                <div class="alert alert-warning mt-2 mb-0" data-polkurier-draft-service-note="unavailable">{{ (t ~ '.service.unavailable_note')|trans }}</div>
+            {% endif %}
+            {% if draft.deliveryModeChanged %}
+                <div class="alert alert-warning mt-2 mb-0" data-polkurier-draft-service-note="{{ draft.pointService ? 'to_point' : 'to_courier' }}">{{ (t ~ (draft.pointService ? '.service.to_point_note' : '.service.to_courier_note'))|trans }}</div>
+            {% endif %}
+            {% if has_form %}
+                <div class="row mt-3 pt-3 border-top">
+                    <div class="col-12 col-md-8">{{ form_row(form.serviceCode, {attr: {'data-polkurier-draft-service-select': ''}}) }}</div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>

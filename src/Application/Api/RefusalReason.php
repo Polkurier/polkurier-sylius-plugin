@@ -9,7 +9,7 @@ namespace Polkurier\SyliusPlugin\Application\Api;
  *
  * The SDK adapter sets a case either from an allow-listed, fully anchored message template of a code-less refusal (the
  * two address reasons) or from a dedicated create_order error code: ADDITIONAL_SERVICE_UNAVAILABLE (23, verified on
- * API 1.18.0 and 1.19.0) and the codes of K4 phase 2 (API 1.19.0, assumed until its release). The
+ * API 1.18.0 and 1.19.0) and the codes of K4 phase 2 (API 1.19.0; per-code verification status in docs/api-contracts.md, section 6.5). The
  * application stores only this code in the attempt history and shows a translated message. Every case listed here is
  * raised by the API before the order is saved, money is taken or a carrier is called, so a refusal carrying it proves
  * nothing was created. A text that matches no template keeps the strict, reconcile-first handling of ADR-0013 D8.

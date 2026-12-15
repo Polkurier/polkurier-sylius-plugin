@@ -7,14 +7,17 @@ namespace Polkurier\SyliusPlugin\Application\Submission;
 use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
-use Polkurier\SyliusPlugin\Application\Cancellation\RecordedProfileGuard;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
+use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentCreated;
 use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
 use Polkurier\SyliusPlugin\Application\Port\Query\OrderLookupCriteria;
 use Polkurier\SyliusPlugin\Application\Port\Result\FoundOrder;
 use Polkurier\SyliusPlugin\Application\Port\Result\FoundOrders;
 use Polkurier\SyliusPlugin\Application\Port\Result\SubmittedOrder;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -36,7 +39,8 @@ use Symfony\Component\Lock\LockFactory;
  * is ambiguous; nothing found proves nothing. The submission switch and the editability of the Sylius order are
  * ignored (E11): the check only reads. Every check writes exactly one `get_orders` attempt row through
  * ShipmentSubmissionStore. Logs (channel `polkurier`) carry ids, counts and categories; order numbers only for a
- * reconciled or ambiguous outcome; never recipient data, API texts or credentials.
+ * reconciled or ambiguous outcome; never recipient data, API texts or credentials. A reconciled order is announced as
+ * ShipmentCreated (`reconciled` true) through ShipmentEvents after the lock is released (ARCH-12).
  *
  * @phpstan-type LogContext array{channel: string, environment: string|null, host: string|null, correlation_id: string, shipment_id: int, external_order_id: string, exception_class?: string}
  *
@@ -50,7 +54,8 @@ final class ReconcileShipment
     private readonly RecordedProfileGuard $guard;
 
     /**
-     * @param bool $simulated whether the transport is `mock`; a shipment created by another transport is not checked
+     * @param bool           $simulated whether the transport is `mock`; a shipment created by another transport is not checked
+     * @param ShipmentEvents $events    receives ShipmentCreated after a reconciled order (ARCH-12); no-op by default
      */
     public function __construct(
         ApiProfileProvider $profileProvider,
@@ -60,6 +65,7 @@ final class ReconcileShipment
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
         private readonly bool $simulated,
+        private readonly ShipmentEvents $events = new NullShipmentEvents(),
     ) {
         $this->guard = new RecordedProfileGuard($profileProvider, $store, $simulated);
     }
@@ -89,16 +95,33 @@ final class ReconcileShipment
             'external_order_id' => $postedExternalOrderId,
         ];
 
-        $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(ReconcileRefusal::Busy, $log);
         }
 
         try {
-            return $this->guardedReconcile($shipmentId, $channelCode, $postedExternalOrderId, $adminUserId, $log);
+            $report = $this->guardedReconcile($shipmentId, $channelCode, $postedExternalOrderId, $adminUserId, $log);
         } finally {
             $lock->release();
         }
+
+        // Reconciled only after the guard matched the row's external_order_id to the posted one.
+        if (ReconcileOutcome::Reconciled === $report->outcome && null !== $report->order && null !== $report->environment) {
+            $this->events->publish(new ShipmentCreated(
+                $shipmentId,
+                $postedExternalOrderId,
+                $report->order->orderNumber,
+                $report->order->waybills,
+                $report->environment->value,
+                $report->simulated,
+                true,
+                $report->correlationId,
+                $this->clock->now(),
+            ));
+        }
+
+        return $report;
     }
 
     /**
@@ -338,7 +361,7 @@ final class ReconcileShipment
             $this->logger->critical('Polkurier order check could not be recorded.', [
                 'channel' => $log['channel'],
                 'result' => $attempt->result->value,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 'correlation_id' => $log['correlation_id'],
                 'shipment_id' => $log['shipment_id'],
                 'external_order_id' => $log['external_order_id'],

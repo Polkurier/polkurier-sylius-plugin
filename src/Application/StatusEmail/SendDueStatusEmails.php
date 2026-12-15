@@ -125,7 +125,7 @@ final class SendDueStatusEmails
                         'external_order_id' => $email->externalOrderId,
                         'status_code' => $email->status->value,
                         'attempts' => $email->attempts + 1,
-                        'exception' => get_debug_type($exception),
+                        'exception_class' => get_debug_type($exception),
                     ]);
                     $this->settle($email, StatusEmailState::Failed, $correlationId);
                     if ($consecutive >= StatusEmailPolicy::MAX_CONSECUTIVE_FAILURES) {
@@ -183,7 +183,7 @@ final class SendDueStatusEmails
                 'correlation_id' => $correlationId,
                 'external_order_id' => $email->externalOrderId,
                 'status_code' => $email->status->value,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
         }
     }
@@ -196,7 +196,7 @@ final class SendDueStatusEmails
         } catch (\Throwable $exception) {
             $this->logger->error('Polkurier status e-mail log could not be pruned.', [
                 'correlation_id' => $correlationId,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
         }
     }
@@ -205,7 +205,7 @@ final class SendDueStatusEmails
     {
         $this->logger->critical('Polkurier status e-mail run stopped: the log could not be read or written.', [
             'correlation_id' => $correlationId,
-            'exception' => get_debug_type($exception),
+            'exception_class' => get_debug_type($exception),
         ]);
     }
 

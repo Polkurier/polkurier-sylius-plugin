@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Bulk;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentConfirmation;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentOutcome;
@@ -22,7 +23,8 @@ use Symfony\Component\Lock\LockFactory;
  * which it calls once per row, one row after another, with the row's own confirmation (fingerprint and account target
  * key) and no acknowledgement at all (K7): every guard of the single flow applies to every row. A global
  * non-blocking lock lets only one run go at a time; a shipment listed twice is sent once; after the time budget no
- * further row is started (but at least one always is). BulkRunPolicy decides after each row whether the run goes on,
+ * further row is started (but at least one always is); the row in flight may still run two API calls (pickup window
+ * check and create_order), so the request lasts up to the budget plus two calls' timeouts. BulkRunPolicy decides after each row whether the run goes on,
  * benches the row's channel (or its cash on delivery rows, or its rows of one carrier service) or stops. Each created and recorded order gets its waybill
  * copied into Sylius by SyncShipmentTracking, as in the single flow; a failure there never changes the row.
  * Logs (channel `polkurier`) carry ids, outcome codes and correlation ids only, never request or recipient data.
@@ -35,9 +37,9 @@ final class BulkCreateShipments
 
     /**
      * Added to the time budget for the lock's TTL: the row in flight at the end of the budget may still run two
-     * guarded calls (pickup check and create_order), each covered by CreateShipment::LOCK_TTL_SECONDS.
+     * guarded calls (pickup check and create_order), each covered by ShipmentLocks::OPERATION_TTL_SECONDS.
      */
-    public const LOCK_MARGIN_SECONDS = 2 * CreateShipment::LOCK_TTL_SECONDS;
+    public const LOCK_MARGIN_SECONDS = 2 * ShipmentLocks::OPERATION_TTL_SECONDS;
 
     /**
      * @param int $timeBudgetSeconds `polkurier_sylius.bulk.time_budget`: seconds after which no further row is started
@@ -56,7 +58,9 @@ final class BulkCreateShipments
      * Creates the Polkurier orders of the given shipments one after another, or explains per row why not.
      *
      * Never throws for a row: a draft that cannot be built skips the row, and an unexpected failure of CreateShipment
-     * (nothing was sent then, by its contract) stops the run with the rows done so far reported.
+     * stops the run with the rows done so far reported. That row is reported as uncertain (Unknown, without a report):
+     * the exception may come from the claim before the send or from the lock release after a successful create_order,
+     * so the order may exist and the admin must check it in Polkurier.
      *
      * @param iterable<BulkCreateItem> $items       ticked rows in page order; drafts are built lazily, per started row
      * @param int|null                 $adminUserId Sylius admin who confirmed, recorded with every attempt
@@ -168,7 +172,7 @@ final class BulkCreateShipments
                 'run_correlation_id' => $runId,
                 'shipment_id' => $item->shipmentId,
                 'channel' => $item->channelCode,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
 
             return [new BulkCreateRow($item->shipmentId, BulkRowOutcome::Skipped), BulkRunPolicy::Continue, BulkStop::Unknown];
@@ -180,15 +184,16 @@ final class BulkCreateShipments
         try {
             $report = ($this->createShipment)($draft, $item->channelCode, $confirmation, $adminUserId);
         } catch (\Throwable $exception) {
-            // CreateShipment lets only a failed claim write through, before anything was sent; the store is in trouble.
-            $this->logger->critical('Polkurier bulk run stopped: the order attempt could not be recorded.', [
+            // The failure may predate the send (a failed claim write) or follow it (the operation lock's release after a
+            // successful create_order), so the order may exist: the row is uncertain, without a report (ADR-0028).
+            $this->logger->critical('Polkurier bulk run stopped: CreateShipment failed unexpectedly, the row\'s order may exist.', [
                 'run_correlation_id' => $runId,
                 'shipment_id' => $item->shipmentId,
                 'channel' => $item->channelCode,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
 
-            return [new BulkCreateRow($item->shipmentId, BulkRowOutcome::Skipped), BulkRunPolicy::StopRun, BulkStop::Unknown];
+            return [new BulkCreateRow($item->shipmentId, BulkRowOutcome::Unknown), BulkRunPolicy::StopRun, BulkStop::Unknown];
         }
 
         $decision = BulkRunPolicy::classify($report);
@@ -213,7 +218,7 @@ final class BulkCreateShipments
                     'run_correlation_id' => $runId,
                     'shipment_id' => $item->shipmentId,
                     'correlation_id' => $report->correlationId,
-                    'exception' => get_debug_type($exception),
+                    'exception_class' => get_debug_type($exception),
                 ]);
             }
         }

@@ -8,10 +8,10 @@ use Polkurier\SyliusPlugin\Application\Port\LabelBundleProvider;
 use Polkurier\SyliusPlugin\Application\Port\Query\LabelTarget;
 
 /**
- * Input check shared by the LabelBundleProvider adapters (ADR-0028 K14): both transports refuse the same lists, before
- * anything is "sent".
+ * Input check shared by the LabelBundleProvider and ProtocolBundleProvider adapters (ADR-0028 K14, ADR-0033 P13): both
+ * transports refuse the same lists, before anything is "sent".
  *
- * Infrastructure helper used by SdkLabelProvider and MockLabelProvider only.
+ * Infrastructure helper used by the SDK and mock label and protocol providers only.
  *
  * @internal
  */
@@ -22,28 +22,30 @@ final class LabelBundleTargets
     }
 
     /**
-     * The order numbers of a combined label request, in the given order.
+     * The order numbers of a combined document request, in the given order.
      *
-     * @param array<mixed> $targets the list handed to LabelBundleProvider::fetchMany()
+     * @param array<mixed> $targets  the list handed to LabelBundleProvider::fetchMany() or ProtocolBundleProvider::fetchMany()
+     * @param string       $document what is requested, for the exception message ("combined label", "combined protocol")
+     * @param int          $max      the port's MAX_TARGETS
      *
      * @return non-empty-list<string> the order numbers
      *
-     * @throws \InvalidArgumentException when the list is empty, longer than LabelBundleProvider::MAX_TARGETS, holds
+     * @throws \InvalidArgumentException when the list is empty, longer than $max, holds
      *                                   something else than a LabelTarget or names a number twice
      */
-    public static function orderNumbers(array $targets): array
+    public static function orderNumbers(array $targets, string $document = 'combined label', int $max = LabelBundleProvider::MAX_TARGETS): array
     {
-        if ([] === $targets || \count($targets) > LabelBundleProvider::MAX_TARGETS) {
-            throw new \InvalidArgumentException(\sprintf('A combined label needs 1 to %d order numbers.', LabelBundleProvider::MAX_TARGETS));
+        if ([] === $targets || \count($targets) > $max) {
+            throw new \InvalidArgumentException(\sprintf('A %s needs 1 to %d order numbers.', $document, $max));
         }
 
         $numbers = [];
         foreach ($targets as $target) {
             if (!$target instanceof LabelTarget) {
-                throw new \InvalidArgumentException('A combined label takes LabelTarget items only.');
+                throw new \InvalidArgumentException(\sprintf('A %s takes LabelTarget items only.', $document));
             }
             if (isset($numbers[$target->orderNumber])) {
-                throw new \InvalidArgumentException('A combined label names every order number once.');
+                throw new \InvalidArgumentException(\sprintf('A %s names every order number once.', $document));
             }
             $numbers[$target->orderNumber] = true;
         }

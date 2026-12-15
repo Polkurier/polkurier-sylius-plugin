@@ -71,7 +71,7 @@ final class CheckPluginUpdate
      * Reads the published releases when a read is due, remembers the newest one and returns the resulting status.
      *
      * Does nothing more than status() when the check is disabled, the installed version is not comparable or the
-     * remembered read is fresh. A failure of the source is logged (exception class only) and keeps the last known
+     * remembered read is fresh. A failure of the source is logged with its short constant reason (never a response body) and keeps the last known
      * release; it never reaches the caller.
      */
     public function refresh(): PluginUpdateStatus
@@ -86,7 +86,7 @@ final class CheckPluginUpdate
         try {
             $this->memory->recordSuccess(ReleaseVersion::highestOf($this->source->publishedVersions()));
         } catch (ReleaseSourceUnavailable $error) {
-            $this->logger->warning('Could not read the published plugin releases.', ['reason' => $error->getMessage()]);
+            $this->logger->info('Could not read the published plugin releases.', ['reason' => $error->getMessage()]);
         }
 
         return $this->status();

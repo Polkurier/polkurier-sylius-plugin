@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Application\Submission\StartAdditionalOrder;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\StartAdditionalOrderPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -27,7 +28,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class StartAdditionalOrderAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_additional_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_ADDITIONAL_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

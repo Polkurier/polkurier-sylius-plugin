@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Presenter;
 
 use Polkurier\SyliusPlugin\Application\Api\Exception\ValidationFailedException;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
+use Polkurier\SyliusPlugin\Application\Submission\BankAccountRefusal;
 use Polkurier\SyliusPlugin\Application\Submission\CreateOrderHint;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentOutcome;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentReport;
@@ -21,7 +22,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * clear note says when the mock transport only simulated the order.
  *
  * Only codes are used: the API's own texts never reach the admin (they can carry the recipient's data).
- * Two failures get a hint of their own (CreateOrderHint: the weekend delivery refusal, and the Raben goods-security field),
+ * One failure gets a hint of its own (CreateOrderHint: the Raben goods-security field; the weekend refusal is a recognised reason, not a hint),
  * and a rejected phone field gets one when the request orders the recipient's SMS notification. The bank-account
  * refusals of API 1.18.0 get a message of their own that names the masked accounts and where to verify them.
  * A recognised code-less refusal (ADR-0029) gets a message per reason and side (sender, recipient or both).
@@ -39,13 +40,6 @@ final class CreateShipmentPresenter
 
     /** Shown paths are cut here so a long rejection list does not flood the flash. */
     private const MAX_SHOWN_PATHS = 10;
-
-    /** API error codes that have a dedicated hint: code => translation key suffix. */
-    /** Bank-account refusals of API 1.18.0 (ADR-0021) with a message of their own: code => translation key suffix. */
-    private const BANK_ACCOUNT_REFUSALS = [
-        'BANK_ACCOUNT_NOT_VERIFIED' => 'rejected_bank_account_not_verified',
-        'BANK_ACCOUNT_REQUIRED' => 'rejected_bank_account_required',
-    ];
 
     public function __construct(private readonly TranslatorInterface $translator)
     {
@@ -123,12 +117,7 @@ final class CreateShipmentPresenter
      */
     private function unknown(?AttemptFailure $failure, array $parameters): string
     {
-        $key = match (UnknownOutcomeKind::ofFailure($failure)) {
-            UnknownOutcomeKind::CarrierUnverified => 'unknown_carrier',
-            UnknownOutcomeKind::OutcomeUnknown => 'unknown_outcome',
-            UnknownOutcomeKind::Reconcilable => 'unknown',
-        };
-        $message = $this->translator->trans(self::KEY . $key, $parameters, self::DOMAIN);
+        $message = $this->translator->trans(self::KEY . UnknownOutcomeKind::ofFailure($failure)->flashKeySuffix(), $parameters, self::DOMAIN);
         if (null !== $failure?->refusalText) {
             $message .= ' ' . $this->translator->trans(self::KEY . 'unknown_text_on_page', $parameters, self::DOMAIN);
         }
@@ -173,12 +162,12 @@ final class CreateShipmentPresenter
             );
         }
 
-        $bankAccountKey = self::BANK_ACCOUNT_REFUSALS[$failure->apiErrorCode ?? ''] ?? null;
-        if (null !== $failure && null !== $bankAccountKey) {
+        $bankAccount = BankAccountRefusal::ofCode($failure?->apiErrorCode);
+        if (null !== $failure && null !== $bankAccount) {
             // Only the "not verified" refusal names accounts; without them the generic wording stays accurate.
-            return [] !== $failure->accountMasks && 'BANK_ACCOUNT_NOT_VERIFIED' === $failure->apiErrorCode
-                ? $this->translator->trans(self::KEY . $bankAccountKey . '_accounts', $parameters + ['%accounts%' => implode(', ', $failure->accountMasks)], self::DOMAIN)
-                : $this->translator->trans(self::KEY . $bankAccountKey, $parameters, self::DOMAIN);
+            return [] !== $failure->accountMasks && BankAccountRefusal::NotVerified === $bankAccount
+                ? $this->translator->trans(self::KEY . $bankAccount->flashKeySuffix() . '_accounts', $parameters + ['%accounts%' => implode(', ', $failure->accountMasks)], self::DOMAIN)
+                : $this->translator->trans(self::KEY . $bankAccount->flashKeySuffix(), $parameters, self::DOMAIN);
         }
 
         $paths = array_slice($failure->fieldPaths ?? [], 0, self::MAX_SHOWN_PATHS);

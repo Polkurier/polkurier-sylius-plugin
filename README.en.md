@@ -273,6 +273,11 @@ entering the code (and the PIN, if the account requires one) the account is veri
 Polkurier account book is added there under its name from this list. The order is then created again, by hand. The
 same can be done in the Polkurier panel (**Settings → Bank accounts**).
 
+Polkurier locks bank account editing for the whole account after 5 wrong PINs in 15 minutes, so the plugin sends at most
+3 PINs per 45 minutes and 7 per day per Polkurier account, shared by all accounts and channels of that Polkurier
+account (every PIN sent counts). The limit uses the `rate_limit.cache_pool` pool: when it is unavailable, the PIN is not
+sent (try again shortly or verify the account in the Polkurier panel).
+
 ### Label addresses
 
 **Polkurier → Label addresses**. An address printed on the label instead of the sender's real address. **Every shipment
@@ -387,9 +392,11 @@ yet the block shows "Being prepared for dispatch" plus the number and link, if t
 - **Guests are not covered**: Sylius has no shipment page for guest orders.
 - **Cost**: one extra indexed SQL query per account order page (also with the option off), whatever the number of
   shipments; none at checkout.
-- **The Twig function `polkurier_sylius_order_tracking(order)` does not check who owns the order** — Sylius authorizes
-  the page. Use it only on pages Sylius has already authorized for the customer (the account order page, an e-mail to
-  the order's customer); never for an order picked by a request parameter.
+- **The Twig function `polkurier_sylius_order_tracking(order)` returns data only to the order's owner** — the logged-in
+  shop customer (`sylius.context.customer`) whose id matches the order's customer. For a guest, another customer, or
+  wherever no customer is logged in (admin panel, CLI, worker, webhook) it returns an empty list without a query. The
+  e-mail fragment uses a separate function, `polkurier_sylius_order_tracking_for_email(order)`, without this check —
+  use it only in an e-mail to the order's customer, never on a page that can be pointed at an arbitrary order.
 - **Headless and themes**: the block is the hookable `polkurier_tracking` under the hook
   `sylius_shop.account.order.show.content.main.summary.statuses.shipments`. A theme that overrides the shipments card or
   a headless shop does not get the block without its own template; a theme can disable it (`enabled: false`).
@@ -426,7 +433,8 @@ follows the order (`localeCode`); the plugin ships Polish and English texts.
 
 - **The status cron sends it**: [`polkurier:shipments:sync-statuses`](#automatic-order-status-checks), after the status
   checks, in the same run. The manual "Refresh status" in the admin sends nothing; the e-mail goes out with the next cron
-  run. No cron, no e-mails.
+  run. No cron, no e-mails. Sending takes at most about 60 s and covers up to 100 e-mails per run, so the whole run can
+  take `status_sync.time_limit` + 60 s; set a longer cron interval.
 - **Once per parcel and status.** Every Polkurier order (an additional parcel too) gets its own e-mail with its own
   waybill number; after "Delivered" or "Returned to sender" nothing more is sent for that parcel. A status that comes
   back (e.g. "In transit" after "Delivery problem") does not repeat the e-mail.
@@ -571,8 +579,9 @@ polkurier_sylius:
     update_check:
         enabled: true             # notice about a newer plugin release (Packagist, at most once per 12 h); false: no traffic to repo.packagist.org
     bulk:
-        max_shipments: 50         # 1–200; most shipments on the "Bulk shipping" page and order numbers in one combined label
-        time_budget: 30           # s, 10–300; after this a bulk run starts no further order (the one in flight finishes, up to timeouts.total)
+        max_shipments: 50         # 1–200; most shipments on the "Bulk shipping" page and order numbers in one combined label or protocol
+        label_group_size: 20      # 1–200; orders in one combined label file (one get_label call), at most max_shipments; a larger group is split into several files
+        time_budget: 30           # s, 10–300; after this a bulk run starts no further order (the one in flight finishes within the time from "Server timeouts")
     additional_point_services: {} # recipient point services outside the built-in table: {SERVICE_CODE: MAP_PROVIDER}
     default_urls:                 # proposed profile URLs; allowed only with the same scheme and port
         sandbox: 'https://api-sandbox.polkurier.pl'
@@ -603,6 +612,11 @@ configuration, fix both places.
   share the proxy address and its limit (`php bin/console polkurier:diagnose` warns when `trusted_proxies` is empty). IPv6 addresses are
   counted per /64 and in aggregate per /56 (`client_lookups.network_limit`); the `mock` transport is not limited.
   After a connection timeout to the API, point lookups of the given account pause for 30 seconds without calls.
+- **Distributed traffic (bots):** the `checkout.client_lookups` limits stop a single client and a single network,
+  and `shop_budget` and `account_budget` protect the API limit. Traffic from many IP addresses at once can still
+  exhaust the shared pool and switch off pickup point lookups for all customers until it refills; the plugin cannot
+  tell such traffic from ordinary customers. Protection against it belongs to the shop edge: a WAF, a CDN or a request
+  limit on the reverse proxy for the checkout routes.
 - **Default account budget (changed in 0.2.0):** `checkout.account_budget` when omitted is 60 % of `shop_budget`. A shop with a single
   Polkurier account can therefore use only that much in checkout; set `account_budget` explicitly or `0` to disable the account limit.
 - **Several application servers:** the `cache_pool` options (also `checkout.cache_pool`) and `lock_factory` must point to a store shared by all
@@ -614,12 +628,19 @@ configuration, fix both places.
   the longer of the values (the growing pause and `Retry-After`) applies, and `Retry-After` itself is capped at 3600 s.
   After the pause one trial request passes: its response closes the circuit breaker, and the next refusal opens it
   for longer. When the state store is unavailable, the call is rejected before it is sent. This applies to all
-  shop channels, because Polkurier counts the limit per IP address.
-- **The `carrier_catalog.cache_pool` pool** stores two things: fetched carrier service lists (separately for each
-  account, 30 days; after `stale_after` the panel asks for a refresh, but the older list is still used) and fetched
-  courier pickup hours (30 minutes, and after a failed fetch a 300 s pause without automatic retries).
+  shop channels, because Polkurier counts the limit per IP address. An outage of the store configured in
+  `rate_limit.cache_pool` or `rate_limit.lock_factory` (e.g. Redis down) therefore stops Polkurier API calls until it is
+  back: in the admin, in the status cron and in checkout, where only responses remembered earlier in
+  `checkout.cache_pool` keep working. This is deliberate — without shared state the plugin cannot keep the per-IP
+  limit. Give this store the same availability as the shop database.
+- **The `carrier_catalog.cache_pool` pool** stores four kinds of data: fetched carrier service lists (separately for each
+  account, 30 days; after `stale_after` the panel asks for a refresh, but the older list is still used), fetched
+  courier pickup hours (30 minutes, and after a failed fetch a 300 s pause without automatic retries), the result of the
+  check for a newer plugin release (`update_check`, 12 h after a success, 1 h after a failure) and the memory of whether
+  bank account verification is available on the Polkurier account (30 days, with a 300 s pause after a failed read).
   It is not a durable database: after the pool is cleared the service list has to be fetched again with the **Fetch services** button
-  (the service status in mappings then shows "not verified"). On production point to a durable, shared pool.
+  (the service status in mappings then shows "not verified"), and the other entries are rebuilt on use.
+  On production point to a durable, shared pool (e.g. Redis); the default `cache.app` stays the default.
 - **Points map:** the map token works only on the map host of its environment, which is why `points_map` has separate
   addresses for sandbox and production (`script` and `stylesheet` can also be a path on the shop host, e.g. a copy of the files;
   http only with `allow_insecure_http`). The widget files have no version in the name and send no CORS headers,
@@ -709,14 +730,21 @@ attributed to the Sylius plugin in Polkurier.
    price, tracking link and attempts (with the correlation ID). The plugin does not change the state of the shipment or the
    order in Sylius; it saves the waybill in the Sylius shipment's tracking field only when it is empty and never
    overwrites it (with a different number the Sylius number stays, and the **Save number in Sylius** button saves the number
-   from Polkurier when the field is empty).
+   from Polkurier when the field is empty). When Sylius ships the shipment ("Ship") with an empty tracking field, e.g. from
+   a form opened before the order was created, the plugin puts the waybill there before the save, so it also reaches the
+   shipment e-mail. A number typed in the form is never changed. With the winzou state machine adapter this works only for
+   the form in the admin panel.
 5. **Label.** **Download label (PDF)** on the order page or in the order's shipment card downloads the file on
    demand. The plugin stores nothing: every click is a separate Polkurier call, and the file goes to the
    browser with the headers `Cache-Control: private, no-store` and `Content-Disposition: attachment`. Only PDF is
    supported — when the carrier returns another format (e.g. ZPL), the plugin refuses and PDF has to be set for the carrier
    in the Polkurier panel. The button is available only for an order in the "Created" state. A label that Polkurier does not
    return (a cancelled order, an order of another account, a label not ready yet) ends with an "unavailable"
-   message.
+   message. Next to it, **Download protocol (PDF)** fetches the handover protocol of that order from Polkurier the same
+   way (on demand, nothing stored, "Created" only). Polkurier issues a protocol only for an order with a waybill number;
+   without one the plugin asks to refresh the status. The protocol holds sender and recipient data, so the same rules as
+   for the label apply. A protocol for several orders at once is on the "Bulk shipping" page (section **Handover
+   protocol**).
 6. **Status.** The **Status in Polkurier** card shows the last known status (`O`, `P`, `OC`, `WP`, `D`, `Z`, `W`, `A`
    with descriptions in the panel language). **Refresh status** checks it immediately (at most once per 60 s for one order); otherwise
    the cron refreshes statuses ([Automatic order status checks](#automatic-order-status-checks)).
@@ -837,12 +865,44 @@ On the order list the plugin lets the column headers wrap so the extra checkbox 
   leave out an order without a label (e.g. a waybill deleted at the carrier) and orders the pages by carrier, not by
   selection — compare the number of labels with the number of parcels. When any selected order cannot be fetched, the
   plugin refuses the whole file instead of leaving it out silently. Labels of selected orders are also available from
-  **Polkurier → Polkurier shipments** (action **Polkurier: labels of selected**).
-- **Server timeouts:** one "Ship selected" request lasts up to `bulk.time_budget` plus the time of the last order (up to
-  `timeouts.total`, default 30 s), i.e. about 60 s with the defaults. The proxy timeout (nginx `fastcgi_read_timeout`,
-  load balancer) and PHP-FPM (`request_terminate_timeout`) must be longer — otherwise the browser shows an error and the
-  interrupted order is left in an uncertain state. With shorter limits lower `bulk.time_budget`.
-- The review page builds the draft of every shipment: with 50 shipments that is a few hundred SQL queries, a few seconds.
+  **Polkurier → Polkurier shipments** (action **Polkurier: labels and protocol of selected**). One file holds at most
+  `bulk.label_group_size` orders (default 20, but not more than `bulk.max_shipments`): a larger account group is split
+  into several files with separate buttons (50 orders make 3 files), because the time of one `get_label` grows quickly
+  with the number of waybills. Measurement on the Polkurier test API (2026-12-14, sandbox, sample labels, indicative
+  lower bounds): 1–10 waybills under 0.4 s, 25 waybills 0.5–1.8 s, 50 waybills 17–23 s (2 MB file). Polkurier processes
+  the waybills one by one, and downloads a label missing from its store from the carrier during the request and keeps
+  it, so retrying the same waybills is usually faster. When the combined label request fails after it was sent (network
+  error or an uncertain outcome, more than one order), the message suggests trying again in a moment or selecting fewer
+  orders.
+- **Handover protocol:** the section below the labels gives one PDF protocol per Polkurier account for the same orders
+  as the labels (created, with a waybill, not cancelled) — the list the courier signs. Polkurier groups the protocol by
+  carrier and sender address itself, usually several orders per page, so the file is not split by
+  `bulk.label_group_size`, only above `bulk.max_shipments`. Measurement on the Polkurier test API (2026-12-15, sandbox):
+  50 orders 0.7 s (571 KB), 150 orders 1.6 s (1.3 MB). The rules are those of the labels: the whole file is refused when
+  any order does not qualify, the page shows the expected number of orders and parcels (Polkurier may silently leave an
+  order out, so compare the rows of the protocol), and the file is not stored and has the same headers.
+- **Server timeouts:** in the worst case one "Ship selected" request lasts
+  `bulk.time_budget + 2 × (timeouts.total + 2 × 3 s)`. After the budget the run starts no further order, but the one in
+  flight makes up to two API calls (the pickup window check and `create_order`), and each can wait for the API host
+  guard (up to 3 s before and after the call). With the defaults that is about 102 s, with the largest values
+  (`time_budget` 300, `timeouts.total` 55) about 422 s. The server limits must be higher: nginx `fastcgi_read_timeout`
+  or `proxy_read_timeout`, Apache `ProxyTimeout`, PHP-FPM `request_terminate_timeout`, and behind Cloudflare the 100 s
+  limit (fixed, so lower `bulk.time_budget`). `max_execution_time` is not the constraint here: on Linux it counts CPU
+  time, and the action raises it anyway. The plugin cannot see the proxy or FPM limits; `polkurier:diagnose` always
+  reports the computed time (the `bulk.request_time` check).
+  - **A proxy timeout does not stop the run:** PHP keeps working and the result is stored in the session. The browser
+    shows an error, but when you reopen the "Bulk shipping" page for the same shipments within 15 minutes you see a
+    banner "The result of the last bulk send for these shipments is available" with a link to the result. Closing the
+    browser tab does not stop the run either.
+  - **A killed process** (`request_terminate_timeout`, out of memory, FPM restart) leaves the row "in progress", which
+    after 120 s is read as uncertain ("Check in Polkurier"). The run lock expires after `time_budget + 180 s` only in
+    stores that expire keys (Redis, DBAL, Memcached); a file lock (`flock`) and a semaphore are released together
+    with the process.
+- The review page builds the draft of every shipment: with 50 shipments that is a few hundred SQL queries, a few
+  seconds. "Ship selected" builds the review only for the ticked rows: with 2 of 10 ticked, 58 queries instead of 82.
+- An order whose submission threw an unexpected exception is shown as uncertain ("Check in Polkurier"), not as
+  skipped: the exception may have happened after a successful `create_order`. The run stops, as with any uncertain
+  outcome.
 
 Removing the bulk action from the order list — a grid mutator as in "Quick action on the order list"
 (`removeAction(OrderListShipmentActionMutator::BULK_ACTION, 'bulk')`); from the shipments list — a mutator of the grid
@@ -903,8 +963,12 @@ on production check, in order:
    (`points_map.*.script` and `stylesheet` as a path on the shop host), remembering to update them.
 10. **Address on the label.** On the label of the first order of each carrier, check the street with the house and flat
     number (the plugin sends separate `street`, `housenumber` and `flatnumber` fields; how each carrier composes them
-    is not confirmed).
-11. **Final check.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=CODE`
+    is not confirmed). With the first order also download the protocol (**Download protocol (PDF)**) and check that it
+    lists that order (the `get_protocol` contract is confirmed on the sandbox).
+11. **Outbound traffic.** The server must be able to reach the API host of the channel's profile (HTTPS) and — for the notice
+    about a newer plugin release — `repo.packagist.org:443`; if the outbound firewall does not allow it, set
+    `update_check.enabled: false` ([Installation settings](#installation-settings)).
+12. **Final check.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=CODE`
     for every channel, and a first order on the sandbox account before switching to production.
 
 ## Diagnostics
@@ -927,7 +991,7 @@ Run the commands as the application user (like `www-data`); messages and logs ar
 | Command | Purpose |
 |---|---|
 | `polkurier:shipments:sync-statuses` | checking order statuses from cron (options and exit codes: [Automatic order status checks](#automatic-order-status-checks)) |
-| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty), the payment methods marked as cash on delivery in each channel (`cod.<CHANNEL>`, a warning when there are none) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors; with `--fail-on-warning` also on warnings (an "unknown" result does not count). On a fresh installation, before the first `sync-statuses` run, the status sync check is a warning; a status sync backlog (`status_sync.backlog`, see "Capacity") is also a warning. The `plugin.version` check reports the installed and the latest known version from the cache (no network traffic) and is always OK, so it never breaks `--fail-on-warning` |
+| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty), the payment methods marked as cash on delivery in each channel (`cod.<CHANNEL>`, a warning when there are none) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors; with `--fail-on-warning` also on warnings (an "unknown" result does not count). On a fresh installation, before the first `sync-statuses` run, the status sync check is a warning; a status sync backlog (`status_sync.backlog`, see "Capacity") is also a warning. The `bulk.request_time` check reports the longest time of a bulk send request and reminds about the proxy and PHP-FPM limits; it warns only in a web request, when `max_execution_time` is above zero, lower than that time and cannot be raised. The `plugin.version` check reports the installed and the latest known version from the cache (no network traffic) and is always OK, so it never breaks `--fail-on-warning` |
 | `polkurier:connection:test --channel=CODE [--environment=sandbox\|production]` | a connection test of the channel's saved profile (`heartbeat`, `test_auth_api` — read-only); without `--environment` the channel's active environment. On the `mock` transport the result is marked as a simulation. Exit code `0` (success), `1` (test failed), `2` (invalid options, unknown channel or a channel without Polkurier settings) |
 | `polkurier:retention:purge [--days=N] [--dry-run]` | retention of recipient data and read attempts (see [Data retention](#data-retention)) |
 | `polkurier:encryption:rotate-key --new-key=PATH [--dry-run]` | re-encrypting the tokens with a new key (see [Encryption key and rotation](#encryption-key-and-rotation)) |
@@ -984,7 +1048,7 @@ write no row). `polkurier:retention:purge` removes them after the retention peri
 - **clears the overridden recipient address and the recipient fingerprint of a draft** not changed for more than N days
   (counted from the last save); the draft, parcels, sender, description and pickup point stay, and the draft page shows
   the address of the order again;
-- **deletes** read attempts (`status_sync`, `get_orders`, `get_label`) older than N days, except attempts of orders
+- **deletes** read attempts (`status_sync`, `get_orders`, `get_label`, `get_protocol`) older than N days, except attempts of orders
   that are still open;
 - **never touches** the attempts `create`, `cancel`, `release` and `resolve`, shipments in the sending, uncertain,
   cancelling or uncertain-cancelling state, or the content description and the additional carrier fields.
@@ -1000,8 +1064,14 @@ in the `polkurier` channel log), `2` (invalid `--days`). An example of a once-a-
 30 3 * * * www-data cd /var/www/shop && php bin/console polkurier:retention:purge --no-interaction --env=prod
 ```
 
-A Sylius shipment that has a Polkurier row (also a draft) cannot be deleted (the `RESTRICT` foreign key) — this is a deliberate
-protection of the order history.
+Deleting a Sylius shipment through Doctrine (also together with its order) deletes its Polkurier draft in the same
+transaction when it is the shipment's only row in `polkurier_shipment`, is in the `draft` state and has no attempt in
+`polkurier_shipment_attempt`. A shipment with an order trace (a submission attempt, an order created, cancelled or
+detached) still cannot be deleted (the `RESTRICT` foreign key) — this is a deliberate protection of the order history;
+those rows go only through retention. Raw SQL bypasses this: before `DELETE FROM sylius_shipment`, delete the draft
+itself, e.g. `DELETE FROM polkurier_shipment WHERE shipment_id = :id AND state = 'draft' AND NOT EXISTS (SELECT 1 FROM
+polkurier_shipment_attempt a WHERE a.shipment_id = :id)`, after checking that the shipment has only that one row in
+`polkurier_shipment`.
 
 ### Encryption key and rotation
 
@@ -1037,7 +1107,9 @@ version, new features in minor versions, fixes in patch releases. Steps after an
 [`UPGRADE.md`](UPGRADE.md) (in Polish).
 
 **Supported environment (1.x):** PHP ^8.4, Sylius ^2.3, a MySQL or MariaDB database. PostgreSQL and other platforms are not
-supported — the plugin migrations abort with a message instead of being silently skipped.
+supported — the plugin migrations abort with a message instead of being silently skipped. The Sylius schema must use the
+standard table names (`sylius_*`): the plugin migrations create foreign keys to those tables (among others `sylius_channel`,
+`sylius_shipment`, `sylius_shipping_method`), and the adapters query them by name.
 
 **The plugin's public API in 1.x**, covered by the SemVer guarantee:
 
@@ -1049,8 +1121,19 @@ supported — the plugin migrations abort with a message instead of being silent
 
 **Outside the guarantee:** the plugin's PHP classes are internal and may change even in a patch or minor version. The ports
 of the application layer (`Polkurier\SyliusPlugin\Application\Port`) are experimental extension points: you can
-implement them, but their signatures may change in a minor version, which will be described in `CHANGELOG.md`.
+implement them, but their signatures may change in a minor version, which will be described in `CHANGELOG.md`. The types that appear in the signatures of these ports (query and result
+objects) follow the same policy as the ports themselves.
 The text of messages in the panel, in logs and in command output is not part of the API.
+
+**Order events (experimental).** After an order is created, cancelled or detached and after its status changes, the
+plugin publishes objects from `Polkurier\SyliusPlugin\Application\Port\Event` through the Symfony event dispatcher:
+`ShipmentCreated`, `ShipmentCancelled`, `ShipmentDetached` and `ShipmentStatusChanged` (subscribe by class, e.g.
+`#[AsEventListener(event: ShipmentCreated::class)]`). They carry only identifiers and codes, no personal data; read
+the Sylius order number through `shipmentId`. An event is published after the write and after the shipment lock is
+released, synchronously and at most once: a crash between the write and the publication loses it, so an integration
+that needs certainty should reconcile with the database. A listener exception is caught and logged (the exception
+class only) and does not undo the operation. Listeners also run in the cron commands and in bulk shipping — keep them
+fast or hand the work to your own queue. The events follow the same policy as the ports.
 
 **Admin panel permissions.** The plugin requires the `ROLE_ADMINISTRATION_ACCESS` role (access to the Sylius panel) and stops its
 checks there: every panel administrator can perform all plugin actions — change Polkurier accounts and tokens, create
@@ -1091,6 +1174,27 @@ Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Both files are written
    checking `SHOW TABLES LIKE 'polkurier\_%'`. The encryption key file is shared with Sylius payments —
    do not delete it.
 
+## After restoring the database from a backup
+
+A restored database also rolls back the `polkurier_*` tables, while the orders created in Polkurier since the backup stay in
+Polkurier. The plugin matches them with the database only through the `external_order_id` stored in the shipment row
+([Working with shipments](#working-with-shipments), step 8): an order without a row in the restored database is unknown to it
+and **will not be linked automatically**. Proceed in this order:
+
+1. Disable the crons with `polkurier:shipments:sync-statuses` and `polkurier:retention:purge` and any Scheduler task, and set
+   `polkurier_sylius.order_submission.enabled: false` (clear the cache), so that no action creates an order on outdated
+   data.
+2. In the Polkurier panel review the orders created since the backup was taken and compare them with the shipments in
+   **Polkurier → Polkurier shipments**. An order that is not on the list has to be handled in the Polkurier panel; the plugin will not
+   recreate it or attach it to a Sylius order.
+3. Resolve shipments restored in the state **Sending** or **Unknown** with **Check in Polkurier** (step 8). A shipment
+   restored as a **Draft** whose order was created after the backup does not know about it: creating it again would
+   produce a duplicate, paid order, so check it in the Polkurier panel first.
+4. Only after the comparison switch `order_submission.enabled` and the crons back on. The statuses of the restored
+   orders are refreshed by the regular `polkurier:shipments:sync-statuses` run. A similar situation (returning to a database
+   backup while orders were created in the meantime) is described in the section "Wycofanie aktualizacji" of
+   [`UPGRADE.md`](UPGRADE.md) (in Polish).
+
 ## Troubleshooting
 
 | Symptom | Cause and action |
@@ -1098,6 +1202,7 @@ Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Both files are written
 | The order status card warns that no run has finished for 3 hours; statuses do not change | The cron is not running (or runs as the wrong user / in the wrong environment). Run `bin/console polkurier:shipments:sync-statuses --dry-run` by hand, check the cron entry and `status_sync.enabled` |
 | Statuses stop refreshing, the log shows a 429 response or a paused host | The API limit circuit breaker pauses the host for at least 60 s (up to 15 min on consecutive refusals) for all channels of the shop; the Polkurier limit is counted per IP address. Wait; reduce `status_sync.requests_per_minute` if the same IP address serves other systems |
 | The service list in the mapping is empty or "not verified" after clearing the cache | The fetched carrier lists live in the `carrier_catalog.cache_pool` pool (`cache.app` by default), which disappears with the application cache. Click **Fetch services** again; on production point to a durable, shared pool (e.g. Redis) |
+| An entry of `polkurier_status_email` stays in the state `sending` | The process was interrupted between the reservation and recording the result; a `sending` entry is not retried any more, so the e-mail for that status will not go out (the plugin prefers no notification to a duplicate). To inspect: `SELECT id, external_order_id, status_code, attempts, created_at FROM polkurier_status_email WHERE state = 'sending' ORDER BY created_at;`. Do not change the state by hand unless you are sure the e-mail was not sent: changing it to `failed` allows it to be sent again and the customer may receive a duplicate. Entries older than 90 days are deleted by the sync run itself |
 | The connection test is always "success", but nothing reaches Polkurier | The `mock` transport (the default) — results are simulated. Set `polkurier_sylius.transport: http` and clear the cache |
 | Saving a token in the panel ends with an encryption error | The key file is missing or unreadable (`polkurier_sylius.encryption.key_path`, by default `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`) or the `sodium` extension is missing. Generate a key: `bin/console sylius:payment:generate-key`; check the read permissions for the application user |
 | Saved tokens cannot be read after a server or key change | A different key was used than the one used when saving. Restore the original key file from the backup or type the tokens again |

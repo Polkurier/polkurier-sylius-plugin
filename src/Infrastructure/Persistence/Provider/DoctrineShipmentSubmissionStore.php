@@ -6,12 +6,10 @@ namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
-use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\RefusalReason;
 use Polkurier\SyliusPlugin\Application\BankAccountVerification\BankAccountSignal;
-use Polkurier\SyliusPlugin\Application\BankAccountVerification\BankAccountSignalKind;
 use Polkurier\SyliusPlugin\Application\BankAccountVerification\BankAccountVerificationAttempt;
 use Polkurier\SyliusPlugin\Application\Cancellation\CancellationChoice;
 use Polkurier\SyliusPlugin\Application\Cancellation\CancellationClaim;
@@ -27,7 +25,6 @@ use Polkurier\SyliusPlugin\Application\Port\ShipmentLabelStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentStatusStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
 use Polkurier\SyliusPlugin\Application\Port\StatusSyncBacklogReader;
-use Polkurier\SyliusPlugin\Application\Status\DueStatusCheck;
 use Polkurier\SyliusPlugin\Application\Status\ShipmentStatusSnapshot;
 use Polkurier\SyliusPlugin\Application\Status\StatusCheckFailure;
 use Polkurier\SyliusPlugin\Application\Status\StatusObservation;
@@ -54,6 +51,13 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentIn
  * ShipmentSubmissionStore and ShipmentCancellationStore over `polkurier_shipment` and
  * `polkurier_shipment_attempt` (ADR-0013, R6 and R6b).
  *
+ * Facade (REF-02): the one service `polkurier_sylius.shipment_submission_store` behind every port listed above. It
+ * keeps the lifecycle of the shipment row (claim, settle, reconciliation, release, detach, cancellation, reads) and
+ * delegates the rest to parts it creates on its own connection: DoctrineShipmentStatusStore (ShipmentStatusStore,
+ * StatusSyncBacklogReader), DoctrineShipmentLabelStore (ShipmentLabelStore) and DoctrineBankAccountVerificationStore
+ * (BankAccountVerificationStore). Every attempt row, its own and theirs, is inserted by ShipmentAttemptWriter, every
+ * write runs through SubmissionTransaction and the column values are read and written with RowValue.
+ *
  * Infrastructure adapter of the `create_order` intent record. Like DoctrineShipmentDraftStore it uses
  * conditional SQL on the DBAL connection instead of an ORM flush, so a lost race never closes the
  * EntityManager: the database is the arbiter of "one active attempt per shipment" through the unique
@@ -79,10 +83,9 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentIn
  * it) is reported by lookup() as blocked, and such an attempt is skipped by attemptsOf() (lastAttempt() returns
  * null for it), instead of failing the page. A blocked row cannot allow a second order: claim() still hits the unique active row.
  *
- * Status snapshot (R8, ADR-0016): ShipmentStatusStore writes the status columns of the `created` row of one order
- * (slot or detached) with one conditional UPDATE that leaves `version` and `updated_at` alone, so a status write between loading the page
- * and "Cancel" is no conflict. markCreated() and markReconciled() schedule the first check; a return to draft
- * clears the columns and a history row keeps the last status without a next check.
+ * Status snapshot (R8, ADR-0016): DoctrineShipmentStatusStore writes the status columns of the `created` row of one
+ * order (slot or detached) without touching `version` and `updated_at`. markCreated() and markReconciled() schedule the
+ * first check; a return to draft clears the columns and a history row keeps the last status without a next check.
  *
  * Detached orders (ADR-0024): a shipment may hold, besides its active row (the slot), inactive rows of earlier orders
  * that are still live (`created`, `cancelling`, `cancel_unknown`). Every write on one order (cancellation, status,
@@ -95,8 +98,8 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentIn
  * with its frozen request and next status check into a new inactive row, returns the slot to `draft` and re-points the
  * order's attempts, sharing that move with the cancellation (splitOffSlotOrder()); a `detach` attempt row is the audit.
  *
- * Payout account verification (W3, ADR-0021): BankAccountVerificationStore reads the latest bank-account refusal of
- * `create_order` or successful verification from the attempt rows and records each verification call as a
+ * Payout account verification (W3, ADR-0021): DoctrineBankAccountVerificationStore reads the latest bank-account
+ * refusal of `create_order` or successful verification from the attempt rows and records each verification call as a
  * `verify_bank_account` row (unique_marker NULL), so no table of its own is needed.
  *
  * @internal
@@ -106,8 +109,6 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
     private const TABLE = 'polkurier_shipment';
 
     private const ATTEMPTS = 'polkurier_shipment_attempt';
-
-    private const DATE_FORMAT = 'Y-m-d H:i:s';
 
     /** Columns written by claim() and cleared by returnToDraft() and release(). */
     private const SUBMISSION_COLUMNS = [
@@ -167,8 +168,29 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         PolkurierShipmentInterface::STATE_CANCEL_UNKNOWN,
     ];
 
+    private readonly SubmissionTransaction $transaction;
+
+    private readonly ShipmentAttemptWriter $attempts;
+
+    private readonly DoctrineShipmentStatusStore $statuses;
+
+    private readonly DoctrineShipmentLabelStore $labels;
+
+    private readonly DoctrineBankAccountVerificationStore $bankAccountVerifications;
+
+    /**
+     * Builds the facade and its collaborators on the one connection, so every write of the facade and of the parts it
+     * delegates to shares the same transaction (a savepoint when nested).
+     *
+     * @param Connection $connection the DBAL connection of the shop's database
+     */
     public function __construct(private readonly Connection $connection)
     {
+        $this->transaction = new SubmissionTransaction($connection);
+        $this->attempts = new ShipmentAttemptWriter($connection);
+        $this->statuses = new DoctrineShipmentStatusStore($connection, $this->transaction, $this->attempts);
+        $this->labels = new DoctrineShipmentLabelStore($connection, $this->transaction, $this->attempts);
+        $this->bankAccountVerifications = new DoctrineBankAccountVerificationStore($connection, $this->transaction, $this->attempts);
     }
 
     public function claim(SubmissionClaim $claim): void
@@ -182,33 +204,33 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             'external_order_id' => $claim->identity->orderId,
             'correlation_id' => $claim->correlationId,
             'simulated' => (int) $claim->simulated,
-            'submitted_at' => $claim->now->format(self::DATE_FORMAT),
+            'submitted_at' => $claim->now->format(RowValue::DATE_FORMAT),
             'resolved_at' => null,
             'refusal_text' => null,
         ];
 
         try {
-            $this->transactional(function () use ($claim, $submission): void {
+            $this->transaction->transactional(function () use ($claim, $submission): void {
                 $rowId = null === $claim->expectedVersion
                     ? $this->insertSubmittingRow($claim, $submission)
                     : $this->moveDraftToSubmitting($claim, $submission);
 
-                $this->connection->insert(self::ATTEMPTS, [
-                    'shipment_id' => $claim->shipmentId,
-                    'polkurier_shipment_id' => $rowId,
-                    'operation' => AttemptOperation::CreateOrder->value,
-                    'environment' => $claim->environment->value,
-                    'host' => mb_substr($claim->host, 0, 255),
-                    'external_application_id' => $claim->identity->applicationId,
-                    'external_order_id' => $claim->identity->orderId,
-                    'correlation_id' => $claim->correlationId,
-                    'result' => AttemptResult::Pending->value,
-                    'simulated' => (int) $claim->simulated,
-                    'admin_user_id' => $claim->adminUserId,
-                    'started_at' => $claim->now->format(self::DATE_FORMAT),
-                    'unique_marker' => 1,
-                    'account_key' => $claim->accountKey,
-                ]);
+                $this->attempts->insert(
+                    shipmentId: $claim->shipmentId,
+                    polkurierShipmentId: $rowId,
+                    operation: AttemptOperation::CreateOrder,
+                    environment: $claim->environment->value,
+                    host: mb_substr($claim->host, 0, 255),
+                    externalApplicationId: $claim->identity->applicationId,
+                    externalOrderId: $claim->identity->orderId,
+                    correlationId: $claim->correlationId,
+                    result: AttemptResult::Pending,
+                    simulated: (int) $claim->simulated,
+                    adminUserId: $claim->adminUserId,
+                    startedAt: $claim->now->format(RowValue::DATE_FORMAT),
+                    uniqueMarker: 1,
+                    accountKey: $claim->accountKey,
+                );
             });
         } catch (UniqueConstraintViolationException) {
             throw new SubmissionConflictException('The shipment already has an active order attempt.');
@@ -238,7 +260,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             PolkurierShipmentInterface::STATE_UNKNOWN,
             self::refusalTextColumn($failure),
             AttemptResult::Unknown,
-            self::failureColumns($failure),
+            ShipmentAttemptWriter::failureColumns($failure),
             $now,
         );
     }
@@ -257,7 +279,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             PolkurierShipmentInterface::STATE_DRAFT,
             $cleared,
             $result,
-            self::failureColumns($failure),
+            ShipmentAttemptWriter::failureColumns($failure),
             $now,
         );
     }
@@ -343,7 +365,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             throw new \InvalidArgumentException('A found order is recorded by markReconciled().');
         }
 
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $attempt): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $attempt): void {
             $row = $this->lockAwaitingRow($shipmentId, $externalOrderId, $attempt->finishedAt);
             $this->insertCheck($shipmentId, $externalOrderId, $row, $attempt);
         });
@@ -355,9 +377,9 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             throw new \InvalidArgumentException('Only a Reconciled check marks the order created.');
         }
 
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $order, $attempt): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $order, $attempt): void {
             $row = $this->lockAwaitingRow($shipmentId, $externalOrderId, $attempt->finishedAt);
-            $at = $attempt->finishedAt->format(self::DATE_FORMAT);
+            $at = $attempt->finishedAt->format(RowValue::DATE_FORMAT);
             $this->updateAwaitingRow(
                 $row,
                 PolkurierShipmentInterface::STATE_CREATED,
@@ -371,7 +393,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
 
     public function release(int $shipmentId, string $externalOrderId, ReleaseRecord $release): void
     {
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $release): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $release): void {
             $row = $this->lockAwaitingRow($shipmentId, $externalOrderId, $release->at);
             $create = $this->connection->fetchAssociative(
                 'SELECT environment, host, external_application_id, simulated FROM ' . self::ATTEMPTS
@@ -382,26 +404,24 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 throw new SubmissionConflictException('The order attempt was not recorded for this shipment.');
             }
 
-            $at = $release->at->format(self::DATE_FORMAT);
+            $at = $release->at->format(RowValue::DATE_FORMAT);
             $this->updateAwaitingRow($row, PolkurierShipmentInterface::STATE_DRAFT, array_fill_keys([...self::SUBMISSION_COLUMNS, ...self::ORDER_COLUMNS], null) + self::clearedStatus(), $at);
             $this->finishCreateAttempt($shipmentId, $externalOrderId, AttemptResult::Released, $at);
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $shipmentId,
-                'polkurier_shipment_id' => $row['id'],
-                'operation' => AttemptOperation::Release->value,
-                'environment' => $create['environment'],
-                'host' => $create['host'],
-                'external_application_id' => $create['external_application_id'],
-                'external_order_id' => $externalOrderId,
-                'correlation_id' => $release->correlationId,
-                'result' => $release->basis->result()->value,
-                'simulated' => $create['simulated'],
-                'admin_user_id' => $release->adminUserId,
-                'started_at' => $at,
-                'finished_at' => $at,
-                'unique_marker' => null,
-                'account_key' => null,
-            ]);
+            $this->attempts->insert(
+                shipmentId: $shipmentId,
+                polkurierShipmentId: $row['id'],
+                operation: AttemptOperation::Release,
+                environment: $create['environment'],
+                host: $create['host'],
+                externalApplicationId: $create['external_application_id'],
+                externalOrderId: $externalOrderId,
+                correlationId: $release->correlationId,
+                result: $release->basis->result(),
+                simulated: $create['simulated'],
+                adminUserId: $release->adminUserId,
+                startedAt: $at,
+                finishedAt: $at,
+            );
         });
     }
 
@@ -412,7 +432,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
      */
     public function detach(int $shipmentId, string $externalOrderId, int $expectedVersion, DetachRecord $detach): void
     {
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $expectedVersion, $detach): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $expectedVersion, $detach): void {
             $row = $this->connection->fetchAssociative(
                 'SELECT id, version, active_marker, ' . implode(', ', [...self::SUBMISSION_COLUMNS, ...self::ORDER_COLUMNS, ...self::CANCELLATION_COLUMNS, ...self::STATUS_COLUMNS]) . ' FROM ' . self::TABLE
                 . ' WHERE shipment_id = :shipment AND external_order_id = :external AND active_marker = 1 AND state = :created AND version = :expected'
@@ -437,7 +457,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 throw new SubmissionConflictException('The order attempt was not recorded for this shipment.');
             }
 
-            $at = $detach->at->format(self::DATE_FORMAT);
+            $at = $detach->at->format(RowValue::DATE_FORMAT);
             $copyId = $this->splitOffSlotOrder(
                 $shipmentId,
                 $externalOrderId,
@@ -447,23 +467,21 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 array_fill_keys(self::DETACH_CLEARED_DRAFT_COLUMNS, null),
                 ['cancel_requested_at' => null, 'cancelled_at' => null],
             );
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $shipmentId,
-                'polkurier_shipment_id' => $copyId,
-                'operation' => AttemptOperation::Detach->value,
-                'environment' => $create['environment'],
-                'host' => $create['host'],
-                'external_application_id' => $create['external_application_id'],
-                'external_order_id' => $externalOrderId,
-                'correlation_id' => $detach->correlationId,
-                'result' => AttemptResult::Detached->value,
-                'simulated' => $create['simulated'],
-                'admin_user_id' => $detach->adminUserId,
-                'started_at' => $at,
-                'finished_at' => $at,
-                'unique_marker' => null,
-                'account_key' => null,
-            ]);
+            $this->attempts->insert(
+                shipmentId: $shipmentId,
+                polkurierShipmentId: $copyId,
+                operation: AttemptOperation::Detach,
+                environment: $create['environment'],
+                host: $create['host'],
+                externalApplicationId: $create['external_application_id'],
+                externalOrderId: $externalOrderId,
+                correlationId: $detach->correlationId,
+                result: AttemptResult::Detached,
+                simulated: $create['simulated'],
+                adminUserId: $detach->adminUserId,
+                startedAt: $at,
+                finishedAt: $at,
+            );
         });
     }
 
@@ -480,8 +498,8 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
 
     public function begin(CancellationClaim $claim): void
     {
-        $this->guarded(function () use ($claim): void {
-            $at = $claim->now->format(self::DATE_FORMAT);
+        $this->transaction->guarded(function () use ($claim): void {
+            $at = $claim->now->format(RowValue::DATE_FORMAT);
             $updated = $this->connection->executeStatement(
                 'UPDATE ' . self::TABLE . ' SET state = :new_state, version = version + 1, updated_at = :at, cancel_requested_at = :at'
                 . ' WHERE shipment_id = :shipment AND state = :created AND external_order_id = :external AND version = :expected',
@@ -506,30 +524,29 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 throw new SubmissionConflictException('The shipment order changed since it was loaded.');
             }
 
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $claim->shipmentId,
-                'polkurier_shipment_id' => self::integer($row['id']),
-                'operation' => AttemptOperation::CancelOrder->value,
-                'environment' => $claim->environment->value,
-                'host' => mb_substr($claim->host, 0, 255),
-                'external_application_id' => self::text($row['external_application_id']),
-                'external_order_id' => $claim->externalOrderId,
-                'correlation_id' => $claim->correlationId,
-                'result' => AttemptResult::Pending->value,
-                'simulated' => (int) $claim->simulated,
-                'admin_user_id' => $claim->adminUserId,
-                'started_at' => $at,
-                'unique_marker' => null,
-                'account_key' => $claim->accountKey,
-            ]);
+            $this->attempts->insert(
+                shipmentId: $claim->shipmentId,
+                polkurierShipmentId: RowValue::integer($row['id']),
+                operation: AttemptOperation::CancelOrder,
+                environment: $claim->environment->value,
+                host: mb_substr($claim->host, 0, 255),
+                externalApplicationId: RowValue::text($row['external_application_id']),
+                externalOrderId: $claim->externalOrderId,
+                correlationId: $claim->correlationId,
+                result: AttemptResult::Pending,
+                simulated: (int) $claim->simulated,
+                adminUserId: $claim->adminUserId,
+                startedAt: $at,
+                accountKey: $claim->accountKey,
+            );
         });
     }
 
     public function settleCancelled(int $shipmentId, string $externalOrderId, \DateTimeImmutable $now): void
     {
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $now): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $now): void {
             $row = $this->lockCancellationRow($shipmentId, $externalOrderId, null);
-            $at = $now->format(self::DATE_FORMAT);
+            $at = $now->format(RowValue::DATE_FORMAT);
             $this->finishAttempt($shipmentId, $externalOrderId, AttemptOperation::CancelOrder, AttemptResult::Cancelled, $at, [], [AttemptResult::Pending]);
             $this->moveToHistory($shipmentId, $externalOrderId, $row, $at);
         });
@@ -537,11 +554,11 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
 
     public function settleUnknown(int $shipmentId, string $externalOrderId, AttemptFailure $failure, \DateTimeImmutable $now): void
     {
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $failure, $now): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $failure, $now): void {
             $row = $this->lockCancellationRow($shipmentId, $externalOrderId, null);
-            $at = $now->format(self::DATE_FORMAT);
+            $at = $now->format(RowValue::DATE_FORMAT);
             $this->updateAwaitingRow(self::lockedRow($row), PolkurierShipmentInterface::STATE_CANCEL_UNKNOWN, [], $at);
-            $this->finishAttempt($shipmentId, $externalOrderId, AttemptOperation::CancelOrder, AttemptResult::Unknown, $at, self::failureColumns($failure), [AttemptResult::Pending]);
+            $this->finishAttempt($shipmentId, $externalOrderId, AttemptOperation::CancelOrder, AttemptResult::Unknown, $at, ShipmentAttemptWriter::failureColumns($failure), [AttemptResult::Pending]);
         });
     }
 
@@ -551,11 +568,11 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             throw new \InvalidArgumentException('Only a not sent or rejected cancellation leaves the order created.');
         }
 
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $result, $failure, $now): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $result, $failure, $now): void {
             $row = $this->lockCancellationRow($shipmentId, $externalOrderId, null);
-            $at = $now->format(self::DATE_FORMAT);
+            $at = $now->format(RowValue::DATE_FORMAT);
             $this->backToCreated($row, $at);
-            $this->finishAttempt($shipmentId, $externalOrderId, AttemptOperation::CancelOrder, $result, $at, self::failureColumns($failure), [AttemptResult::Pending]);
+            $this->finishAttempt($shipmentId, $externalOrderId, AttemptOperation::CancelOrder, $result, $at, ShipmentAttemptWriter::failureColumns($failure), [AttemptResult::Pending]);
         });
     }
 
@@ -565,9 +582,9 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             throw new \InvalidArgumentException('A cancellation check cannot reconcile a create attempt.');
         }
 
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $attempt): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $attempt): void {
             $row = $this->lockCancellationRow($shipmentId, $externalOrderId, $attempt->finishedAt);
-            $at = $attempt->finishedAt->format(self::DATE_FORMAT);
+            $at = $attempt->finishedAt->format(RowValue::DATE_FORMAT);
             $this->insertCheck($shipmentId, $externalOrderId, self::lockedRow($row), $attempt);
 
             if (AttemptResult::FoundCancelled === $attempt->result) {
@@ -582,111 +599,30 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
 
     public function recordLabelFetch(int $shipmentId, string $externalOrderId, LabelFetchAttempt $attempt): void
     {
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $attempt): void {
-            // A locking read sees a concurrent move to history committed: the order is then found on the history row.
-            $row = $this->connection->fetchAssociative(
-                'SELECT id, external_application_id FROM ' . self::TABLE
-                . ' WHERE shipment_id = :shipment AND external_order_id = :external ORDER BY id DESC LIMIT 1 FOR UPDATE',
-                ['shipment' => $shipmentId, 'external' => $externalOrderId],
-            );
-            if (false === $row) {
-                throw new SubmissionConflictException('The shipment has no order with this external_order_id.');
-            }
-
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $shipmentId,
-                'polkurier_shipment_id' => self::integer($row['id']),
-                'operation' => AttemptOperation::GetLabel->value,
-                'environment' => $attempt->environment->value,
-                'host' => mb_substr($attempt->host, 0, 255),
-                'external_application_id' => self::text($row['external_application_id']),
-                'external_order_id' => $externalOrderId,
-                'correlation_id' => $attempt->correlationId,
-                'result' => $attempt->result->value,
-                'simulated' => (int) $attempt->simulated,
-                'admin_user_id' => $attempt->adminUserId,
-                'started_at' => $attempt->startedAt->format(self::DATE_FORMAT),
-                'finished_at' => $attempt->finishedAt->format(self::DATE_FORMAT),
-                'unique_marker' => null,
-                'account_key' => $attempt->accountKey,
-            ] + (null === $attempt->failure ? [] : self::failureColumns($attempt->failure)));
-        });
+        $this->labels->recordLabelFetch($shipmentId, $externalOrderId, $attempt);
     }
 
     /**
-     * Reads the latest settled `create_order` attempt or successful verification of the shipment with one indexed
-     * SELECT; a pending `create_order` and a failed verification are not candidates.
+     * Delegates to DoctrineBankAccountVerificationStore::latestSignal().
      */
     public function latestSignal(int $shipmentId): ?BankAccountSignal
     {
-        $row = $this->connection->fetchAssociative(
-            'SELECT operation, api_error_code, account_key, started_at, finished_at FROM ' . self::ATTEMPTS
-            . ' WHERE shipment_id = :shipment AND ((operation = :create AND result <> :pending) OR (operation = :verify AND result = :verified))'
-            . ' ORDER BY started_at DESC, id DESC LIMIT 1',
-            [
-                'shipment' => $shipmentId,
-                'create' => AttemptOperation::CreateOrder->value,
-                'pending' => AttemptResult::Pending->value,
-                'verify' => AttemptOperation::VerifyBankAccount->value,
-                'verified' => AttemptResult::Verified->value,
-            ],
-        );
-        if (false === $row) {
-            return null;
-        }
-
-        $kind = AttemptOperation::VerifyBankAccount->value === $row['operation']
-            ? BankAccountSignalKind::Verified
-            : (is_string($row['api_error_code']) ? BankAccountSignalKind::tryFrom($row['api_error_code']) : null);
-        $at = self::date($row['finished_at']) ?? self::date($row['started_at']);
-        if (null === $kind || null === $at) {
-            return null;
-        }
-
-        return new BankAccountSignal($kind, is_string($row['account_key']) ? $row['account_key'] : null, $at);
+        return $this->bankAccountVerifications->latestSignal($shipmentId);
     }
 
     /**
-     * Records one verification call as a `verify_bank_account` row that takes the order identity (external ids,
-     * `polkurier_shipment_id`) from the latest `create_order` row of the shipment, the one that was refused.
+     * Delegates to DoctrineBankAccountVerificationStore::record().
      *
      * @throws SubmissionConflictException when the shipment has no `create_order` row or the shipment/admin is gone
      */
     public function record(int $shipmentId, BankAccountVerificationAttempt $attempt): void
     {
-        $this->guarded(function () use ($shipmentId, $attempt): void {
-            $create = $this->connection->fetchAssociative(
-                'SELECT polkurier_shipment_id, external_application_id, external_order_id FROM ' . self::ATTEMPTS
-                . ' WHERE shipment_id = :shipment AND operation = :create ORDER BY id DESC LIMIT 1',
-                ['shipment' => $shipmentId, 'create' => AttemptOperation::CreateOrder->value],
-            );
-            if (false === $create) {
-                throw new SubmissionConflictException('The shipment has no order attempt to verify the account for.');
-            }
-
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $shipmentId,
-                'polkurier_shipment_id' => self::integerOrNull($create['polkurier_shipment_id']),
-                'operation' => AttemptOperation::VerifyBankAccount->value,
-                'environment' => $attempt->environment->value,
-                'host' => mb_substr($attempt->host, 0, 255),
-                'external_application_id' => self::text($create['external_application_id']),
-                'external_order_id' => self::text($create['external_order_id']),
-                'correlation_id' => $attempt->correlationId,
-                'result' => $attempt->result->value,
-                'simulated' => (int) $attempt->simulated,
-                'admin_user_id' => $attempt->adminUserId,
-                'started_at' => $attempt->startedAt->format(self::DATE_FORMAT),
-                'finished_at' => $attempt->finishedAt->format(self::DATE_FORMAT),
-                'unique_marker' => null,
-                'account_key' => $attempt->accountKey,
-            ] + (null === $attempt->failure ? [] : self::failureColumns($attempt->failure)));
-        });
+        $this->bankAccountVerifications->record($shipmentId, $attempt);
     }
 
     public function resolve(int $shipmentId, string $externalOrderId, CancellationResolution $resolution): void
     {
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $resolution): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $resolution): void {
             $row = $this->lockCancellationRow($shipmentId, $externalOrderId, $resolution->at);
             $cancel = $this->connection->fetchAssociative(
                 'SELECT environment, host, external_application_id, simulated FROM ' . self::ATTEMPTS
@@ -697,24 +633,22 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 throw new SubmissionConflictException('The cancellation attempt was not recorded for this shipment.');
             }
 
-            $at = $resolution->at->format(self::DATE_FORMAT);
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $shipmentId,
-                'polkurier_shipment_id' => self::integer($row['id']),
-                'operation' => AttemptOperation::Resolve->value,
-                'environment' => $cancel['environment'],
-                'host' => $cancel['host'],
-                'external_application_id' => $cancel['external_application_id'],
-                'external_order_id' => $externalOrderId,
-                'correlation_id' => $resolution->correlationId,
-                'result' => $resolution->choice->result()->value,
-                'simulated' => $cancel['simulated'],
-                'admin_user_id' => $resolution->adminUserId,
-                'started_at' => $at,
-                'finished_at' => $at,
-                'unique_marker' => null,
-                'account_key' => null,
-            ]);
+            $at = $resolution->at->format(RowValue::DATE_FORMAT);
+            $this->attempts->insert(
+                shipmentId: $shipmentId,
+                polkurierShipmentId: RowValue::integer($row['id']),
+                operation: AttemptOperation::Resolve,
+                environment: $cancel['environment'],
+                host: $cancel['host'],
+                externalApplicationId: $cancel['external_application_id'],
+                externalOrderId: $externalOrderId,
+                correlationId: $resolution->correlationId,
+                result: $resolution->choice->result(),
+                simulated: $cancel['simulated'],
+                adminUserId: $resolution->adminUserId,
+                startedAt: $at,
+                finishedAt: $at,
+            );
 
             $this->finishOpenCancelAttempt($shipmentId, $externalOrderId, $resolution->choice->result(), $at);
             if (CancellationChoice::Cancelled === $resolution->choice) {
@@ -727,7 +661,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
 
     public function acknowledgeRemoteCancellation(int $shipmentId, string $externalOrderId, RemoteCancellationAcknowledgement $acknowledgement): void
     {
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $acknowledgement): void {
+        $this->transaction->guarded(function () use ($shipmentId, $externalOrderId, $acknowledgement): void {
             $row = $this->lockRemotelyCancelledRow($shipmentId, $externalOrderId);
             $create = $this->connection->fetchAssociative(
                 'SELECT environment, host, external_application_id, simulated FROM ' . self::ATTEMPTS
@@ -738,24 +672,22 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 throw new SubmissionConflictException('The order attempt was not recorded for this shipment.');
             }
 
-            $at = $acknowledgement->at->format(self::DATE_FORMAT);
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $shipmentId,
-                'polkurier_shipment_id' => self::integer($row['id']),
-                'operation' => AttemptOperation::Resolve->value,
-                'environment' => $create['environment'],
-                'host' => $create['host'],
-                'external_application_id' => $create['external_application_id'],
-                'external_order_id' => $externalOrderId,
-                'correlation_id' => $acknowledgement->correlationId,
-                'result' => AttemptResult::Cancelled->value,
-                'simulated' => $create['simulated'],
-                'admin_user_id' => $acknowledgement->adminUserId,
-                'started_at' => $at,
-                'finished_at' => $at,
-                'unique_marker' => null,
-                'account_key' => null,
-            ]);
+            $at = $acknowledgement->at->format(RowValue::DATE_FORMAT);
+            $this->attempts->insert(
+                shipmentId: $shipmentId,
+                polkurierShipmentId: RowValue::integer($row['id']),
+                operation: AttemptOperation::Resolve,
+                environment: $create['environment'],
+                host: $create['host'],
+                externalApplicationId: $create['external_application_id'],
+                externalOrderId: $externalOrderId,
+                correlationId: $acknowledgement->correlationId,
+                result: AttemptResult::Cancelled,
+                simulated: $create['simulated'],
+                adminUserId: $acknowledgement->adminUserId,
+                startedAt: $at,
+                finishedAt: $at,
+            );
 
             $this->moveToHistory($shipmentId, $externalOrderId, $row, $at);
         });
@@ -772,8 +704,8 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         $orders = [];
         foreach ($rows as $row) {
             $environment = is_string($row['environment']) ? ApiEnvironment::tryFrom($row['environment']) : null;
-            $submittedAt = self::date($row['submitted_at']);
-            $cancelledAt = self::date($row['cancelled_at']);
+            $submittedAt = RowValue::date($row['submitted_at']);
+            $cancelledAt = RowValue::date($row['cancelled_at']);
             if (null === $environment || null === $submittedAt || null === $cancelledAt || !is_string($row['order_number'])) {
                 continue;
             }
@@ -782,11 +714,11 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 $row['order_number'],
                 self::decodeWaybills($row['waybills']),
                 $environment,
-                self::text($row['service_code']),
-                1 === self::integerOrNull($row['simulated']),
+                RowValue::text($row['service_code']),
+                1 === RowValue::integerOrNull($row['simulated']),
                 $submittedAt,
                 $cancelledAt,
-                self::integerOrNull($row['gross_price_minor']),
+                RowValue::integerOrNull($row['gross_price_minor']),
             );
         }
 
@@ -795,195 +727,22 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
 
     public function dueForStatusSync(\DateTimeImmutable $now, bool $simulated, int $limit, ?string $channelCode = null, ?ApiEnvironment $environment = null, array $exceptProfiles = []): array
     {
-        [$from, $parameters] = self::dueForStatusSyncFrom($now, $simulated);
-        $sql = 'SELECT p.shipment_id, p.external_order_id, p.environment, p.status_next_check_at, c.code AS channel_code' . $from;
-        if (null !== $channelCode) {
-            $sql .= ' AND c.code = :channel';
-            $parameters['channel'] = $channelCode;
-        }
-        if (null !== $environment) {
-            $sql .= ' AND p.environment = :environment';
-            $parameters['environment'] = $environment->value;
-        }
-        foreach (array_values($exceptProfiles) as $index => [$exceptChannel, $exceptEnvironment]) {
-            $sql .= sprintf(' AND NOT (c.code = :except_channel_%1$d AND p.environment = :except_environment_%1$d)', $index);
-            $parameters['except_channel_' . $index] = $exceptChannel;
-            $parameters['except_environment_' . $index] = $exceptEnvironment->value;
-        }
-
-        $rows = $this->connection->fetchAllAssociative($sql . ' ORDER BY p.status_next_check_at, p.id LIMIT ' . max(1, $limit), $parameters);
-
-        $due = [];
-        foreach ($rows as $row) {
-            $environment = is_string($row['environment']) ? ApiEnvironment::tryFrom($row['environment']) : null;
-            $nextCheckAt = self::date($row['status_next_check_at']);
-            if (null === $environment || null === $nextCheckAt || !is_string($row['external_order_id']) || !is_string($row['channel_code'])) {
-                continue;
-            }
-            $due[] = new DueStatusCheck(self::integer($row['shipment_id']), $row['external_order_id'], $environment, $nextCheckAt, $row['channel_code']);
-        }
-
-        return $due;
+        return $this->statuses->dueForStatusSync($now, $simulated, $limit, $channelCode, $environment, $exceptProfiles);
     }
 
     public function measure(\DateTimeImmutable $now, bool $simulated, int $overdueAfterSeconds): StatusSyncBacklog
     {
-        [$from, $parameters] = self::dueForStatusSyncFrom($now, $simulated);
-        $parameters['overdue_before'] = self::stored($now->modify(sprintf('-%d seconds', $overdueAfterSeconds)));
-
-        $row = $this->connection->fetchAssociative(
-            'SELECT COUNT(*) AS due, SUM(CASE WHEN p.status_next_check_at < :overdue_before THEN 1 ELSE 0 END) AS overdue,'
-            . ' MIN(p.status_next_check_at) AS oldest' . $from,
-            $parameters,
-        );
-        if (false === $row) {
-            return new StatusSyncBacklog(0, 0, null);
-        }
-
-        return new StatusSyncBacklog(self::integerOrNull($row['due']) ?? 0, self::integerOrNull($row['overdue']) ?? 0, self::date($row['oldest']));
-    }
-
-    /**
-     * The FROM, JOIN and WHERE part shared by dueForStatusSync() and measure(), so the backlog counts exactly the rows
-     * the cron would list. The channel comes from the Sylius order of the shipment; a row whose order or channel is
-     * gone is skipped by both.
-     *
-     * @return array{string, array<string, int|string>} the SQL fragment (starting with " FROM") and its parameters
-     */
-    private static function dueForStatusSyncFrom(\DateTimeImmutable $now, bool $simulated): array
-    {
-        return [
-            ' FROM ' . self::TABLE . ' p'
-            . ' INNER JOIN sylius_shipment s ON s.id = p.shipment_id'
-            . ' INNER JOIN sylius_order o ON o.id = s.order_id'
-            . ' INNER JOIN sylius_channel c ON c.id = o.channel_id'
-            . ' WHERE p.status_next_check_at <= :now AND p.state = :created AND p.simulated = :simulated',
-            [
-                'now' => self::stored($now),
-                'created' => PolkurierShipmentInterface::STATE_CREATED,
-                'simulated' => (int) $simulated,
-            ],
-        ];
+        return $this->statuses->measure($now, $simulated, $overdueAfterSeconds);
     }
 
     public function recordStatus(int $shipmentId, string $externalOrderId, StatusObservation $observation, ?\DateTimeImmutable $nextCheckAt, ?StatusRefreshAttempt $audit = null): void
     {
-        $at = self::stored($observation->observedAt);
-        // status_changed_at is assigned first: MySQL evaluates SET from left to right, so it still sees the old code.
-        $assignments = [
-            'status_changed_at = CASE WHEN polkurier_status_code <=> :code THEN status_changed_at ELSE :at END',
-            'polkurier_status_code = :code',
-            'polkurier_status_date = :status_date',
-            'delivered_at = :delivered_at',
-            'status_checked_at = :at',
-            'status_next_check_at = :next',
-            'status_failures = 0',
-            'status_error = NULL',
-        ];
-        $parameters = [
-            'code' => $observation->code,
-            'at' => $at,
-            'status_date' => null === $observation->statusDate ? null : self::stored($observation->statusDate),
-            'delivered_at' => null === $observation->deliveredAt ? null : self::stored($observation->deliveredAt),
-            'next' => null === $nextCheckAt ? null : self::stored($nextCheckAt),
-        ];
-        // R8 S4: waybills, tracking URL and shipment code fill only the fields that are still empty, each on its own.
-        if ([] !== $observation->waybills) {
-            $assignments[] = 'waybills = CASE WHEN waybills IS NULL OR JSON_LENGTH(waybills) = 0 THEN :waybills ELSE waybills END';
-            $parameters['waybills'] = json_encode($observation->waybills, \JSON_THROW_ON_ERROR);
-        }
-        if (null !== $observation->trackingUrl) {
-            $assignments[] = "tracking_url = CASE WHEN tracking_url IS NULL OR tracking_url = '' THEN :tracking_url ELSE tracking_url END";
-            $parameters['tracking_url'] = $observation->trackingUrl;
-        }
-        if (null !== $observation->shipmentCode) {
-            $assignments[] = "shipment_code = CASE WHEN shipment_code IS NULL OR shipment_code = '' THEN :shipment_code ELSE shipment_code END";
-            $parameters['shipment_code'] = $observation->shipmentCode;
-        }
-
-        $this->updateStatus($shipmentId, $externalOrderId, $assignments, $parameters, $audit);
+        $this->statuses->recordStatus($shipmentId, $externalOrderId, $observation, $nextCheckAt, $audit);
     }
 
     public function recordStatusFailure(int $shipmentId, string $externalOrderId, StatusCheckFailure $failure, ?\DateTimeImmutable $nextCheckAt, ?StatusRefreshAttempt $audit = null): void
     {
-        $this->updateStatus($shipmentId, $externalOrderId, [
-            'status_failures = LEAST(status_failures + 1, 32767)',
-            'status_error = :error',
-            'status_next_check_at = :next',
-        ], [
-            'error' => $failure->value,
-            'next' => null === $nextCheckAt ? null : self::stored($nextCheckAt),
-        ], $audit);
-    }
-
-    /**
-     * One conditional UPDATE of the status columns of the `created` row of that order (slot or detached); `version` and
-     * `updated_at` stay. Without an audit that is the whole write. A manual refresh passes its audit: the row is then
-     * locked first and the UPDATE and the `status_sync` attempt row share one transaction, so the 60 s rule sees
-     * exactly the refreshes whose snapshot was stored.
-     *
-     * @param list<string>                $assignments
-     * @param array<string, string|null> $parameters
-     *
-     * @throws SubmissionConflictException when the row is not `created` with that order
-     */
-    private function updateStatus(int $shipmentId, string $externalOrderId, array $assignments, array $parameters, ?StatusRefreshAttempt $audit): void
-    {
-        if (null === $audit) {
-            $this->updateStatusRow($shipmentId, $externalOrderId, $assignments, $parameters);
-
-            return;
-        }
-
-        $this->guarded(function () use ($shipmentId, $externalOrderId, $assignments, $parameters, $audit): void {
-            $row = $this->connection->fetchAssociative(
-                'SELECT id, external_application_id FROM ' . self::TABLE
-                . ' WHERE shipment_id = :shipment AND state = :created AND external_order_id = :external FOR UPDATE',
-                ['shipment' => $shipmentId, 'created' => PolkurierShipmentInterface::STATE_CREATED, 'external' => $externalOrderId],
-            );
-            if (false === $row) {
-                throw new SubmissionConflictException('The shipment has no created order with this external_order_id.');
-            }
-
-            $this->updateStatusRow($shipmentId, $externalOrderId, $assignments, $parameters);
-            $this->connection->insert(self::ATTEMPTS, [
-                'shipment_id' => $shipmentId,
-                'polkurier_shipment_id' => self::integer($row['id']),
-                'operation' => AttemptOperation::StatusSync->value,
-                'environment' => $audit->environment->value,
-                'host' => mb_substr($audit->host, 0, 255),
-                'external_application_id' => self::text($row['external_application_id']),
-                'external_order_id' => $externalOrderId,
-                'correlation_id' => $audit->correlationId,
-                'result' => $audit->result->value,
-                'simulated' => (int) $audit->simulated,
-                'admin_user_id' => $audit->adminUserId,
-                'started_at' => $audit->startedAt->format(self::DATE_FORMAT),
-                'finished_at' => $audit->finishedAt->format(self::DATE_FORMAT),
-                'unique_marker' => null,
-                'account_key' => $audit->accountKey,
-            ] + (null === $audit->failure ? [] : self::failureColumns($audit->failure)));
-        });
-    }
-
-    /**
-     * The conditional UPDATE itself. MySQL reports changed rows, not matched ones, so a write that changes nothing is
-     * told apart from a missing row by a second read.
-     *
-     * @param list<string>                $assignments
-     * @param array<string, string|null> $parameters
-     *
-     * @throws SubmissionConflictException when the row is not `created` with that order
-     */
-    private function updateStatusRow(int $shipmentId, string $externalOrderId, array $assignments, array $parameters): void
-    {
-        $guard = ' WHERE shipment_id = :shipment AND state = :created AND external_order_id = :external';
-        $keys = ['shipment' => $shipmentId, 'created' => PolkurierShipmentInterface::STATE_CREATED, 'external' => $externalOrderId];
-
-        $updated = $this->connection->executeStatement('UPDATE ' . self::TABLE . ' SET ' . implode(', ', $assignments) . $guard, $parameters + $keys);
-        if (0 === $updated && false === $this->connection->fetchOne('SELECT 1 FROM ' . self::TABLE . $guard, $keys)) {
-            throw new SubmissionConflictException('The shipment has no created order with this external_order_id.');
-        }
+        $this->statuses->recordStatusFailure($shipmentId, $externalOrderId, $failure, $nextCheckAt, $audit);
     }
 
     /**
@@ -999,7 +758,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             'state' => PolkurierShipmentInterface::STATE_SUBMITTING,
             'active_marker' => 1,
             'version' => 1,
-            'created_at' => $claim->now->format(self::DATE_FORMAT),
+            'created_at' => $claim->now->format(RowValue::DATE_FORMAT),
         ]);
 
         return (int) $this->connection->lastInsertId();
@@ -1015,7 +774,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         $assignments = ['state = :new_state', 'version = version + 1', 'updated_at = :now'];
         $parameters = [
             'new_state' => PolkurierShipmentInterface::STATE_SUBMITTING,
-            'now' => $claim->now->format(self::DATE_FORMAT),
+            'now' => $claim->now->format(RowValue::DATE_FORMAT),
             'shipment' => $claim->shipmentId,
             'draft' => PolkurierShipmentInterface::STATE_DRAFT,
             'expected' => $claim->expectedVersion,
@@ -1039,7 +798,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             ['shipment' => $claim->shipmentId],
         );
 
-        return self::integer($rowId);
+        return RowValue::integer($rowId);
     }
 
     /**
@@ -1058,10 +817,10 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         array $attemptColumns,
         \DateTimeImmutable $now,
     ): void {
-        $at = $now->format(self::DATE_FORMAT);
+        $at = $now->format(RowValue::DATE_FORMAT);
         $isDraft = PolkurierShipmentInterface::STATE_DRAFT === $newState;
 
-        $this->transactional(function () use ($shipmentId, $externalOrderId, $newState, $rowColumns, $result, $attemptColumns, $at, $isDraft): void {
+        $this->transaction->transactional(function () use ($shipmentId, $externalOrderId, $newState, $rowColumns, $result, $attemptColumns, $at, $isDraft): void {
             $assignments = ['state = :new_state', 'version = version + 1', 'updated_at = :at'];
             $parameters = [
                 'new_state' => $newState,
@@ -1112,41 +871,6 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
     }
 
     /**
-     * Runs one write of a reconciliation or release in a transaction and turns a vanished shipment or admin
-     * user (foreign key), a deadlock or a lock wait timeout into a conflict, as claim() does.
-     *
-     * @param \Closure(): void $write
-     */
-    private function guarded(\Closure $write): void
-    {
-        try {
-            $this->transactional($write);
-        } catch (ForeignKeyConstraintViolationException) {
-            throw new SubmissionConflictException('The shipment or the admin user no longer exists.');
-        }
-    }
-
-    /**
-     * Runs a write in a transaction and turns a deadlock or a lock wait timeout (DBAL RetryableException) into a
-     * conflict: the transaction was rolled back because another write holds the rows, so the caller reports
-     * "busy, try again" instead of failing. Nothing is retried here, least of all a `create_order` settle. The DBAL
-     * exception is not chained: its message may quote the bound values.
-     *
-     * @param \Closure(): void $write
-     *
-     * @throws SubmissionConflictException on a deadlock or a lock wait timeout
-     * @throws \Throwable                   any other failure of the write, unchanged
-     */
-    private function transactional(\Closure $write): void
-    {
-        try {
-            $this->connection->transactional($write);
-        } catch (RetryableException) {
-            throw new SubmissionConflictException('The shipment is being written by another request.');
-        }
-    }
-
-    /**
      * Locks the active row a check or a release may act on: `unknown`, or `submitting` claimed at least
      * ShipmentRecord::STALE_AFTER_SECONDS before $now, with that external_order_id. Holding the row lock until
      * commit serialises a concurrent check, release or settle of the same attempt.
@@ -1166,7 +890,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
                 'external' => $externalOrderId,
                 'unknown' => PolkurierShipmentInterface::STATE_UNKNOWN,
                 'submitting' => PolkurierShipmentInterface::STATE_SUBMITTING,
-                'stale_before' => $now->modify(sprintf('-%d seconds', ShipmentRecord::STALE_AFTER_SECONDS))->format(self::DATE_FORMAT),
+                'stale_before' => $now->modify(sprintf('-%d seconds', ShipmentRecord::STALE_AFTER_SECONDS))->format(RowValue::DATE_FORMAT),
             ],
         );
         if (false === $row) {
@@ -1174,9 +898,9 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         }
 
         return [
-            'id' => self::integer($row['id']),
-            'version' => self::integer($row['version']),
-            'external_application_id' => self::text($row['external_application_id']),
+            'id' => RowValue::integer($row['id']),
+            'version' => RowValue::integer($row['version']),
+            'external_application_id' => RowValue::text($row['external_application_id']),
         ];
     }
 
@@ -1271,7 +995,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
 
         $this->connection->executeStatement(
             'UPDATE ' . self::ATTEMPTS . ' SET result = :result, finished_at = :at WHERE id = :id',
-            ['result' => $result->value, 'at' => $at, 'id' => self::integer($newest['id'])],
+            ['result' => $result->value, 'at' => $at, 'id' => RowValue::integer($newest['id'])],
         );
     }
 
@@ -1296,7 +1020,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         } else {
             $guard = '(state = :cancel_unknown OR (state = :cancelling AND (cancel_requested_at IS NULL OR cancel_requested_at <= :stale_before)))';
             $parameters['cancel_unknown'] = PolkurierShipmentInterface::STATE_CANCEL_UNKNOWN;
-            $parameters['stale_before'] = $staleAt->modify(sprintf('-%d seconds', ShipmentRecord::STALE_AFTER_SECONDS))->format(self::DATE_FORMAT);
+            $parameters['stale_before'] = $staleAt->modify(sprintf('-%d seconds', ShipmentRecord::STALE_AFTER_SECONDS))->format(RowValue::DATE_FORMAT);
         }
 
         $row = $this->connection->fetchAssociative(
@@ -1347,9 +1071,9 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
     private static function lockedRow(array $row): array
     {
         return [
-            'id' => self::integer($row['id']),
-            'version' => self::integer($row['version']),
-            'external_application_id' => self::text($row['external_application_id']),
+            'id' => RowValue::integer($row['id']),
+            'version' => RowValue::integer($row['version']),
+            'external_application_id' => RowValue::text($row['external_application_id']),
         ];
     }
 
@@ -1450,23 +1174,23 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
      */
     private function insertCheck(int $shipmentId, string $externalOrderId, array $row, ReconciliationAttempt $attempt): void
     {
-        $this->connection->insert(self::ATTEMPTS, [
-            'shipment_id' => $shipmentId,
-            'polkurier_shipment_id' => $row['id'],
-            'operation' => AttemptOperation::GetOrders->value,
-            'environment' => $attempt->environment->value,
-            'host' => mb_substr($attempt->host, 0, 255),
-            'external_application_id' => $row['external_application_id'],
-            'external_order_id' => $externalOrderId,
-            'correlation_id' => $attempt->correlationId,
-            'result' => $attempt->result->value,
-            'simulated' => (int) $attempt->simulated,
-            'admin_user_id' => $attempt->adminUserId,
-            'started_at' => $attempt->startedAt->format(self::DATE_FORMAT),
-            'finished_at' => $attempt->finishedAt->format(self::DATE_FORMAT),
-            'unique_marker' => null,
-            'account_key' => $attempt->accountKey,
-        ] + (null === $attempt->failure ? [] : self::failureColumns($attempt->failure)));
+        $this->attempts->insert(
+            shipmentId: $shipmentId,
+            polkurierShipmentId: $row['id'],
+            operation: AttemptOperation::GetOrders,
+            environment: $attempt->environment->value,
+            host: mb_substr($attempt->host, 0, 255),
+            externalApplicationId: $row['external_application_id'],
+            externalOrderId: $externalOrderId,
+            correlationId: $attempt->correlationId,
+            result: $attempt->result,
+            simulated: (int) $attempt->simulated,
+            adminUserId: $attempt->adminUserId,
+            startedAt: $attempt->startedAt->format(RowValue::DATE_FORMAT),
+            finishedAt: $attempt->finishedAt->format(RowValue::DATE_FORMAT),
+            accountKey: $attempt->accountKey,
+            failure: $attempt->failure,
+        );
     }
 
     /**
@@ -1495,7 +1219,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
      */
     private static function firstCheck(\DateTimeImmutable $createdAt): array
     {
-        return ['status_next_check_at' => self::stored(StatusPollingPolicy::firstCheckAt($createdAt))];
+        return ['status_next_check_at' => RowValue::stored(StatusPollingPolicy::firstCheckAt($createdAt))];
     }
 
     /**
@@ -1516,15 +1240,15 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
     private static function statusSnapshot(array $row): ShipmentStatusSnapshot
     {
         $code = $row['polkurier_status_code'];
-        $failures = self::integerOrNull($row['status_failures']) ?? 0;
+        $failures = RowValue::integerOrNull($row['status_failures']) ?? 0;
 
         return new ShipmentStatusSnapshot(
             is_string($code) && 1 === preg_match(FoundOrder::STATUS_CODE_PATTERN, $code) ? $code : null,
-            self::date($row['polkurier_status_date']),
-            self::date($row['delivered_at']),
-            self::date($row['status_checked_at']),
-            self::date($row['status_changed_at']),
-            self::date($row['status_next_check_at']),
+            RowValue::date($row['polkurier_status_date']),
+            RowValue::date($row['delivered_at']),
+            RowValue::date($row['status_checked_at']),
+            RowValue::date($row['status_changed_at']),
+            RowValue::date($row['status_next_check_at']),
             max(0, $failures),
             is_string($row['status_error']) ? StatusCheckFailure::tryFrom($row['status_error']) : null,
         );
@@ -1539,7 +1263,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
     private static function shipmentRecord(int $shipmentId, array $row, bool $detached): ?ShipmentRecord
     {
         $environment = is_string($row['environment']) ? ApiEnvironment::tryFrom($row['environment']) : null;
-        $submittedAt = self::date($row['submitted_at']);
+        $submittedAt = RowValue::date($row['submitted_at']);
         $state = $row['state'];
         if (null === $environment || null === $submittedAt || !is_string($state) || !in_array($state, $detached ? self::DETACHED_STATES : self::SLOT_STATES, true)) {
             return null;
@@ -1548,37 +1272,31 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         return new ShipmentRecord(
             $shipmentId,
             $state,
-            self::integer($row['version']),
+            RowValue::integer($row['version']),
             $environment,
-            self::text($row['service_code']),
+            RowValue::text($row['service_code']),
             self::decodeMap($row['request_snapshot']),
-            self::text($row['external_application_id']),
-            self::text($row['external_order_id']),
-            self::text($row['correlation_id']),
-            1 === self::integerOrNull($row['simulated']),
+            RowValue::text($row['external_application_id']),
+            RowValue::text($row['external_order_id']),
+            RowValue::text($row['correlation_id']),
+            1 === RowValue::integerOrNull($row['simulated']),
             $submittedAt,
-            self::date($row['resolved_at']),
+            RowValue::date($row['resolved_at']),
             is_string($row['order_number']) ? $row['order_number'] : null,
             self::decodeWaybills($row['waybills']),
             is_string($row['tracking_url']) && SubmittedOrder::isHttpsUrl($row['tracking_url']) ? $row['tracking_url'] : null,
             is_string($row['shipment_code']) ? $row['shipment_code'] : null,
             is_string($row['consign_id']) ? $row['consign_id'] : null,
-            self::integerOrNull($row['net_price_minor']),
-            self::integerOrNull($row['gross_price_minor']),
-            self::integerOrNull($row['unpaid_amount_minor']),
-            null === $row['is_paid'] ? null : 1 === self::integerOrNull($row['is_paid']),
-            self::date($row['cancel_requested_at']),
+            RowValue::integerOrNull($row['net_price_minor']),
+            RowValue::integerOrNull($row['gross_price_minor']),
+            RowValue::integerOrNull($row['unpaid_amount_minor']),
+            null === $row['is_paid'] ? null : 1 === RowValue::integerOrNull($row['is_paid']),
+            RowValue::date($row['cancel_requested_at']),
             self::statusSnapshot($row),
             $detached,
             is_string($row['request_fingerprint']) ? $row['request_fingerprint'] : null,
             is_string($row['refusal_text']) ? $row['refusal_text'] : null,
         );
-    }
-
-    /** A date as stored: in the application's time zone, as every date the plugin writes (API dates carry their own offset). */
-    private static function stored(\DateTimeImmutable $date): string
-    {
-        return $date->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format(self::DATE_FORMAT);
     }
 
     /**
@@ -1592,7 +1310,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         $operation = is_string($row['operation']) ? AttemptOperation::tryFrom($row['operation']) : null;
         $environment = is_string($row['environment']) ? ApiEnvironment::tryFrom($row['environment']) : null;
         $result = is_string($row['result']) ? AttemptResult::tryFrom($row['result']) : null;
-        $startedAt = self::date($row['started_at']);
+        $startedAt = RowValue::date($row['started_at']);
         if (null === $operation || null === $environment || null === $result || null === $startedAt) {
             return null;
         }
@@ -1600,27 +1318,27 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         $category = is_string($row['error_category']) ? ApiErrorCategory::tryFrom($row['error_category']) : null;
 
         return new AttemptRecord(
-            self::integer($row['id']),
+            RowValue::integer($row['id']),
             $operation,
             $environment,
-            self::text($row['host']),
-            self::text($row['external_application_id']),
-            self::text($row['external_order_id']),
-            self::text($row['correlation_id']),
+            RowValue::text($row['host']),
+            RowValue::text($row['external_application_id']),
+            RowValue::text($row['external_order_id']),
+            RowValue::text($row['correlation_id']),
             $result,
             null === $category ? null : new AttemptFailure(
                 $category,
                 is_string($row['api_error_code']) ? $row['api_error_code'] : null,
-                self::integerOrNull($row['api_status_code']),
+                RowValue::integerOrNull($row['api_status_code']),
                 self::decodeStrings($row['field_paths']),
-                1 === self::integerOrNull($row['request_sent']),
-                1 === self::integerOrNull($row['may_have_been_applied']),
+                1 === RowValue::integerOrNull($row['request_sent']),
+                1 === RowValue::integerOrNull($row['may_have_been_applied']),
                 refusalReason: is_string($row['refusal_reason']) ? RefusalReason::tryFrom($row['refusal_reason']) : null,
             ),
-            1 === self::integerOrNull($row['simulated']),
-            self::integerOrNull($row['admin_user_id']),
+            1 === RowValue::integerOrNull($row['simulated']),
+            RowValue::integerOrNull($row['admin_user_id']),
             $startedAt,
-            self::date($row['finished_at']),
+            RowValue::date($row['finished_at']),
             is_string($row['account_key']) ? $row['account_key'] : null,
         );
     }
@@ -1633,24 +1351,6 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
     private static function refusalTextColumn(AttemptFailure $failure): array
     {
         return ['refusal_text' => null === $failure->refusalText ? null : mb_substr($failure->refusalText, 0, 300)];
-    }
-
-    /**
-     * @return array<string, int|string|null>
-     */
-    private static function failureColumns(AttemptFailure $failure): array
-    {
-        $paths = array_slice($failure->fieldPaths, 0, AttemptFailure::MAX_FIELD_PATHS);
-
-        return [
-            'error_category' => $failure->category->value,
-            'api_error_code' => null === $failure->apiErrorCode ? null : mb_substr($failure->apiErrorCode, 0, 64),
-            'api_status_code' => $failure->apiStatusCode,
-            'refusal_reason' => $failure->refusalReason?->value,
-            'field_paths' => [] === $paths ? null : json_encode($paths, \JSON_THROW_ON_ERROR),
-            'request_sent' => (int) $failure->requestSent,
-            'may_have_been_applied' => (int) $failure->mayHaveBeenApplied,
-        ];
     }
 
     /**
@@ -1707,38 +1407,5 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
         }
 
         return array_values(array_filter($list, is_string(...)));
-    }
-
-    private static function text(mixed $value): string
-    {
-        return is_string($value) ? $value : '';
-    }
-
-    private static function date(mixed $value): ?\DateTimeImmutable
-    {
-        if (!is_string($value)) {
-            return null;
-        }
-
-        try {
-            return new \DateTimeImmutable($value);
-        } catch (\Exception) {
-            return null;
-        }
-    }
-
-    private static function integerOrNull(mixed $value): ?int
-    {
-        return null === $value ? null : self::integer($value);
-    }
-
-    /** A column the schema declares integer, as int whatever the driver returns (int or numeric string). */
-    private static function integer(mixed $value): int
-    {
-        if (!is_numeric($value)) {
-            throw new \UnexpectedValueException('Expected an integer column value.');
-        }
-
-        return (int) $value;
     }
 }

@@ -9,12 +9,12 @@ use Polkurier\SyliusPlugin\Application\Pickup\AvailablePickupWindows;
 use Polkurier\SyliusPlugin\Application\Pickup\FetchPickupWindows;
 use Polkurier\SyliusPlugin\Application\Pickup\PickupWindowsOutcome;
 use Polkurier\SyliusPlugin\Application\Port\Result\PickupWindowsResult;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\FetchPickupWindowsAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentDraftAccess;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\PickupWindowsPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -78,7 +78,7 @@ final class ShipmentDraftPickupComponent
      * a failure shows the presenter's message with its correlation id. The server checks the rules again, so a
      * replayed or late request calls the API only when the windows are still missing and the fetch is allowed.
      *
-     * @param string $token CSRF token issued for this shipment (FetchPickupWindowsAction::CSRF_TOKEN_PREFIX)
+     * @param string $token CSRF token issued for this shipment (CsrfTokenIds::PICKUP_WINDOWS_PREFIX)
      *
      * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException for a non-administrator or an invalid token
      * @throws NotFoundHttpException                                              when the shipment or its channel is unknown
@@ -89,7 +89,7 @@ final class ShipmentDraftPickupComponent
         $this->autoFetch = false;
 
         try {
-            $shipment = $this->access->shipmentForToken((int) $this->shipmentId, $token, FetchPickupWindowsAction::CSRF_TOKEN_PREFIX);
+            $shipment = $this->access->shipmentForToken((int) $this->shipmentId, $token, CsrfTokenIds::PICKUP_WINDOWS_PREFIX);
         } catch (ConflictHttpException) {
             // Submitted since the page was shown: nothing to fetch, the card renders as locked.
             $this->editable = false;
@@ -117,7 +117,7 @@ final class ShipmentDraftPickupComponent
     /**
      * The "Fetch pickup windows" button: like FetchPickupWindowsAction, with the outcome shown in the card.
      *
-     * @param string $token CSRF token issued for this shipment (FetchPickupWindowsAction::CSRF_TOKEN_PREFIX)
+     * @param string $token CSRF token issued for this shipment (CsrfTokenIds::PICKUP_WINDOWS_PREFIX)
      *
      * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException for a non-administrator or an invalid token
      * @throws NotFoundHttpException                                              when the shipment or its channel is unknown
@@ -133,7 +133,7 @@ final class ShipmentDraftPickupComponent
      * The "Fetch pickup windows again" button: asks the API past the cache, so a window the courier closed since can
      * disappear; a failed refresh keeps the cached windows.
      *
-     * @param string $token CSRF token issued for this shipment (FetchPickupWindowsAction::CSRF_TOKEN_PREFIX)
+     * @param string $token CSRF token issued for this shipment (CsrfTokenIds::PICKUP_WINDOWS_PREFIX)
      *
      * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException for a non-administrator or an invalid token
      * @throws NotFoundHttpException                                              when the shipment or its channel is unknown
@@ -167,7 +167,7 @@ final class ShipmentDraftPickupComponent
     private function run(string $token, bool $refresh): void
     {
         $this->autoFetch = false;
-        $shipment = $this->access->shipmentForToken((int) $this->shipmentId, $token, FetchPickupWindowsAction::CSRF_TOKEN_PREFIX);
+        $shipment = $this->access->shipmentForToken((int) $this->shipmentId, $token, CsrfTokenIds::PICKUP_WINDOWS_PREFIX);
         $channelCode = $this->channelCode($shipment);
         $draft = $this->drafts->forShipment($shipment);
         $this->draft = $draft;
@@ -181,7 +181,7 @@ final class ShipmentDraftPickupComponent
     /** CSRF token id of the fetch actions, for the template. */
     public function tokenId(): string
     {
-        return FetchPickupWindowsAction::CSRF_TOKEN_PREFIX . (int) $this->shipmentId;
+        return CsrfTokenIds::PICKUP_WINDOWS_PREFIX . (int) $this->shipmentId;
     }
 
     private function channelCode(ShipmentInterface $shipment): string

@@ -33,7 +33,7 @@ final class ShipmentRequestValidator
 
     private const ADDITIONAL_SERVICE_PATTERN = '/^[A-Z][A-Z0-9_]{0,63}\z/';
 
-    private const POINT_ID_PATTERN = '/^[A-Za-z0-9_-]{1,30}\z/';
+    private const POINT_ID_PATTERN = '/^[A-Za-z0-9_-]{1,' . WireLimits::POINT_ID_MAX_LENGTH . '}\z/';
 
     /** Pickup day as `create_order.pickup.pickupdate` takes it (copy of the Application result pattern). */
     private const PICKUP_DATE_PATTERN = '/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\z/';

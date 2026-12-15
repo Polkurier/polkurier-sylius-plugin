@@ -107,7 +107,13 @@ polkurier_sylius_admin_bulk_shipments_create:
 polkurier_sylius_admin_bulk_shipments_labels:
     path: /%sylius_admin.path_name%/polkurier/bulk/shipments/labels
     methods: [POST]
-    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadLabelBundleAction
+    controller: polkurier_sylius.admin.download_label_bundle
+
+# Combined handover protocol of one account group (R7b-P2, ADR-0033): the same action class as the labels.
+polkurier_sylius_admin_bulk_shipments_protocols:
+    path: /%sylius_admin.path_name%/polkurier/bulk/shipments/protocols
+    methods: [POST]
+    controller: polkurier_sylius.admin.download_protocol_bundle
 
 # Payout account verification of a draft refused with BANK_ACCOUNT_NOT_VERIFIED (ADR-0021 W3): POST actions, GET pages without API calls.
 polkurier_sylius_admin_shipment_bank_verification_start:
@@ -462,6 +468,13 @@ polkurier_sylius_admin_shipment_label:
     path: /%sylius_admin.path_name%/polkurier/shipments/{id}/label
     methods: [POST]
     controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadShipmentLabelAction
+    requirements:
+        id: '\d+'
+
+polkurier_sylius_admin_shipment_protocol:
+    path: /%sylius_admin.path_name%/polkurier/shipments/{id}/protocol
+    methods: [POST]
+    controller: Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadShipmentProtocolAction
     requirements:
         id: '\d+'
 

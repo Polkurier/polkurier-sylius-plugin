@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Grid;
 use Polkurier\SyliusPlugin\Application\BankAccountVerification\VerificationAvailability;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettingsInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ChannelSettingsRepositoryInterface;
+use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\Bundle\GridBundle\Builder\Action\CreateAction;
 use Sylius\Bundle\GridBundle\Builder\Action\DeleteAction;
 use Sylius\Bundle\GridBundle\Builder\Action\UpdateAction;
@@ -25,7 +26,8 @@ use Sylius\Component\Grid\Attribute\AsGrid;
  * Sylius builds the grid on every request, so the verification column is added only while Polkurier reports the
  * verification as active for at least one channel with Polkurier settings (ADR-0022 D4). That costs one query for
  * the channels and at most one `get_system_info` per channel, memoized by VerificationAvailability and shared with
- * the column's cells.
+ * the column's cells. Before the first such live read the session lock is released (ADR-0019 PERF-07), so other admin
+ * requests of the same user do not wait for the API; nothing is cached, the flag is still read on every view.
  *
  * @internal
  */
@@ -38,11 +40,13 @@ final class BankAccountGrid
      * @param class-string                                                 $channelClass    resource model class of Sylius channels, for the filter
      * @param VerificationAvailability                                     $availability    live verification flag per channel, memoized per request
      * @param ChannelSettingsRepositoryInterface<ChannelSettingsInterface> $channelSettings channels with Polkurier settings, judged for the column
+     * @param LiveSessionRelease|null                                      $sessionRelease  releases the session lock before a live read; null = no release
      */
     public function __construct(
         private readonly string $channelClass,
         private readonly VerificationAvailability $availability,
         private readonly ChannelSettingsRepositoryInterface $channelSettings,
+        private readonly ?LiveSessionRelease $sessionRelease = null,
     ) {
     }
 
@@ -92,6 +96,14 @@ final class BankAccountGrid
             $code = $channel->getCode();
             if (null !== $code) {
                 $codes[] = $code;
+            }
+        }
+
+        foreach ($codes as $code) {
+            if (!$this->availability->isResolved($code)) {
+                $this->sessionRelease?->release();
+
+                break;
             }
         }
 

@@ -70,10 +70,4 @@ final class ServiceComparisonReport
             throw new \InvalidArgumentException('A configuration problem belongs to a configuration error only.');
         }
     }
-
-    /** True when the adapter dropped malformed items, so the list may lack services. */
-    public function isIncomplete(): bool
-    {
-        return $this->rejected > 0;
-    }
 }

@@ -36,6 +36,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Controller\StartBankAccountVerificationA
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\EventListener\BankAccountVerificationOnSaveListener;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\BankAccountVerificationPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -56,7 +57,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // Local informational "verified" marker of bank accounts (ADR-0022 step 6): written after a successful verification.
     $services->set(DoctrineLocalBankAccountVerifications::class)
         ->args([
-            service('doctrine.dbal.default_connection'),
+            service('polkurier_sylius.connection'),
             service(ClockInterface::class),
             service('logger'),
         ])
@@ -110,8 +111,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(BeginBankAccountVerification::class, 'polkurier_sylius.bank_verification.begin');
 
-    // Installation-wide budgets per account (codes and PIN attempts), only where a call can reach Polkurier: the mock
-    // transport keeps nothing to protect, and its Behat scenarios share one fingerprint in a persistent cache.
+    // Installation-wide budgets per Polkurier account (codes and PIN attempts, keyed by SubmissionAccountKey), only where
+    // a call can reach Polkurier: the mock transport keeps nothing to protect, and its Behat scenarios share one account
+    // in a persistent cache. The code budget fails open, the PIN budget fails closed (the use cases decide, SEC-20).
     $budget = static function (string $name, array $windows) use ($services, $lockFactory): string {
         $limiters = [];
         foreach ($windows as $index => [$limit, $interval]) {
@@ -176,7 +178,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set(ShipmentVerificationSubjects::class)
         ->args([service(ShipmentDraftAccess::class), service(ShipmentDraftProvider::class), service('router')]);
     $services->set('polkurier_sylius.bank_verification.bank_account.resolver', BankAccountVerificationSubjects::class)
-        ->args([service('polkurier_sylius.repository.bank_account'), service('security.authorization_checker'), service('security.csrf.token_manager')]);
+        ->args([service('polkurier_sylius.repository.bank_account'), service(AdminRequestGuard::class)]);
     $kinds = [
         'shipment' => [
             'routes' => 'shipment',
@@ -273,7 +275,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // Priority -10: after ChannelDefaultListener (0), so the default is already switched when the redirect is chosen.
     $services->set(BankAccountVerificationOnSaveListener::class)
         ->args([
-            service('doctrine.orm.entity_manager'),
+            service('polkurier_sylius.entity_manager'),
             service('request_stack'),
             service(VerificationAvailability::class),
             service('polkurier_sylius.bank_verification.bank_account.resolver'),

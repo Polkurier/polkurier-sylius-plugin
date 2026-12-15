@@ -52,7 +52,7 @@ final class MockLabelProvider implements LabelProvider, LabelBundleProvider
     {
         self::failForMarkers(strtolower($target->description), $correlationId, true);
 
-        return new LabelDocument(self::pdf([self::pageText($target->orderNumber)]), true);
+        return new LabelDocument(MockPdf::build([self::pageText($target->orderNumber)]), true);
     }
 
     public function fetchMany(ApiProfile $profile, array $targets, string $correlationId): LabelDocument
@@ -72,7 +72,7 @@ final class MockLabelProvider implements LabelProvider, LabelBundleProvider
             throw new BusinessRejectionException(ApiOperation::GetLabel, true, $correlationId);
         }
 
-        return new LabelDocument(self::pdf($pages), true);
+        return new LabelDocument(MockPdf::build($pages), true);
     }
 
     /**
@@ -98,46 +98,5 @@ final class MockLabelProvider implements LabelProvider, LabelBundleProvider
     private static function pageText(string $orderNumber): string
     {
         return 'SIMULATED LABEL - Polkurier order ' . $orderNumber . ' - not a real shipment';
-    }
-
-    /**
-     * A minimal valid PDF with one A6 page per text, each showing one line of ASCII text, with a correct
-     * cross-reference table. Objects: catalog, page tree, a page and its content per text, the font last.
-     *
-     * @param non-empty-list<string> $texts
-     */
-    private static function pdf(array $texts): string
-    {
-        $font = 3 + 2 * \count($texts);
-        $kids = [];
-        $pageObjects = [];
-        foreach ($texts as $index => $text) {
-            $page = 3 + 2 * $index;
-            $kids[] = $page . ' 0 R';
-            $text = str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $text);
-            $stream = sprintf('BT /F1 9 Tf 12 200 Td (%s) Tj ET', $text);
-            $pageObjects[] = sprintf('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 298 420] /Contents %d 0 R /Resources << /Font << /F1 %d 0 R >> >> >>', $page + 1, $font);
-            $pageObjects[] = sprintf("<< /Length %d >>\nstream\n%s\nendstream", \strlen($stream), $stream);
-        }
-        $objects = [
-            '<< /Type /Catalog /Pages 2 0 R >>',
-            sprintf('<< /Type /Pages /Kids [%s] /Count %d >>', implode(' ', $kids), \count($texts)),
-            ...$pageObjects,
-            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-        ];
-
-        $pdf = "%PDF-1.4\n";
-        $offsets = [];
-        foreach ($objects as $index => $object) {
-            $offsets[] = \strlen($pdf);
-            $pdf .= sprintf("%d 0 obj\n%s\nendobj\n", $index + 1, $object);
-        }
-        $xref = \strlen($pdf);
-        $pdf .= sprintf("xref\n0 %d\n0000000000 65535 f \n", \count($objects) + 1);
-        foreach ($offsets as $offset) {
-            $pdf .= sprintf("%010d 00000 n \n", $offset);
-        }
-
-        return $pdf . sprintf("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", \count($objects) + 1, $xref);
     }
 }

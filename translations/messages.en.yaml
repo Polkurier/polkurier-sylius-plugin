@@ -244,6 +244,7 @@ polkurier_sylius:
                     store_checkout_cache: 'Checkout cache'
                     store_carrier_catalog_cache: 'Carrier catalogue cache'
                     plugin_version: 'Polkurier plugin version'
+                    bulk_request_time: 'Bulk shipping request time'
                     channel: 'Channel %channel%'
                     channel_none: 'Channel settings'
         update_notice:
@@ -276,7 +277,7 @@ polkurier_sylius:
                 cancelled: 'Cancelled'
         bulk_shipments:
             action: 'Polkurier: ship selected'
-            labels_action: 'Polkurier: labels of selected'
+            labels_action: 'Polkurier: labels and protocol of selected'
             title: 'Polkurier bulk shipping'
             subtitle_orders: 'Selected orders: %count%'
             subtitle_shipments: 'Selected Polkurier shipments: %count%'
@@ -329,6 +330,9 @@ polkurier_sylius:
                 single_only: 'Needs a confirmation on the single order page (e.g. unpaid without cash on delivery, already shipped, additional order).'
                 pending: 'An earlier attempt is in progress or its outcome is uncertain; check it on the shipment page.'
                 not_applicable: 'The order state or a missing Polkurier service mapping rules out sending.'
+            recent_run:
+                message: 'The result of the last bulk run for these shipments is available.'
+                link: 'Show the result'
             result:
                 title: 'Shipping result'
                 counts: 'Created: %created%, skipped: %skipped%, uncertain: %unknown%, not started: %not_started%, held back: %benched%.'
@@ -395,6 +399,24 @@ polkurier_sylius:
                     not_eligible: 'Not every order has a label to fetch (cancelled, no waybill or the page is out of date). The file was not fetched; reload the page.'
                     mixed_accounts: 'The orders belong to different Polkurier accounts. Reload the page.'
                     conflict: 'One of the shipments changed in the meantime, so the file was not handed out. Reload the page.'
+            protocols:
+                title: 'Handover protocol'
+                none: 'No created orders with a waybill for a protocol.'
+                note: 'One protocol per Polkurier account: Polkurier groups the orders by carrier and sender address itself, usually several orders per page. Polkurier may silently leave out an order it issues no protocol for (e.g. a cancelled one), so compare the rows of the protocol with the expected number of orders. Orders left out of the combined labels are not in the protocol either.'
+                expected: 'Expected: %orders% orders, %parcels% parcels.'
+                column:
+                    parcels: 'Parcels'
+                submit: 'Download protocol (PDF)'
+                unavailable: 'Polkurier returned no protocol for this group (the orders may have been cancelled).'
+                failed: 'The combined protocol could not be fetched from Polkurier.'
+                refused:
+                    empty: 'No order was chosen.'
+                    too_many: 'Too many orders for one protocol. Select fewer orders.'
+                    duplicate: 'The same order was chosen twice. Reload the page.'
+                    busy: 'The protocol of one of the shipments is being fetched right now. Try again in a moment.'
+                    not_eligible: 'Not every order can join the protocol (cancelled, no waybill or the page is out of date). The file was not fetched; reload the page.'
+                    mixed_accounts: 'The orders belong to different Polkurier accounts. Reload the page.'
+                    conflict: 'One of the shipments changed in the meantime, so the file was not handed out. Reload the page.'
         order_list:
             label: 'Polkurier shipment'
             menu: 'Polkurier shipments of this order'
@@ -434,7 +456,6 @@ polkurier_sylius:
             label: 'Polkurier'
             title: 'Polkurier shipment draft'
             open: 'Open the Polkurier draft'
-            create: 'Create order in Polkurier'
             create_disabled: 'Creating Polkurier orders is switched off in the plugin configuration.'
             quote: 'Quote'
             quote_blocked: 'Fix the problems to quote.'
@@ -478,7 +499,6 @@ polkurier_sylius:
                 parcel: 'Parcel'
                 description: 'Description'
                 problems: 'Problems'
-                edit: 'Edit the draft'
                 cod: 'Cash on delivery'
                 summary: 'Summary'
                 additional_services: 'Additional services'
@@ -520,7 +540,6 @@ polkurier_sylius:
                 add: 'Add parcel'
                 remove: 'Remove parcel %number%'
                 pieces: 'Pieces'
-                total_weight: 'Total weight'
                 help: 'Up to %max% parcel rows. A weight read from the products stays in the first row: split it between the parcels yourself.'
                 unsaved: 'The parcel list changed. Save the draft to keep it.'
             weight_source:
@@ -899,8 +918,8 @@ polkurier_sylius:
                 not_found: 'Not found'
                 cancelled: 'Cancelled'
                 still_active: 'Still active'
-                fetched: 'Label downloaded'
-                unavailable: 'Label unavailable'
+                fetched: 'File downloaded'
+                unavailable: 'File unavailable'
                 unsupported: 'Label not in PDF format'
                 refreshed: 'Status refreshed'
                 verified: 'Account verified'
@@ -912,6 +931,7 @@ polkurier_sylius:
                 cancel_order: 'Cancel order'
                 resolve: 'Resolution by admin'
                 get_label: 'Label download'
+                get_protocol: 'Protocol download'
                 status_sync: 'Status refresh'
                 verify_bank_account: 'Payout account verification'
                 detach: 'Order detached (additional parcel)'
@@ -945,6 +965,7 @@ polkurier_sylius:
                     different: 'Sylius holds a different number'
                     simulated: 'Mock number, not saved in Sylius'
             download_label: 'Download label (PDF)'
+            download_protocol: 'Download protocol (PDF)'
             status:
                 title: 'Status in Polkurier'
                 not_checked: 'not checked yet'

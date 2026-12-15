@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftQuoter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,7 +24,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  */
 final class QuoteShipmentDraftAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_quote_draft_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::QUOTE_DRAFT_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

@@ -15,6 +15,6 @@ return static function (ContainerConfigurator $container): void {
     $services = $container->services();
 
     $services->set('polkurier_sylius.connection_check_store', DoctrineConnectionCheckStore::class)
-        ->args([service('doctrine.dbal.default_connection')]);
+        ->args([service('polkurier_sylius.connection')]);
     $services->alias(ConnectionCheckStore::class, 'polkurier_sylius.connection_check_store');
 };

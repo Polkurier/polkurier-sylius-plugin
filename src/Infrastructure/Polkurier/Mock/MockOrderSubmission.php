@@ -40,13 +40,13 @@ use Polkurier\SyliusPlugin\Domain\Shipment\ShipmentRequest;
  *  - `[mock:refuse-carrier]` - BusinessRejectionException without a reason and a fictitious carrier text attached:
  *    uncertain, the outcome of a carrier refusal that the API sends in the same no-code shape (ADR-0029);
  *  - `[mock:carrier-error]` - UnknownApiErrorException CARRIER_ERROR (42), a fictitious carrier text attached: nothing saved
- *    in Polkurier, carrier state unknown (K4 phase 1, assumed, ADR-0029); MockOrderQuery answers "not found" for it;
- *  - `[mock:outcome-unknown]` - UnknownApiErrorException ORDER_OUTCOME_UNKNOWN (43): the outcome is uncertain (K4, assumed);
+ *    in Polkurier, carrier state unknown (K4 phase 1, ADR-0029); MockOrderQuery answers "not found" for it;
+ *  - `[mock:outcome-unknown]` - UnknownApiErrorException ORDER_OUTCOME_UNKNOWN (43): the outcome is uncertain (K4);
  *  - `[mock:reject-address]` - ValidationFailedException VALIDATION_ERROR (26) on `recipient.postcode` with reason
- *    PostcodeUnknown and the template text attached: the K4 shape of an address refusal, nothing stored (assumed);
+ *    PostcodeUnknown and the template text attached: the K4 shape of an address refusal, nothing stored;
  *  - `[mock:no-funds]`, `[mock:no-carrier]`, `[mock:no-valuation]`, `[mock:no-multipickup]`, `[mock:cod-only]`,
  *    `[mock:forbidden]` - DefinitiveRefusalException with the K4 phase 2 code (44, 45, 46, 47, 48, FORBIDDEN 403) and
- *    its reason, a fictitious text attached: nothing stored (API 1.19.0, assumed, ADR-0029);
+ *    its reason, a fictitious text attached: nothing stored (API 1.19.0, ADR-0029);
  *  - `[mock:no-weekend]` - DefinitiveRefusalException ADDITIONAL_SERVICE_UNAVAILABLE (23) with its reason: weekend
  *    delivery unavailable, nothing stored (verified on API 1.18.0);
  *  - `[mock:label-delayed]` - the order is created, but without a waybill (delayed label); MockOrderQuery's status
@@ -88,7 +88,7 @@ final class MockOrderSubmission implements OrderSubmission
     public const MARKER_REJECT_ADDRESS = '[mock:reject-address]';
 
     /**
-     * Definitive refusal markers with a code (ADR-0029): K4 phase 2 (assumed) and weekend delivery 23 (verified);
+     * Definitive refusal markers with a code (ADR-0029): K4 phase 2 and weekend delivery 23;
      * marker => [error_code, status_code, reason, fictitious API text].
      *
      * @var array<string, array{string, int, RefusalReason, string}>

@@ -28,6 +28,7 @@ final class StatusRefreshReport
      * @param bool                      $waybillFilled whether the refresh brought the first waybill of an order that had none
      *                                                 (Refreshed only; R8 S4), so the caller may copy it to the Sylius shipment
      * @param string|null               $host          API host of the profile the check used or would have used, when known
+     * @param string|null               $previousCode  status code stored before the refresh (Refreshed only; null when the row had none)
      *
      * @throws \InvalidArgumentException when the fields do not fit the outcome
      */
@@ -43,6 +44,7 @@ final class StatusRefreshReport
         public readonly bool $changed = false,
         public readonly bool $waybillFilled = false,
         public readonly ?string $host = null,
+        public readonly ?string $previousCode = null,
     ) {
         if ((StatusRefreshOutcome::Refused === $outcome) !== (null !== $refusal)) {
             throw new \InvalidArgumentException('Only a refused refresh carries a refusal reason, and it always does.');
@@ -51,7 +53,7 @@ final class StatusRefreshReport
         if ($failed !== (null !== $failure)) {
             throw new \InvalidArgumentException('Only a failed refresh carries a failure, and it always does.');
         }
-        if (StatusRefreshOutcome::Refreshed !== $outcome && (null !== $code || $changed || $waybillFilled)) {
+        if (StatusRefreshOutcome::Refreshed !== $outcome && (null !== $code || $changed || $waybillFilled || null !== $previousCode)) {
             throw new \InvalidArgumentException('Only a successful refresh carries a status.');
         }
     }

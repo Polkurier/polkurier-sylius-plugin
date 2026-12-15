@@ -5,16 +5,13 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
-use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Sylius\Resource\Doctrine\Persistence\RepositoryInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
-use Symfony\Component\Security\Csrf\CsrfToken;
-use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
 /**
  * Shared entry check of the admin actions that work on the draft of one Sylius shipment (the draft
@@ -35,8 +32,7 @@ final class ShipmentDraftAccess
      */
     public function __construct(
         private readonly RepositoryInterface $shipments,
-        private readonly AuthorizationCheckerInterface $authorizationChecker,
-        private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly AdminRequestGuard $guard,
         private readonly ShipmentSubmissionStore $submissions,
     ) {
     }
@@ -49,7 +45,7 @@ final class ShipmentDraftAccess
      */
     public function shipment(int $id): ShipmentInterface
     {
-        $this->assertAdministrator();
+        $this->guard->assertAdministrator();
 
         return $this->load($id);
     }
@@ -91,11 +87,8 @@ final class ShipmentDraftAccess
      */
     public function shipmentForToken(int $id, string $token, string $tokenPrefix, bool $allowSubmitted = false): ShipmentInterface
     {
-        $this->assertAdministrator();
-
-        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken($tokenPrefix . $id, $token))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
-        }
+        $this->guard->assertAdministrator();
+        $this->guard->assertCsrf($tokenPrefix . $id, $token);
 
         $shipment = $this->load($id);
         if (!$allowSubmitted && !$this->submissions->lookup($id)->isDraft()) {
@@ -115,13 +108,6 @@ final class ShipmentDraftAccess
     public function channelCodeOf(ShipmentInterface $shipment): string
     {
         return $shipment->getOrder()?->getChannel()?->getCode() ?? throw new NotFoundHttpException();
-    }
-
-    private function assertAdministrator(): void
-    {
-        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
-            throw new AccessDeniedHttpException();
-        }
     }
 
     private function load(int $id): ShipmentInterface

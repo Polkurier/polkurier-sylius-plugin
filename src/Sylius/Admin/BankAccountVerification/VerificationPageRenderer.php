@@ -11,9 +11,8 @@ use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Submission\ConfirmationTarget;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 use Polkurier\SyliusPlugin\Domain\Shipment\WireLimits;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmBankAccountVerificationAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\SendBankAccountVerificationCodeAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\BankAccountVerificationPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -112,8 +111,8 @@ final class VerificationPageRenderer
             'challenge_seconds_left' => $live && null !== $flow->challengeExpiresAt ? max(0, $flow->challengeExpiresAt->getTimestamp() - $now->getTimestamp()) : 0,
             'can_resend' => $live && $flow->canResend($now),
             'resend_wait_seconds' => $live ? $flow->resendWaitSeconds($now) : 0,
-            'send_csrf_token_id' => $this->resolver->csrfTokenId(SendBankAccountVerificationCodeAction::CSRF_TOKEN_PREFIX, $id),
-            'confirm_csrf_token_id' => $this->resolver->csrfTokenId(ConfirmBankAccountVerificationAction::CSRF_TOKEN_PREFIX, $id),
+            'send_csrf_token_id' => $this->resolver->csrfTokenId(CsrfTokenIds::BANK_VERIFICATION_SEND_PREFIX, $id),
+            'confirm_csrf_token_id' => $this->resolver->csrfTokenId(CsrfTokenIds::BANK_VERIFICATION_CONFIRM_PREFIX, $id),
         ]));
         $response->headers->set('Cache-Control', 'private, no-store');
 

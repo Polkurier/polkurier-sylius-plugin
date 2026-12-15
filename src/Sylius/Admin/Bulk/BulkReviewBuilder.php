@@ -57,14 +57,14 @@ final class BulkReviewBuilder
      * @param list<int>|null $preselect  shipments to tick instead of the Ready rows ("send the rest", K4); only
      *                                   selectable rows are ever ticked
      *
-     * @return BulkReview channel sections (orders mode only), label groups and excluded label orders
+     * @return BulkReview channel sections (orders mode only), label and protocol groups and excluded label orders
      */
     public function build(BulkSelection $selection, ?array $preselect = null): BulkReview
     {
         $sections = $selection->isLabelsMode() || null !== $selection->refusal ? [] : $this->sections($selection, $preselect);
-        $labels = null === $selection->refusal ? $this->labelGroups->of($selection) : ['groups' => [], 'excluded' => []];
+        $labels = null === $selection->refusal ? $this->labelGroups->of($selection) : ['groups' => [], 'excluded' => [], 'protocolGroups' => []];
 
-        return new BulkReview($selection, $sections, $labels['groups'], $labels['excluded'], $this->createEnabled);
+        return new BulkReview($selection, $sections, $labels['groups'], $labels['excluded'], $this->createEnabled, $labels['protocolGroups']);
     }
 
     /**

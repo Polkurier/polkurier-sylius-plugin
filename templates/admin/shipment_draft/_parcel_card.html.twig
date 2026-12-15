@@ -1,0 +1,45 @@
+{#
+ # Parcel and contents card of the shipment draft page (ADR-0011, ADR-0014 W5). Included by show.html.twig with the full
+ # page context; expects `draft`, `request`, `parcel`, `total_weight_kg`, `t`, `changed_sections`, `has_form` and, when
+ # editable, `form`. Wraps the parcel rows of _parcels.html.twig, the weight and template summary and the description
+ # sub-section with its own "Changed" state. Reads no API.
+ #}
+<div class="col-12">
+    <div class="card" id="polkurier-draft-parcel" data-polkurier-draft-section="parcel">
+        <div class="card-header">
+            <h3 class="card-title">{{ (t ~ '.section.parcel')|trans }}</h3>
+            <div class="card-actions d-flex align-items-center gap-2">{% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'parcel'} %}</div>
+        </div>
+        <div class="card-body">
+            {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_parcels.html.twig' %}
+            {% if parcel is not null %}
+                <dl class="row mb-0{{ has_form ? '' : ' pt-3 border-top' }}">
+                    <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcel.weight')|trans }}</dt>
+                    <dd class="col-sm-8">
+                        {{ total_weight_kg }} kg
+                        <span class="text-secondary" data-polkurier-draft-weight-source="{{ draft.weightSource.value }}">({{ (t ~ '.weight_source.' ~ draft.weightSource.value)|trans }})</span>
+                    </dd>
+                    <dt class="col-sm-4 text-secondary">{{ (t ~ '.parcel.template')|trans }}</dt>
+                    <dd class="col-sm-8">
+                        {% if draft.templateName is null %}
+                            <span class="text-warning">{{ (t ~ '.not_configured')|trans }}</span>
+                        {% else %}
+                            {{ draft.templateName }}
+                        {% endif %}
+                    </dd>
+                </dl>
+            {% endif %}
+
+            <div class="mt-3 pt-3 border-top" id="polkurier-draft-description" data-polkurier-draft-section="description">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <div class="fw-bold">{{ (t ~ '.section.description')|trans }}</div>
+                    {% include '@PolkurierSyliusPlugin/admin/shipment_draft/_section_state.html.twig' with {section: 'description'} %}
+                </div>
+                <div data-polkurier-draft-description>{{ request.description }}</div>
+                {% if has_form %}
+                    <div class="mt-2">{{ form_row(form.description, {label_attr: {class: 'visually-hidden'}}) }}</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,33 @@
+{#
+ # Last Polkurier refusal alert of the shipment draft page (ADR-0029). Included by show.html.twig with the full page
+ # context; expects `refusal` (DraftRefusalView or null) and `t`. The text is the API's own, so it stays autoescaped and
+ # is never translated; each refused field path links to the anchor of its card. Reads no API.
+ #}
+{% if refusal is not null %}
+    {% set rt = 'polkurier_sylius.ui.refusal' %}
+    <div class="alert alert-warning" role="alert" data-polkurier-draft-refusal>
+        <h4 class="alert-title">{{ (rt ~ '.title')|trans }}</h4>
+        {% if refusal.reason is not null %}
+            <div data-polkurier-draft-refusal-reason="{{ refusal.reason.value }}">{{ refusal.reason.translationKey|trans }}</div>
+            {% if refusal.reason.value == 'carrier_unavailable' %}
+                <div class="mt-1"><a href="{{ path('polkurier_sylius_admin_shipping_method_mapping_index') }}" data-polkurier-draft-refusal-mapping>{{ (rt ~ '.mapping_link')|trans }}</a></div>
+            {% endif %}
+        {% endif %}
+        <div class="mt-1"><span class="text-secondary">{{ (rt ~ '.text')|trans }}:</span> <span class="fst-italic" data-polkurier-draft-refusal-text>{{ refusal.text }}</span></div>
+        {% if refusal.fieldPaths is not empty %}
+            <div class="mt-1" data-polkurier-draft-refusal-fields>
+                <span class="text-secondary">{{ (rt ~ '.fields')|trans }}:</span>
+                {% for path in refusal.fieldPaths %}
+                    {% set anchor = path starts with 'sender.' ? 'polkurier-draft-sender' : (path starts with 'cover_address.' ? 'polkurier-draft-cover-address' : (path == 'external_transport_security' or path starts with 'additional_fields.' ? 'polkurier-draft-additional-fields' : 'polkurier-draft-recipient')) %}
+                    <a href="#{{ anchor }}" data-polkurier-draft-refusal-field="{{ path }}">{% set label_key = t ~ '.field.' ~ path %}{{ label_key|trans == label_key ? path : label_key|trans }}</a>{{ loop.last ? '' : ',' }}
+                {% endfor %}
+            </div>
+            {% if refusal.reason is null %}
+                <div class="text-secondary small mt-1" data-polkurier-draft-refusal-incomplete>{{ (rt ~ '.fields_incomplete')|trans }}</div>
+            {% endif %}
+        {% endif %}
+        {% if refusal.at is not null %}
+            <div class="text-secondary small mt-1" data-polkurier-draft-refusal-meta>{{ refusal.at|date('Y-m-d H:i:s') }}{% if refusal.correlationId is not empty %}, {{ (rt ~ '.correlation_id')|trans }}: <code>{{ refusal.correlationId }}</code>{% endif %}</div>
+        {% endif %}
+    </div>
+{% endif %}

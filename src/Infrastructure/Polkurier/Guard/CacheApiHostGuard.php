@@ -110,6 +110,9 @@ final class CacheApiHostGuard implements ApiHostGuard, ApiHostGuardInspector
 
                 $limit = $this->budget->create(self::KEY_PREFIX . 'budget.' . $host)->consume();
                 if (!$limit->isAccepted()) {
+                    // microtime(true) is deliberate: RateLimit::getRetryAfter() is computed by Symfony RateLimiter from the wall clock
+                    // (SlidingWindowLimiter uses microtime(true)), which knows nothing of the injected clock; subtracting
+                    // $now here would mix two time bases.
                     throw $this->refusal($operation, $correlationId, (float) $limit->getRetryAfter()->format('U.u') - microtime(true));
                 }
 

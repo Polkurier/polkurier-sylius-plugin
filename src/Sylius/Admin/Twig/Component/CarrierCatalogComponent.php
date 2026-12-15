@@ -9,9 +9,9 @@ use Polkurier\SyliusPlugin\Application\Carrier\RefreshCarrierCatalog;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\ChannelSettingsInterface;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Repository\ChannelSettingsRepositoryInterface;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChannelProfileActionGuard;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\RefreshCarrierCatalogAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ProfileActionResultPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\TwigHooks\LiveComponent\HookableLiveComponentTrait;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
@@ -77,7 +77,7 @@ final class CarrierCatalogComponent
     #[LiveAction]
     public function refresh(#[LiveArg] string $environment, #[LiveArg] string $token): void
     {
-        [$channelCode, $apiEnvironment] = $this->guard->resolveWithToken((int) $this->settingsId, $environment, $token, RefreshCarrierCatalogAction::CSRF_TOKEN_PREFIX);
+        [$channelCode, $apiEnvironment] = $this->guard->resolveWithToken((int) $this->settingsId, $environment, $token, CsrfTokenIds::REFRESH_CARRIERS_PREFIX);
         $this->session->release();
 
         $this->result = $this->presenter->carrierCatalog(($this->refreshCarrierCatalog)($channelCode, $apiEnvironment));

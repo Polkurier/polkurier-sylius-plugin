@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Submission;
 
+use Polkurier\SyliusPlugin\Application\Api\AccountFingerprint;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 
 /**
@@ -11,7 +12,7 @@ use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
  *
  * Stored with every `create_order` and `get_orders` attempt so that a reconciliation run against another
  * account (the channel's login changed after the order was sent) is refused instead of reporting "not found".
- * A SHA-256 of environment, API URL and login, the same parts AccountCacheKey hashes; never the token.
+ * The value is AccountFingerprint::of() (SHA-256 of environment, API URL and login; never the token).
  *
  * @internal
  */
@@ -24,6 +25,6 @@ final class SubmissionAccountKey
     /** 64 lowercase hex characters. */
     public static function of(ApiProfile $profile): string
     {
-        return hash('sha256', implode("\0", [$profile->getEnvironment()->value, $profile->getApiUrl(), $profile->getLogin()]));
+        return AccountFingerprint::of($profile);
     }
 }

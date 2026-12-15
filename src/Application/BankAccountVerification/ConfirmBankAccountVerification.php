@@ -13,6 +13,7 @@ use Polkurier\SyliusPlugin\Application\Port\BankAccountVerificationStore;
 use Polkurier\SyliusPlugin\Application\Port\LocalBankAccountVerifications;
 use Polkurier\SyliusPlugin\Application\Port\Query\PayoutAccount;
 use Polkurier\SyliusPlugin\Application\Port\Query\VerificationSubmission;
+use Polkurier\SyliusPlugin\Application\Port\Result\VerificationBudgetDecision;
 use Polkurier\SyliusPlugin\Application\Port\VerificationPinBudget;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
@@ -35,8 +36,10 @@ use Symfony\Component\Lock\SharedLockInterface;
  * BankAccountVerification port. Local checks come first and call nothing: the flow (alive, same account, transport
  * and number), the accepted statement, the shape of the code, a live and not exhausted token and the shape of the PIN
  * and its presence when the account needs one. Wrong PINs are counted per flow (VerificationFlow::MAX_INVALID_PINS)
- * and, over the HTTP transport, per account across the installation (VerificationPinBudget), because the API's PIN
- * block locks bank account editing of the whole Polkurier account. Under the lock of SendVerificationCode a fresh
+ * and, over the HTTP transport, every PIN sent is counted per Polkurier account across the installation and across
+ * payout numbers (VerificationPinBudget, keyed by SubmissionAccountKey), because the API's PIN block locks bank
+ * account editing of the whole Polkurier account. That budget fails closed: when it cannot be checked the PIN is not
+ * sent (PinLimitUnavailable). Under the lock of SendVerificationCode, held per Polkurier account, a fresh
  * `get_bank_accounts` read then decides between "already verified" and the save, and whether the save carries the
  * book entry's id: a save without an id always adds a row to the Polkurier book (API answer B3), so the choice is
  * never made from the state seen at the start.
@@ -79,8 +82,8 @@ final class ConfirmBankAccountVerification
 
     /**
      * @param bool                       $simulated whether the transport is `mock`, so nothing reaches Polkurier
-     * @param VerificationPinBudget|null $pinBudget installation-wide PIN attempts per account; null for no shared
-     *                                              limit (mock transport)
+     * @param VerificationPinBudget|null $pinBudget installation-wide PIN attempts per Polkurier account; null for no
+     *                                              shared limit (mock transport)
      * @param LocalBankAccountVerifications|null $localVerifications writes the informational "verified" marker of the local
      *                                                               account (ADR-0022 step 6); null for no marker
      */
@@ -150,7 +153,8 @@ final class ConfirmBankAccountVerification
         $log['environment'] = $environment->value;
         $log['host'] = $profile->getHost();
 
-        if (!$this->matches($flow, $profile, $account)) {
+        $accountKey = SubmissionAccountKey::of($profile);
+        if (!$this->matches($flow, $accountKey, $profile, $account)) {
             return $this->report(ConfirmVerificationOutcome::FlowInvalid, $log, $environment, null);
         }
         if ($flow->arePinAttemptsUsedUp()) {
@@ -177,13 +181,14 @@ final class ConfirmBankAccountVerification
             return $this->report(ConfirmVerificationOutcome::PinRequired, $log, $environment, $flow);
         }
 
-        $lock = $this->lockFactory->createLock(SendVerificationCode::LOCK_PREFIX . $flow->account, SendVerificationCode::LOCK_TTL_SECONDS);
+        // Per Polkurier account, like the API's PIN check: two numbers of one account never save at the same time.
+        $lock = $this->lockFactory->createLock(SendVerificationCode::LOCK_PREFIX . $accountKey, SendVerificationCode::LOCK_TTL_SECONDS);
         if (!$lock->acquire(false)) {
             return $this->report(ConfirmVerificationOutcome::Busy, $log, $environment, $flow);
         }
 
         try {
-            return $this->confirm($subject, $flow, $flow->challengeId, $profile, $environment, $account, $code, $pin, $adminUserId, $log, $lock);
+            return $this->confirm(new ConfirmStep($subject, $flow, $profile, $accountKey, $environment, $account, $adminUserId), $flow->challengeId, $code, $pin, $log, $lock);
         } finally {
             $lock->release();
         }
@@ -195,21 +200,23 @@ final class ConfirmBankAccountVerification
      * @param LogContext $log
      */
     private function confirm(
-        VerificationSubject $subject,
-        VerificationFlow $flow,
+        ConfirmStep $step,
         #[\SensitiveParameter]
         string $challengeId,
-        ApiProfile $profile,
-        ApiEnvironment $environment,
-        PayoutAccount $account,
         #[\SensitiveParameter]
         string $code,
         #[\SensitiveParameter]
         ?string $pin,
-        ?int $adminUserId,
         array $log,
         SharedLockInterface $lock,
     ): VerificationStepReport {
+        $subject = $step->subject;
+        $flow = $step->flow;
+        $profile = $step->profile;
+        $accountKey = $step->accountKey;
+        $environment = $step->environment;
+        $account = $step->account;
+
         try {
             $state = $this->verification->accountState($profile, $account, $log['correlation_id']);
         } catch (PolkurierApiException $exception) {
@@ -229,8 +236,21 @@ final class ConfirmBankAccountVerification
         }
 
         // Only a PIN that is really sent counts: the API ignores an empty one, and the read above may end the step.
-        if (null !== $pin && null !== $this->pinBudget && !$this->pinBudget->tryConsume($flow->account)) {
-            return $this->report(ConfirmVerificationOutcome::PinAttemptsUsedUp, $log + ['shared_limit' => true], $environment, null);
+        if (null !== $pin && null !== $this->pinBudget) {
+            try {
+                $decision = $this->pinBudget->tryConsume($accountKey);
+            } catch (\Throwable $exception) {
+                // A custom budget that throws is a budget that could not be checked. Class only, never the message.
+                $log['exception_class'] = get_debug_type($exception);
+                $decision = VerificationBudgetDecision::Unavailable;
+            }
+            // Fail closed: a PIN the plugin cannot count may lock bank account editing of the whole account.
+            if (VerificationBudgetDecision::Exhausted === $decision) {
+                return $this->report(ConfirmVerificationOutcome::PinLimitReached, $log + ['shared_limit' => true], $environment, null);
+            }
+            if (VerificationBudgetDecision::Unavailable === $decision) {
+                return $this->report(ConfirmVerificationOutcome::PinLimitUnavailable, $log, $environment, $flow);
+            }
         }
 
         $startedAt = $this->clock->now();
@@ -242,26 +262,26 @@ final class ConfirmBankAccountVerification
         } catch (PolkurierApiException $exception) {
             $failure = AttemptFailure::fromException($exception);
             if ($failure->mayHaveBeenApplied) {
-                return $this->uncertain($subject, $flow, $profile, $environment, $account, $failure, $adminUserId, $startedAt, $log, $lock);
+                return $this->uncertain($step, $failure, $startedAt, $log, $lock);
             }
             if (!$failure->requestSent) {
-                return $this->settle($subject, ConfirmVerificationOutcome::Failed, AttemptResult::NotSent, $flow, $failure, $profile, $environment, $adminUserId, $startedAt, $log);
+                return $this->settle($step, ConfirmVerificationOutcome::Failed, AttemptResult::NotSent, $flow, $failure, $startedAt, $log);
             }
 
             [$outcome, $next] = $this->refusal($flow, $failure->apiErrorCode, null !== $pin);
 
-            return $this->settle($subject, $outcome, AttemptResult::Rejected, $next, $failure, $profile, $environment, $adminUserId, $startedAt, $log);
+            return $this->settle($step, $outcome, AttemptResult::Rejected, $next, $failure, $startedAt, $log);
         } catch (\Throwable $exception) {
             // Whatever broke after the request may have left counts as uncertain. Class only: the message may quote data.
             $log['exception_class'] = get_debug_type($exception);
             $failure = new AttemptFailure(ApiErrorCategory::Unknown, requestSent: true, mayHaveBeenApplied: true);
 
-            return $this->uncertain($subject, $flow, $profile, $environment, $account, $failure, $adminUserId, $startedAt, $log, $lock);
+            return $this->uncertain($step, $failure, $startedAt, $log, $lock);
         }
 
         $this->markVerified($subject, $profile, $account, $flow->statementVersion, $log);
 
-        return $this->settle($subject, ConfirmVerificationOutcome::Verified, AttemptResult::Verified, null, null, $profile, $environment, $adminUserId, $startedAt, $log + ['statement_version' => $flow->statementVersion]);
+        return $this->settle($step, ConfirmVerificationOutcome::Verified, AttemptResult::Verified, null, null, $startedAt, $log + ['statement_version' => $flow->statementVersion]);
     }
 
     /**
@@ -301,17 +321,17 @@ final class ConfirmBankAccountVerification
      * @param LogContext $log
      */
     private function uncertain(
-        VerificationSubject $subject,
-        VerificationFlow $flow,
-        ApiProfile $profile,
-        ApiEnvironment $environment,
-        PayoutAccount $account,
+        ConfirmStep $step,
         AttemptFailure $failure,
-        ?int $adminUserId,
         \DateTimeImmutable $startedAt,
         array $log,
         SharedLockInterface $lock,
     ): VerificationStepReport {
+        $subject = $step->subject;
+        $flow = $step->flow;
+        $profile = $step->profile;
+        $account = $step->account;
+
         try {
             $lock->refresh();
         } catch (LockException) {
@@ -327,10 +347,10 @@ final class ConfirmBankAccountVerification
         if ($verified) {
             $this->markVerified($subject, $profile, $account, $flow->statementVersion, $log);
 
-            return $this->settle($subject, ConfirmVerificationOutcome::Verified, AttemptResult::Verified, null, null, $profile, $environment, $adminUserId, $startedAt, $log + ['statement_version' => $flow->statementVersion, 'control_read' => true]);
+            return $this->settle($step, ConfirmVerificationOutcome::Verified, AttemptResult::Verified, null, null, $startedAt, $log + ['statement_version' => $flow->statementVersion, 'control_read' => true]);
         }
 
-        return $this->settle($subject, ConfirmVerificationOutcome::Unknown, AttemptResult::Unknown, null, $failure, $profile, $environment, $adminUserId, $startedAt, $log + ['control_read' => true]);
+        return $this->settle($step, ConfirmVerificationOutcome::Unknown, AttemptResult::Unknown, null, $failure, $startedAt, $log + ['control_read' => true]);
     }
 
     /**
@@ -339,17 +359,19 @@ final class ConfirmBankAccountVerification
      * @param LogContext $log
      */
     private function settle(
-        VerificationSubject $subject,
+        ConfirmStep $step,
         ConfirmVerificationOutcome $outcome,
         AttemptResult $result,
         ?VerificationFlow $flow,
         ?AttemptFailure $failure,
-        ApiProfile $profile,
-        ApiEnvironment $environment,
-        ?int $adminUserId,
         \DateTimeImmutable $startedAt,
         array $log,
     ): VerificationStepReport {
+        $subject = $step->subject;
+        $profile = $step->profile;
+        $environment = $step->environment;
+        $adminUserId = $step->adminUserId;
+
         if (!$subject->isShipment()) {
             // A bank account has no create_order row to hang the attempt on; its outcome is in the log (report()).
             return $this->report($outcome, $log, $environment, $flow, $failure, $result);
@@ -373,7 +395,7 @@ final class ConfirmBankAccountVerification
             $this->logger->critical('Polkurier bank account verification attempt could not be recorded.', [
                 'channel' => $log['channel'],
                 'outcome' => $outcome->value,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 'correlation_id' => $log['correlation_id'],
                 $subject->logKey() => $subject->id(),
             ]);
@@ -405,7 +427,7 @@ final class ConfirmBankAccountVerification
         } catch (\Throwable $exception) {
             // The marker is informational: whatever the port does, the verification stays as the API decided it.
             $this->logger->warning('Polkurier bank account verification marker could not be stored.', [
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 $subject->logKey() => $subject->id(),
                 'correlation_id' => $log['correlation_id'],
             ]);
@@ -415,10 +437,10 @@ final class ConfirmBankAccountVerification
     /**
      * The flow belongs to the channel's current account and transport and to the number the draft holds now.
      */
-    private function matches(VerificationFlow $flow, ApiProfile $profile, PayoutAccount $account): bool
+    private function matches(VerificationFlow $flow, string $accountKey, ApiProfile $profile, PayoutAccount $account): bool
     {
         $fingerprint = VerificationFlow::accountFingerprint(
-            SubmissionAccountKey::of($profile),
+            $accountKey,
             WireFormat::polishBankAccount($account->number) ?? $account->number,
         );
 
@@ -446,7 +468,7 @@ final class ConfirmBankAccountVerification
         ];
         match ($outcome) {
             ConfirmVerificationOutcome::Verified => $this->logger->info('Polkurier bank account verified.', $context),
-            ConfirmVerificationOutcome::Unknown, ConfirmVerificationOutcome::Failed => $this->logger->warning('Polkurier bank account verification failed.', $context),
+            ConfirmVerificationOutcome::Unknown, ConfirmVerificationOutcome::Failed, ConfirmVerificationOutcome::PinLimitUnavailable => $this->logger->warning('Polkurier bank account verification failed.', $context),
             default => $this->logger->info('Polkurier bank account not verified.', $context),
         };
 

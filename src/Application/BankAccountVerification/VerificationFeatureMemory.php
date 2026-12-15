@@ -16,7 +16,7 @@ use Psr\Log\NullLogger;
  *
  * The flag is read by the verification flow (BeginBankAccountVerification) at no extra cost; this class keeps the
  * last answer so the bank account list and form can decide without an API call whether to offer the verification
- * (VerificationAvailability). Keys come from AccountCacheKey (transport, environment, host, login), so channels,
+ * (VerificationAvailability). Keys come from AccountCacheKey (transport, environment, API URL, login), so channels,
  * accounts, sandbox and production never see each other's entries. An entry lives RETENTION_SECONDS; a corrupt
  * or foreign-typed entry is a miss.
  *

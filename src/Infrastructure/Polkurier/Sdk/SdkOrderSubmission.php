@@ -23,8 +23,9 @@ use Psr\Log\NullLogger;
  * The message is built by SdkShipmentMessageFactory before the executor is entered, so a request the wire
  * cannot carry is refused with nothing sent. The `external_application_id` / `external_order_id` pair of
  * the identity is set on the SDK order (`external_order_number` is deliberately not sent) so that a lost
- * answer can be reconciled with `get_orders`. The order also carries the plugin's `platform` (PlatformTaggedOrder). The call goes through SdkCallExecutor exactly once: there is
- * no retry and no catch-and-resend, because `create_order` is not idempotent on the service side.
+ * answer can be reconciled with `get_orders`. The order also carries the plugin's `platform`
+ * (PlatformTaggedOrder). The call goes through SdkCallExecutor exactly once: there is no retry and no
+ * catch-and-resend, because `create_order` is not idempotent on the service side.
  *
  * The answer is untrusted and the SDK reads it leniently (a missing order number becomes an empty string,
  * a missing price 0.0). An order number of the wrong shape means the order may exist but cannot be

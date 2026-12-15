@@ -70,7 +70,7 @@ final class PolkurierSyliusExtension extends AbstractResourceExtension implement
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{transport: string, order_submission: array{enabled: bool, application_id: string}, timeouts: array{connect: float, total: float}, checkout: array{timeouts: array{connect: float, total: float}, cache_pool: string, shop_budget: int, cart_attempts: array{limit: int, interval: int}, account_budget: int, client_lookups: array{limit: int, network_limit: int, interval: int}, negative_cache_ttl: int}, rate_limit: array{limit: int, interval: int, cache_pool: string, lock_factory: string}, status_sync: array{enabled: bool, requests_per_minute: int, batch_limit: int, time_limit: int}, carrier_catalog: array{cache_pool: string, stale_after: int}, pickup_windows: array{auto_fetch: bool}, update_check: array{enabled: bool}, bulk: array{max_shipments: int, time_budget: int}, default_urls: array{sandbox: string, production: string}, additional_allowed_hosts: list<string>, allow_insecure_http: bool, additional_point_services: array<string, string>, encryption: array{key_path: string}, points_map: array<string, array{script: string, stylesheet: string, base_url: string}>} $config */
+        /** @var array{transport: string, order_submission: array{enabled: bool, application_id: string}, timeouts: array{connect: float, total: float}, checkout: array{timeouts: array{connect: float, total: float}, cache_pool: string, shop_budget: int, cart_attempts: array{limit: int, interval: int}, account_budget: int, client_lookups: array{limit: int, network_limit: int, interval: int}, negative_cache_ttl: int}, rate_limit: array{limit: int, interval: int, cache_pool: string, lock_factory: string}, status_sync: array{enabled: bool, requests_per_minute: int, batch_limit: int, time_limit: int}, carrier_catalog: array{cache_pool: string, stale_after: int}, pickup_windows: array{auto_fetch: bool}, update_check: array{enabled: bool}, bulk: array{max_shipments: int, label_group_size: int, time_budget: int}, default_urls: array{sandbox: string, production: string}, additional_allowed_hosts: list<string>, allow_insecure_http: bool, additional_point_services: array<string, string>, encryption: array{key_path: string}, points_map: array<string, array{script: string, stylesheet: string, base_url: string}>} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
 
         $container->setParameter('polkurier_sylius.transport', $config['transport']);
@@ -107,6 +107,7 @@ final class PolkurierSyliusExtension extends AbstractResourceExtension implement
         $container->setParameter('polkurier_sylius.pickup_windows.auto_fetch', $config['pickup_windows']['auto_fetch']);
         $container->setParameter('polkurier_sylius.update_check.enabled', $config['update_check']['enabled']);
         $container->setParameter('polkurier_sylius.bulk.max_shipments', $config['bulk']['max_shipments']);
+        $container->setParameter('polkurier_sylius.bulk.label_group_size', $config['bulk']['label_group_size']);
         $container->setParameter('polkurier_sylius.bulk.time_budget', $config['bulk']['time_budget']);
         $container->setParameter('polkurier_sylius.default_urls', $config['default_urls']);
         $container->setParameter('polkurier_sylius.additional_allowed_hosts', $config['additional_allowed_hosts']);
@@ -262,6 +263,7 @@ final class PolkurierSyliusExtension extends AbstractResourceExtension implement
         return '@PolkurierSyliusPlugin/src/Migrations';
     }
 
+    /** @return list<string> */
     protected function getNamespacesOfMigrationsExecutedBefore(): array
     {
         return [

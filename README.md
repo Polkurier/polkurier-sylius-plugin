@@ -269,6 +269,11 @@ go wymaga) rachunek jest zweryfikowany. Rachunku, którego nie ma jeszcze w ksi�
 jego nazwą z tej listy. Zlecenie tworzy się potem ponownie, ręcznie. To samo można zrobić w panelu Polkurier
 (**Ustawienia → Konta bankowe**).
 
+Polkurier blokuje edycję rachunków całego konta po 5 błędnych PIN-ach w 15 minut, dlatego plugin wysyła najwyżej
+3 PIN-y na 45 minut i 7 na dobę na konto Polkurier, łącznie dla wszystkich rachunków i kanałów tego konta (liczy się
+każdy wysłany PIN). Limit korzysta z puli `rate_limit.cache_pool`: gdy jest niedostępna, PIN nie jest wysyłany
+(spróbuj ponownie za chwilę albo zweryfikuj rachunek w panelu Polkurier).
+
 ### Adresy na etykiecie
 
 **Polkurier → Adresy na etykiecie**. Adres drukowany na etykiecie zamiast prawdziwego adresu nadawcy. **Każda
@@ -382,9 +387,12 @@ pokazuje „Przygotowywana do nadania” oraz numer i link, jeśli już są.
 - **Goście nie są objęci**: Sylius nie ma dla zamówień gości strony z przesyłkami.
 - **Koszt**: jedno dodatkowe, indeksowane zapytanie SQL na każdą stronę zamówienia na koncie (także przy wyłączonej
   opcji), niezależnie od liczby przesyłek; w checkoucie żadnego.
-- **Funkcja Twig `polkurier_sylius_order_tracking(order)` nie sprawdza właściciela zamówienia** — autoryzuje stronę
-  Sylius. Używaj jej wyłącznie na stronach, które Sylius już autoryzował dla klienta (strona zamówienia na koncie,
-  e-mail do klienta zamówienia); nigdy dla zamówienia wskazanego parametrem z żądania.
+- **Funkcja Twig `polkurier_sylius_order_tracking(order)` zwraca dane tylko właścicielowi zamówienia** — zalogowanemu
+  klientowi sklepu (`sylius.context.customer`), którego id zgadza się z klientem zamówienia. Gościowi, innemu
+  klientowi i tam, gdzie nie ma zalogowanego klienta (panel admina, CLI, worker, webhook), zwraca pustą listę bez
+  zapytania. Fragment e-maila używa osobnej funkcji `polkurier_sylius_order_tracking_for_email(order)` bez tej
+  kontroli — wolno jej używać wyłącznie w e-mailu do klienta zamówienia, nigdy na stronie, na którą da się wskazać
+  dowolne zamówienie.
 - **Headless i motywy**: blok jest hookable `polkurier_tracking` pod hookiem
   `sylius_shop.account.order.show.content.main.summary.statuses.shipments`. Motyw nadpisujący kartę przesyłek albo
   sklep headless bloku nie dostanie bez własnego szablonu; motyw może go wyłączyć (`enabled: false`).
@@ -420,7 +428,8 @@ zamówienia (`localeCode`); plugin ma treści po polsku i angielsku.
 
 - **Wysyła go cron statusów** [`polkurier:shipments:sync-statuses`](#automatyczne-sprawdzanie-statusów-zleceń), po
   sprawdzeniu statusów, w tym samym przebiegu. Ręczne „Odśwież status” w panelu niczego nie wysyła; e-mail wyjdzie przy
-  najbliższym przebiegu crona. Bez crona e-maili nie ma.
+  najbliższym przebiegu crona. Bez crona e-maili nie ma. Wysyłka trwa najwyżej około 60 s i obejmuje do 100 e-maili
+  na przebieg, więc cały przebieg może trwać `status_sync.time_limit` + 60 s; odstęp crona ustaw dłuższy.
 - **Raz na paczkę i status.** Każde Zlecenie Polkurier (także dodatkowa paczka) dostaje osobny e-mail z własnym numerem
   listu; po e-mailu „Doręczona” albo „Zwrot do nadawcy” dla tej paczki nie wychodzi już nic. Status, który wraca (np.
   „W drodze” po „Problemie z doręczeniem”), nie powtarza e-maila.
@@ -564,8 +573,9 @@ polkurier_sylius:
     update_check:
         enabled: true             # komunikat o nowszym wydaniu pluginu (Packagist, najwyżej raz na 12 h); false: bez ruchu do repo.packagist.org
     bulk:
-        max_shipments: 50         # 1–200; najwięcej przesyłek na stronie „Wysyłka masowa” i numerów w jednej zbiorczej etykiecie
-        time_budget: 30           # s, 10–300; po tym czasie partia nie zaczyna kolejnego Zlecenia (trwające kończy się do timeouts.total)
+        max_shipments: 50         # 1–200; najwięcej przesyłek na stronie „Wysyłka masowa” i numerów w jednej zbiorczej etykiecie lub protokole
+        label_group_size: 20      # 1–200; zamówień w jednym pliku zbiorczej etykiety (jedno get_label), najwyżej max_shipments; większa grupa jest dzielona na pliki
+        time_budget: 30           # s, 10–300; po tym czasie partia nie zaczyna kolejnego Zlecenia (trwające kończy się w czasie z „Limity czasu serwera”)
     additional_point_services: {} # usługi z punktem odbiorcy spoza wbudowanej tabeli: {KOD_USŁUGI: DOSTAWCA_MAPY}
     default_urls:                 # proponowane URL-e profili; dozwolone wyłącznie z tym samym schematem i portem
         sandbox: 'https://api-sandbox.polkurier.pl'
@@ -596,6 +606,11 @@ konfigurację, popraw oba miejsca.
   dzielą adres proxy i jego limit (`php bin/console polkurier:diagnose` ostrzega przy pustym `trusted_proxies`). Adresy IPv6 są
   liczone per /64 oraz zbiorczo per /56 (`client_lookups.network_limit`); transport `mock` nie jest limitowany.
   Po przekroczeniu czasu połączenia z API wyszukiwanie punktów danego konta robi 30-sekundową przerwę bez wywołań.
+- **Ruch rozproszony (boty):** limity `checkout.client_lookups` zatrzymują pojedynczego klienta i jedną sieć,
+  a `shop_budget` i `account_budget` chronią limit API. Ruch z wielu adresów IP naraz może jednak wyczerpać wspólną
+  pulę i do jej odnowienia wyłączyć wyszukiwanie punktów odbioru wszystkim klientom; plugin nie odróżni takiego ruchu
+  od zwykłych klientów. Ochrona przed nim należy do brzegu sklepu: WAF, CDN albo limit żądań na reverse proxy dla tras
+  checkoutu.
 - **Domyślny budżet konta (zmiana w 0.2.0):** `checkout.account_budget` bez wpisu to 60 % `shop_budget`. Sklep z jednym
   kontem Polkurier może więc wykorzystać w checkoucie tylko tyle; ustaw `account_budget` jawnie albo `0`, aby wyłączyć limit konta.
 - **Kilka serwerów aplikacji:** opcje `cache_pool` (także `checkout.cache_pool`) i `lock_factory` muszą wskazywać magazyn współdzielony przez wszystkie
@@ -607,12 +622,19 @@ konfigurację, popraw oba miejsca.
   obowiązuje dłuższa z wartości (narastającej przerwy i `Retry-After`), a sam `Retry-After` jest obcinany do 3600 s.
   Po upływie przerwy przechodzi jedno żądanie próbne: jego odpowiedź zamyka bezpiecznik, kolejna odmowa otwiera go
   na dłużej. Gdy magazyn stanu jest niedostępny, wywołanie jest odrzucane przed wysłaniem. Dotyczy to wszystkich
-  kanałów sklepu, bo Polkurier liczy limit na adres IP.
-- **Pula `carrier_catalog.cache_pool`** przechowuje dwie rzeczy: pobrane listy usług przewoźników (osobno dla każdego
-  konta, 30 dni; po `stale_after` panel prosi o odświeżenie, ale starsza lista nadal jest używana) oraz pobrane
-  godziny podjazdu kuriera (30 minut, a po nieudanym pobraniu przerwa 300 s bez automatycznego ponawiania).
+  kanałów sklepu, bo Polkurier liczy limit na adres IP. Awaria magazynu wskazanego w `rate_limit.cache_pool` albo
+  `rate_limit.lock_factory` (np. niedostępny Redis) zatrzymuje więc wywołania API Polkurier do czasu jego powrotu:
+  w panelu, w cronie statusów i w checkoucie, gdzie działają tylko odpowiedzi zapamiętane wcześniej w
+  `checkout.cache_pool`. To świadomy wybór — bez wspólnego stanu plugin nie umie dotrzymać limitu na adres IP. Zapewnij
+  temu magazynowi taką samą dostępność jak bazie sklepu.
+- **Pula `carrier_catalog.cache_pool`** przechowuje cztery rodzaje danych: pobrane listy usług przewoźników (osobno
+  dla każdego konta, 30 dni; po `stale_after` panel prosi o odświeżenie, ale starsza lista nadal jest używana), pobrane
+  godziny podjazdu kuriera (30 minut, a po nieudanym pobraniu przerwa 300 s bez automatycznego ponawiania), wynik
+  sprawdzenia nowszego wydania pluginu (`update_check`, 12 h po sukcesie, 1 h po porażce) oraz pamięć o dostępności
+  weryfikacji rachunku bankowego na koncie Polkurier (30 dni, z przerwą 300 s po nieudanym odczycie).
   Nie jest to trwała baza: po wyczyszczeniu puli lista usług trzeba pobrać ponownie przyciskiem **Pobierz usługi**
-  (status usług w mapowaniach pokazuje wtedy „niesprawdzona”). Na produkcji wskaż pulę trwałą i współdzieloną.
+  (status usług w mapowaniach pokazuje wtedy „niesprawdzona”), a pozostałe wpisy odbudowują się przy użyciu.
+  Na produkcji wskaż pulę trwałą i współdzieloną (np. Redis); domyślne `cache.app` zostaje domyślne.
 - **Mapa punktów:** token mapy działa tylko na hoście map swojego środowiska, dlatego `points_map` ma osobne
   adresy dla sandboxa i produkcji (`script` i `stylesheet` mogą też być ścieżką na hoście sklepu, np. kopią plików;
   http wyłącznie z `allow_insecure_http`). Pliki widżetu nie mają wersji w nazwie i nie wysyłają nagłówków CORS,
@@ -701,14 +723,21 @@ w Polkurier przypisane do wtyczki Sylius.
    przewozowe, cenę, link śledzenia i próby (z identyfikatorem korelacji). Plugin nie zmienia stanu przesyłki ani
    zamówienia w Sylius; list przewozowy zapisuje w polu śledzenia przesyłki Sylius tylko wtedy, gdy jest puste, i nigdy
    go nie nadpisuje (przy innym numerze zostaje numer Sylius, a przycisk **Zapisz numer w Sylius** zapisuje numer
-   z Polkurier, gdy pole jest puste).
+   z Polkurier, gdy pole jest puste). Gdy Sylius wysyła przesyłkę („Wyślij”) z pustym polem śledzenia, np. z formularza
+   otwartego przed utworzeniem Zlecenia, plugin wpisuje tam numer listu przed zapisem, więc trafia on też do e-maila
+   o wysyłce. Numeru wpisanego w formularzu nie zmienia. Przy adapterze maszyny stanów winzou działa to tylko dla
+   formularza w panelu.
 5. **Etykieta.** **Pobierz etykietę (PDF)** na stronie Zlecenia albo w karcie przesyłki zamówienia pobiera plik na
    żądanie. Plugin niczego nie przechowuje: każde kliknięcie to osobne wywołanie Polkurier, a plik trafia do
    przeglądarki z nagłówkami `Cache-Control: private, no-store` i `Content-Disposition: attachment`. Obsługiwany jest
    wyłącznie PDF — gdy przewoźnik zwróci inny format (np. ZPL), plugin odmawia i trzeba ustawić PDF dla przewoźnika
    w panelu Polkurier. Przycisk jest dostępny tylko dla Zlecenia w stanie „Utworzone”. Etykieta, której Polkurier nie
    zwraca (anulowane Zlecenie, Zlecenie innego konta, etykieta jeszcze niegotowa), kończy się komunikatem
-   „niedostępna”.
+   „niedostępna”. Obok jest **Pobierz protokół (PDF)**: protokół zdawczo-odbiorczy tego Zlecenia z Polkurier, pobierany
+   tak samo (na żądanie, bez przechowywania, tylko dla „Utworzone”). Polkurier wystawia protokół tylko Zleceniu
+   z numerem listu przewozowego; bez numeru plugin prosi o odświeżenie statusu. Protokół zawiera dane nadawcy
+   i odbiorcy, więc obowiązują te same zasady co przy etykiecie. Protokół wielu Zleceń naraz pobierzesz ze strony
+   „Wysyłka masowa” (sekcja **Protokół zdawczo-odbiorczy**).
 6. **Status.** Karta **Status w Polkurier** pokazuje ostatni znany status (`O`, `P`, `OC`, `WP`, `D`, `Z`, `W`, `A`
    z opisami w języku panelu). **Odśwież status** sprawdza go od razu (najwyżej raz na 60 s dla jednego Zlecenia); poza tym
    statusy odświeża cron ([Automatyczne sprawdzanie statusów Zleceń](#automatyczne-sprawdzanie-statusów-zleceń)).
@@ -828,12 +857,43 @@ Na liście zamówień wtyczka pozwala nagłówkom kolumn zawijać się, żeby do
   bez etykiety (np. list usunięty u przewoźnika), a strony układa po przewoźnikach, nie w kolejności zaznaczenia —
   porównaj liczbę etykiet z liczbą paczek. Gdy którekolwiek zaznaczone Zlecenie nie nadaje się do pobrania, wtyczka
   odmawia w całości, zamiast pominąć je bez słowa. Etykiety zaznaczonych Zleceń pobierzesz też z listy **Polkurier →
-  Zlecenia** (akcja **Polkurier: etykiety zaznaczonych**).
-- **Limity czasu serwera:** jedno żądanie „Nadaj zaznaczone” trwa do `bulk.time_budget` plus czas ostatniego Zlecenia
-  (do `timeouts.total`, domyślnie 30 s), czyli przy ustawieniach domyślnych do ok. 60 s. Timeout proxy (nginx
-  `fastcgi_read_timeout`, load balancer) i PHP-FPM (`request_terminate_timeout`) muszą być dłuższe — inaczej przeglądarka
-  pokaże błąd, a przerwane Zlecenie zostanie w stanie niepewnym. Przy krótszych limitach zmniejsz `bulk.time_budget`.
-- Strona przeglądu buduje szkic każdej przesyłki: przy 50 przesyłkach to kilkaset zapytań SQL, kilka sekund.
+  Zlecenia** (akcja **Polkurier: etykiety i protokół zaznaczonych**). Jeden plik obejmuje najwyżej `bulk.label_group_size`
+  Zleceń (domyślnie 20, ale nie więcej niż `bulk.max_shipments`): większa grupa konta jest dzielona na kilka plików
+  z osobnymi przyciskami (50 Zleceń to 3 pliki), bo czas jednego `get_label` rośnie szybko z liczbą numerów. Pomiar na
+  testowym API Polkurier (14.12.2026, sandbox, etykiety przykładowe, wartości orientacyjne od dołu): 1–10 numerów
+  poniżej 0,4 s, 25 numerów 0,5–1,8 s, 50 numerów 17–23 s (plik 2 MB). Polkurier przetwarza numery po kolei, a brakującą
+  etykietę pobiera od przewoźnika w trakcie żądania i zachowuje ją, więc ponowna próba tych samych numerów jest zwykle
+  szybsza. Gdy pobranie zbiorczej etykiety nie powiedzie się po wysłaniu żądania (błąd sieci albo wynik niepewny,
+  więcej niż jedno Zlecenie), komunikat podpowiada, żeby spróbować ponownie za chwilę albo zaznaczyć mniej Zleceń.
+- **Protokół zdawczo-odbiorczy:** sekcja pod etykietami daje jeden protokół PDF na konto Polkurier dla tych samych
+  Zleceń co etykiety (utworzone, z numerem listu, nieanulowane) — listę, którą podpisuje kurier. Polkurier sam grupuje
+  protokół według przewoźnika i adresu nadawcy, zwykle po kilka Zleceń na stronie, dlatego plik nie jest dzielony po
+  `bulk.label_group_size`, tylko powyżej `bulk.max_shipments`. Pomiar na testowym API Polkurier (15.12.2026, sandbox):
+  50 Zleceń 0,7 s (571 KB), 150 Zleceń 1,6 s (1,3 MB). Zasady są jak przy etykietach: odmowa w całości, gdy któreś
+  Zlecenie się nie nadaje, oczekiwana liczba Zleceń i paczek na stronie (Polkurier może po cichu pominąć Zlecenie, więc
+  porównaj wiersze protokołu), plik bez przechowywania i z tymi samymi nagłówkami.
+- **Limity czasu serwera:** jedno żądanie „Nadaj zaznaczone” w najgorszym razie trwa
+  `bulk.time_budget + 2 × (timeouts.total + 2 × 3 s)`. Po budżecie partia nie zaczyna kolejnego Zlecenia, ale trwające
+  obejmuje do dwóch wywołań API (sprawdzenie okna podjazdu i `create_order`), a każde może czekać na strażnika hosta
+  API (do 3 s przed wywołaniem i po nim). Przy ustawieniach domyślnych to ok. 102 s, przy największych (`time_budget`
+  300, `timeouts.total` 55) ok. 422 s. Limity serwera muszą być wyższe: nginx `fastcgi_read_timeout` albo
+  `proxy_read_timeout`, Apache `ProxyTimeout`, PHP-FPM `request_terminate_timeout`, a za Cloudflare limit 100 s (stały,
+  więc zmniejsz `bulk.time_budget`). `max_execution_time` nie jest tu ograniczeniem: na Linuksie liczy czas procesora,
+  a akcja i tak go podnosi. Wtyczka nie widzi limitów proxy ani FPM; `polkurier:diagnose` zawsze podaje policzony czas
+  (kontrola `bulk.request_time`).
+  - **Timeout proxy nie zatrzymuje partii:** PHP pracuje dalej, a wynik trafia do sesji. Przeglądarka pokaże błąd, ale
+    po ponownym otwarciu strony „Wysyłka masowa” dla tych samych przesyłek w ciągu 15 minut zobaczysz baner „Dostępny
+    jest wynik ostatniej wysyłki zbiorczej dla tych przesyłek” z linkiem do wyniku. Zamknięcie karty przeglądarki też
+    nie przerywa partii.
+  - **Zabity proces** (`request_terminate_timeout`, brak pamięci, restart FPM) zostawia wiersz w stanie „w toku”, który
+    po 120 s jest czytany jako niepewny („Sprawdź w Polkurier”). Blokada partii wygasa po `time_budget + 180 s`
+    tylko w magazynach z wygasaniem (Redis, DBAL, Memcached); blokada plikowa (`flock`) i semafor zwalniają się
+    razem z procesem.
+- Strona przeglądu buduje szkic każdej przesyłki: przy 50 przesyłkach to kilkaset zapytań SQL, kilka sekund. „Nadaj
+  zaznaczone” buduje przegląd tylko dla zaznaczonych wierszy: przy 2 z 10 zaznaczonych 58 zapytań zamiast 82.
+- Zlecenie, w którym nadanie rzuciło nieoczekiwany wyjątek, jest pokazane jako niepewne („Sprawdź w Polkurier”), nie
+  jako pominięte: wyjątek mógł wystąpić po udanym `create_order`. Partia zatrzymuje się, jak przy każdym wyniku
+  niepewnym.
 
 Usunięcie zbiorczej akcji z listy zamówień — mutator jak w „Szybka akcja na liście zamówień”
 (`removeAction(OrderListShipmentActionMutator::BULK_ACTION, 'bulk')`), z listy Zleceń — mutator siatki
@@ -894,8 +954,12 @@ na produkcji sprawdź kolejno:
    (`points_map.*.script` i `stylesheet` jako ścieżka na hoście sklepu), pamiętając o ich aktualizacji.
 10. **Adres na etykiecie.** Na etykiecie pierwszego Zlecenia każdego przewoźnika sprawdź ulicę z numerem domu i lokalu
     (wtyczka wysyła osobne pola `street`, `housenumber` i `flatnumber`; sposób składania ich przez każdego przewoźnika
-    nie jest potwierdzony).
-11. **Kontrola końcowa.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=KOD`
+    nie jest potwierdzony). Przy pierwszym Zleceniu pobierz też protokół (**Pobierz protokół (PDF)**) i sprawdź, czy
+    zawiera to Zlecenie (kontrakt `get_protocol` potwierdzony na sandboxie).
+11. **Ruch wychodzący.** Serwer musi móc połączyć się z hostem API z profilu kanału (HTTPS) oraz — dla informacji o
+    nowszym wydaniu pluginu — z `repo.packagist.org:443`; jeśli firewall wychodzący tego nie dopuszcza, ustaw
+    `update_check.enabled: false` ([Ustawienia instalacji](#ustawienia-instalacji)).
+12. **Kontrola końcowa.** `bin/console polkurier:diagnose`, `bin/console polkurier:connection:test --channel=KOD`
     dla każdego kanału oraz pierwsze Zlecenie na koncie sandbox przed przełączeniem na produkcję.
 
 ## Diagnostyka
@@ -917,7 +981,7 @@ Polecenia uruchamiaj jako użytkownik aplikacji (jak `www-data`); komunikaty i l
 | Polecenie | Cel |
 |---|---|
 | `polkurier:shipments:sync-statuses` | sprawdzanie statusów Zleceń z crona (opcje i kody wyjścia: [Automatyczne sprawdzanie statusów Zleceń](#automatyczne-sprawdzanie-statusów-zleceń)) |
-| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | kontrola konfiguracji instalacji, m.in. rodzaju magazynów blokad i pul cache (lokalny / współdzielony / nieznany), ustawienia `framework.trusted_proxies` (ostrzeżenie, gdy puste), metod płatności oznaczonych jako pobranie w każdym kanale (`cod.<KANAŁ>`, ostrzeżenie, gdy brak) i czytelności zapisanych tokenów aktualnym kluczem (`encryption.tokens`). Z `--require-shared-stores` magazyn lokalny jest błędem — użyj na instalacji z kilkoma serwerami aplikacji. Kod wyjścia `0` albo `1` przy błędach; z `--fail-on-warning` także przy ostrzeżeniach (wynik „nieznany” się nie liczy). Na świeżej instalacji, przed pierwszym przebiegiem `sync-statuses`, sprawdzenie synchronizacji statusów jest ostrzeżeniem; zaległość synchronizacji statusów (`status_sync.backlog`, zob. „Pojemność”) też jest ostrzeżeniem. Kontrola `plugin.version` podaje wersję zainstalowaną i znaną najnowszą z cache (bez ruchu sieciowego) i jest zawsze OK, więc nie psuje `--fail-on-warning` |
+| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | kontrola konfiguracji instalacji, m.in. rodzaju magazynów blokad i pul cache (lokalny / współdzielony / nieznany), ustawienia `framework.trusted_proxies` (ostrzeżenie, gdy puste), metod płatności oznaczonych jako pobranie w każdym kanale (`cod.<KANAŁ>`, ostrzeżenie, gdy brak) i czytelności zapisanych tokenów aktualnym kluczem (`encryption.tokens`). Z `--require-shared-stores` magazyn lokalny jest błędem — użyj na instalacji z kilkoma serwerami aplikacji. Kod wyjścia `0` albo `1` przy błędach; z `--fail-on-warning` także przy ostrzeżeniach (wynik „nieznany” się nie liczy). Na świeżej instalacji, przed pierwszym przebiegiem `sync-statuses`, sprawdzenie synchronizacji statusów jest ostrzeżeniem; zaległość synchronizacji statusów (`status_sync.backlog`, zob. „Pojemność”) też jest ostrzeżeniem. Kontrola `bulk.request_time` podaje najdłuższy czas żądania wysyłki masowej i przypomina o limitach proxy i PHP-FPM; ostrzega tylko w żądaniu webowym, gdy `max_execution_time` jest większy od zera, mniejszy od tego czasu i nie da się go podnieść. Kontrola `plugin.version` podaje wersję zainstalowaną i znaną najnowszą z cache (bez ruchu sieciowego) i jest zawsze OK, więc nie psuje `--fail-on-warning` |
 | `polkurier:connection:test --channel=KOD [--environment=sandbox\|production]` | test połączenia zapisanego profilu kanału (`heartbeat`, `test_auth_api` — tylko odczyt); bez `--environment` aktywne środowisko kanału. Na transporcie `mock` wynik jest oznaczony jako symulacja. Kod wyjścia `0` (sukces), `1` (test nieudany), `2` (błędne opcje, nieznany kanał lub kanał bez ustawień Polkurier) |
 | `polkurier:retention:purge [--days=N] [--dry-run]` | retencja danych odbiorców i prób odczytu (patrz [Retencja danych](#retencja-danych)) |
 | `polkurier:encryption:rotate-key --new-key=ŚCIEŻKA [--dry-run]` | ponowne szyfrowanie tokenów nowym kluczem (patrz [Klucz szyfrowania i rotacja](#klucz-szyfrowania-i-rotacja)) |
@@ -973,7 +1037,7 @@ z crona wiersza nie zapisują). `polkurier:retention:purge` usuwa je po okresie 
   a nadpisany adres zostaje na potrzeby ponownej wysyłki, dopóki ktoś go nie potwierdzi;
 - **zeruje nadpisany adres odbiorcy i odcisk odbiorcy szkicu** niezmienianego od ponad N dni (liczone od ostatniego
   zapisu); szkic, paczki, nadawca, opis i punkt odbioru zostają, a strona szkicu pokazuje znowu adres z zamówienia;
-- **usuwa** próby odczytu (`status_sync`, `get_orders`, `get_label`) starsze niż N dni, z wyjątkiem prób Zleceń
+- **usuwa** próby odczytu (`status_sync`, `get_orders`, `get_label`, `get_protocol`) starsze niż N dni, z wyjątkiem prób Zleceń
   wciąż otwartych;
 - **nigdy nie rusza** prób `create`, `cancel`, `release` i `resolve`, przesyłek w stanie wysyłania, niepewnym,
   anulowania lub niepewnego anulowania ani opisu zawartości i pól dodatkowych przewoźnika.
@@ -989,8 +1053,14 @@ w logu kanału `polkurier`), `2` (błędne `--days`). Przykład crona raz na dob
 30 3 * * * www-data cd /var/www/shop && php bin/console polkurier:retention:purge --no-interaction --env=prod
 ```
 
-Przesyłki Sylius, która ma wiersz Polkurier (także szkic), nie da się usunąć (klucz obcy `RESTRICT`) — to świadoma
-ochrona historii Zleceń.
+Usunięcie przesyłki Sylius przez Doctrine (także razem z zamówieniem) usuwa w tej samej transakcji jej szkic
+Polkurier, jeśli to jedyny wiersz tej przesyłki w `polkurier_shipment`, jest w stanie `draft` i nie ma żadnej próby
+w `polkurier_shipment_attempt`. Przesyłki ze śladem Zlecenia (próba nadania, Zlecenie utworzone, anulowane lub
+odłączone) nadal nie da się usunąć (klucz obcy `RESTRICT`) — to świadoma ochrona historii Zleceń; te wiersze znikają
+tylko zgodnie z retencją. Surowy SQL omija ten mechanizm: przed `DELETE FROM sylius_shipment` usuń sam szkic, np.
+`DELETE FROM polkurier_shipment WHERE shipment_id = :id AND state = 'draft' AND NOT EXISTS (SELECT 1 FROM
+polkurier_shipment_attempt a WHERE a.shipment_id = :id)`, po sprawdzeniu, że przesyłka ma w `polkurier_shipment`
+tylko ten jeden wiersz.
 
 ### Klucz szyfrowania i rotacja
 
@@ -1026,7 +1096,9 @@ głównej, nowe funkcje w wersjach pobocznych, poprawki w łatkach. Kroki po akt
 [`UPGRADE.md`](UPGRADE.md).
 
 **Obsługiwane środowisko (1.x):** PHP ^8.4, Sylius ^2.3, baza MySQL lub MariaDB. PostgreSQL i inne platformy nie są
-obsługiwane — migracje pluginu przerywają się z komunikatem zamiast cicho się pomijać.
+obsługiwane — migracje pluginu przerywają się z komunikatem zamiast cicho się pomijać. Schemat Sylius musi mieć
+standardowe nazwy tabel (`sylius_*`): migracje pluginu tworzą klucze obce do tych tabel (m.in. `sylius_channel`,
+`sylius_shipment`, `sylius_shipping_method`), a adaptery odpytują je po nazwie.
 
 **Publiczne API pluginu w 1.x**, objęte gwarancją SemVer:
 
@@ -1038,8 +1110,19 @@ obsługiwane — migracje pluginu przerywają się z komunikatem zamiast cicho s
 
 **Poza gwarancją:** klasy PHP pluginu są wewnętrzne i mogą się zmienić także w wersji poprawkowej lub pobocznej. Porty
 warstwy aplikacji (`Polkurier\SyliusPlugin\Application\Port`) są eksperymentalnymi punktami rozszerzeń: można je
-implementować, ale ich sygnatury mogą się zmienić w wersji pobocznej, co zostanie opisane w `CHANGELOG.md`.
+implementować, ale ich sygnatury mogą się zmienić w wersji pobocznej, co zostanie opisane w `CHANGELOG.md`. Typy występujące w sygnaturach tych portów (obiekty
+zapytań i wyników) podlegają tej samej polityce co same porty.
 Treść komunikatów w panelu, logach i w danych wyjściowych poleceń nie jest częścią API.
+
+**Zdarzenia Zleceń (eksperymentalne).** Po utworzeniu, anulowaniu, odłączeniu Zlecenia i po zmianie jego statusu
+plugin publikuje przez dyspozytor zdarzeń Symfony obiekty z `Polkurier\SyliusPlugin\Application\Port\Event`:
+`ShipmentCreated`, `ShipmentCancelled`, `ShipmentDetached` i `ShipmentStatusChanged` (subskrypcja po klasie, np.
+`#[AsEventListener(event: ShipmentCreated::class)]`). Niosą wyłącznie identyfikatory i kody, bez danych osobowych;
+numer zamówienia Sylius odczytasz po `shipmentId`. Zdarzenie wychodzi po zapisie i zwolnieniu blokady przesyłki,
+synchronicznie i najwyżej raz: awaria między zapisem a publikacją je gubi, więc integracja wymagająca pewności powinna
+uzgadniać stan z bazy. Wyjątek nasłuchującego jest przechwytywany i logowany (sama klasa wyjątku) i nie cofa operacji.
+Nasłuchujący działa także w poleceniach cron i w wysyłce masowej — powinien być szybki albo przekazywać pracę do
+własnej kolejki. Zdarzenia podlegają tej samej polityce co porty.
 
 **Uprawnienia w panelu.** Plugin wymaga roli `ROLE_ADMINISTRATION_ACCESS` (dostępu do panelu Sylius) i na tym kończy
 kontrolę: każdy administrator panelu może wykonać wszystkie akcje pluginu — zmienić konta i tokeny Polkurier, tworzyć
@@ -1080,6 +1163,26 @@ aktualizacji” w [`UPGRADE.md`](UPGRADE.md) (migracje cofa się przed zmianą p
    sprawdzeniu `SHOW TABLES LIKE 'polkurier\_%'`. Plik klucza szyfrowania jest wspólny z płatnościami Sylius —
    nie usuwaj go.
 
+## Po odtworzeniu bazy z kopii
+
+Odtworzona baza cofa także tabele `polkurier_*`, a Zlecenia utworzone w Polkurier od czasu kopii zostają w Polkurier.
+Plugin porównuje je z bazą tylko przez `external_order_id` zapisany w wierszu przesyłki ([Praca z przesyłkami](#praca-z-przesyłkami),
+krok 8): Zlecenie bez wiersza w odtworzonej bazie jest dla niego nieznane i **nie zostanie przypięte automatycznie**.
+Postępuj w tej kolejności:
+
+1. Wyłącz crony z `polkurier:shipments:sync-statuses` i `polkurier:retention:purge` oraz ewentualne zadanie Schedulera
+   i ustaw `polkurier_sylius.order_submission.enabled: false` (wyczyść cache), żeby żadna akcja nie utworzyła Zlecenia
+   na nieaktualnych danych.
+2. W panelu Polkurier przejrzyj Zlecenia utworzone od chwili wykonania kopii i porównaj je z przesyłkami w
+   **Polkurier → Zlecenia**. Zlecenie, którego nie ma na liście, trzeba obsłużyć w panelu Polkurier; wtyczka go nie
+   odtworzy ani nie przypnie do zamówienia.
+3. Przesyłki odtworzone w stanie **Wysyłanie** albo **Nieznany wynik** rozstrzygnij przez **Sprawdź w Polkurier**
+   (krok 8). Przesyłka odtworzona jako **Szkic**, której Zlecenie powstało już po kopii, nie wie o nim: ponowne
+   utworzenie dałoby zdublowane, płatne Zlecenie, więc najpierw sprawdź ją w panelu Polkurier.
+4. Dopiero po porównaniu włącz z powrotem `order_submission.enabled` i crony. Statusy odtworzonych Zleceń odświeży
+   zwykły przebieg `polkurier:shipments:sync-statuses`. Podobną sytuację (powrót do kopii bazy i Zlecenia utworzone
+   w międzyczasie) opisuje sekcja „Wycofanie aktualizacji” w [`UPGRADE.md`](UPGRADE.md).
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i działanie |
@@ -1087,6 +1190,7 @@ aktualizacji” w [`UPGRADE.md`](UPGRADE.md) (migracje cofa się przed zmianą p
 | Karta statusu Zlecenia ostrzega, że od 3 godzin nie zakończył się żaden przebieg; statusy się nie zmieniają | Nie działa cron (albo działa jako zły użytkownik / w złym środowisku). Uruchom ręcznie `bin/console polkurier:shipments:sync-statuses --dry-run`, sprawdź wpis crona i `status_sync.enabled` |
 | Statusy przestają się odświeżać, w logu odpowiedź 429 albo wstrzymany host | Bezpiecznik limitu API wstrzymuje host na co najmniej 60 s (do 15 min przy kolejnych odmowach) dla wszystkich kanałów sklepu; limit Polkurier liczy się na adres IP. Poczekaj; zmniejsz `status_sync.requests_per_minute`, jeśli ten sam adres IP obsługuje inne systemy |
 | Lista usług w mapowaniu jest pusta albo „niesprawdzona” po czyszczeniu cache | Pobrane listy przewoźników leżą w puli `carrier_catalog.cache_pool` (domyślnie `cache.app`), która ginie z cache aplikacji. Kliknij **Pobierz usługi** ponownie; w produkcji wskaż trwałą, współdzieloną pulę (np. Redis) |
+| Wpis `polkurier_status_email` zostaje w stanie `sending` | Proces przerwano między rezerwacją a zapisem wyniku; wpis `sending` nie jest już ponawiany, więc e-mail o tym statusie nie wyjdzie (plugin woli brak powiadomienia niż duplikat). Podgląd: `SELECT id, external_order_id, status_code, attempts, created_at FROM polkurier_status_email WHERE state = 'sending' ORDER BY created_at;`. Nie zmieniaj stanu ręcznie, jeśli nie masz pewności, że e-mail nie wyszedł: zmiana na `failed` pozwoli wysłać go ponownie i klient może dostać duplikat. Wpisy starsze niż 90 dni usuwa sam przebieg synchronizacji |
 | Test połączenia zawsze „sukces”, ale nic nie dociera do Polkurier | Transport `mock` (domyślny) — wyniki są symulowane. Ustaw `polkurier_sylius.transport: http` i wyczyść cache |
 | Zapis tokenu w panelu kończy się błędem szyfrowania | Brak lub nieczytelny plik klucza (`polkurier_sylius.encryption.key_path`, domyślnie `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`) albo brak rozszerzenia `sodium`. Wygeneruj klucz: `bin/console sylius:payment:generate-key`; sprawdź prawa odczytu dla użytkownika aplikacji |
 | Zapisane tokeny nie dają się odczytać po zmianie serwera lub klucza | Użyty został inny klucz niż przy zapisie. Przywróć oryginalny plik klucza z kopii zapasowej albo wpisz tokeny ponownie |

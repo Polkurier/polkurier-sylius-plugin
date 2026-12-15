@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Application\Bulk;
 use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\RefusalScope;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
+use Polkurier\SyliusPlugin\Application\Submission\BankAccountRefusal;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentOutcome;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentRefusal;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentReport;
@@ -18,8 +19,9 @@ use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentReport;
  * refusal, a validation or business rejection) lets the run go on; a failure of the account or configuration of a
  * channel benches that channel only, so other channels keep going; the bank-account refusals 35/36 bench the cash on
  * delivery rows of the channel; a recognised refusal (ADR-0029) follows its scope: an order-level one goes on, an
- * account-level one (44) benches the channel, a carrier unavailable for the account (45) benches that service only; anything that points at the host (an uncertain outcome, timeout, 5xx, 429, a local
- * refusal of the host guard) or the submission switch stops the whole run.
+ * account-level one (44 insufficient funds, FORBIDDEN 403 account blocked) benches the channel, a carrier unavailable
+ * for the account (45) benches that service only; anything that points at the host (an uncertain outcome, timeout,
+ * 5xx, 429, a local refusal of the host guard) or the submission switch stops the whole run.
  *
  * @internal
  */
@@ -39,9 +41,6 @@ enum BulkRunPolicy
 
     /** Later rows of the same channel that use the same carrier service are not sent (CARRIER_UNAVAILABLE, 45). */
     case BenchServiceInChannel;
-
-    /** Bank-account refusals of API 1.18.0 (ADR-0021): the channel cannot send cash on delivery until it is fixed. */
-    public const BANK_ACCOUNT_ERROR_CODES = ['BANK_ACCOUNT_NOT_VERIFIED', 'BANK_ACCOUNT_REQUIRED'];
 
     /**
      * Decides how the run continues after one row.
@@ -88,7 +87,7 @@ enum BulkRunPolicy
 
         return match ($failure->category) {
             ApiErrorCategory::Validation => self::Continue,
-            ApiErrorCategory::Business => \in_array($failure->apiErrorCode, self::BANK_ACCOUNT_ERROR_CODES, true) ? self::BenchCodInChannel : self::Continue,
+            ApiErrorCategory::Business => null !== BankAccountRefusal::ofCode($failure->apiErrorCode) ? self::BenchCodInChannel : self::Continue,
             ApiErrorCategory::Authentication, ApiErrorCategory::Configuration => self::BenchChannel,
             ApiErrorCategory::RateLimited, ApiErrorCategory::Unavailable, ApiErrorCategory::Transport, ApiErrorCategory::Unknown => self::StopRun,
         };

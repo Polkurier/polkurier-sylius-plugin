@@ -10,6 +10,7 @@ use Polkurier\SyliusPlugin\Application\Api\Exception\DefinitiveRefusalException;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\Query\PayoutAccount;
+use Polkurier\SyliusPlugin\Application\Port\Result\VerificationBudgetDecision;
 use Polkurier\SyliusPlugin\Application\Port\TwoFactorChallenges;
 use Polkurier\SyliusPlugin\Application\Port\VerificationCodeBudget;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
@@ -31,9 +32,11 @@ use Symfony\Component\Lock\LockFactory;
  * click, never while a token is live (a repeated POST shows the code page again instead) and at most
  * VerificationFlow::MAX_REGISTERS times per flow; resends follow the flow's interval and limit. Over the HTTP
  * transport every register or resend also takes one code from the installation-wide VerificationCodeBudget of the
- * account, so other sessions cannot add up to more SMS than the API tolerates. The flow must still
- * match the channel's active account, transport and the draft's number, and a non-blocking lock per flow account
- * keeps two tabs from sending at once (ConfirmBankAccountVerification takes the same lock). Nothing is recorded in
+ * Polkurier account (SubmissionAccountKey, shared by every payout number of the account), so other sessions and other
+ * numbers cannot add up to more SMS than the API tolerates; when the budget cannot be checked the code is still sent
+ * (fail open, the per-flow limits apply). The flow must still match the channel's active account, transport and the
+ * draft's number, and a non-blocking lock per Polkurier account keeps two tabs or two numbers of one account from
+ * sending at once (ConfirmBankAccountVerification takes the same lock). Nothing is recorded in
  * the database: the audit row belongs to the `save_bank_account` call. Logs (channel `polkurier`) carry ids,
  * outcomes and error codes, never the token id, the number or the statement.
  *
@@ -43,7 +46,10 @@ use Symfony\Component\Lock\LockFactory;
  */
 final class SendVerificationCode
 {
-    /** Prefix of the lock shared with ConfirmBankAccountVerification; the flow's account fingerprint follows. */
+    /**
+     * Prefix of the lock shared with ConfirmBankAccountVerification; the SubmissionAccountKey of the Polkurier account
+     * (64 hex characters) follows, so the lock covers every payout number of the account.
+     */
     public const LOCK_PREFIX = 'polkurier_bank_verification_';
 
     /**
@@ -55,8 +61,8 @@ final class SendVerificationCode
 
     /**
      * @param bool                        $simulated  whether the transport is `mock`, so nothing reaches Polkurier
-     * @param VerificationCodeBudget|null $codeBudget installation-wide code budget per account; null for no shared
-     *                                                limit (mock transport)
+     * @param VerificationCodeBudget|null $codeBudget installation-wide code budget per Polkurier account; null for no
+     *                                                shared limit (mock transport)
      */
     public function __construct(
         private readonly ApiProfileProvider $profileProvider,
@@ -110,14 +116,15 @@ final class SendVerificationCode
         $log['environment'] = $environment->value;
         $log['host'] = $profile->getHost();
 
-        if (!$this->matches($flow, $profile, $account)) {
+        $accountKey = SubmissionAccountKey::of($profile);
+        if (!$this->matches($flow, $accountKey, $profile, $account)) {
             return $this->report(SendCodeOutcome::FlowInvalid, $log, $environment, null);
         }
         if (!$statementAccepted && !$flow->accepted) {
             return $this->report(SendCodeOutcome::NotAccepted, $log, $environment, $flow);
         }
 
-        $lock = $this->lockFactory->createLock(self::LOCK_PREFIX . $flow->account, self::LOCK_TTL_SECONDS);
+        $lock = $this->lockFactory->createLock(self::LOCK_PREFIX . $accountKey, self::LOCK_TTL_SECONDS);
         if (!$lock->acquire(false)) {
             // The flow as loaded: a step that did nothing must not overwrite what the other request stores.
             return $this->report(SendCodeOutcome::Busy, $log, $environment, $flow);
@@ -128,8 +135,8 @@ final class SendVerificationCode
 
         try {
             return $resend
-                ? $this->resend($flow, $profile, $environment, $account, $log)
-                : $this->register($flow, $profile, $environment, $account, $log);
+                ? $this->resend($flow, $profile, $accountKey, $environment, $account, $log)
+                : $this->register($flow, $profile, $accountKey, $environment, $account, $log);
         } finally {
             $lock->release();
         }
@@ -138,7 +145,7 @@ final class SendVerificationCode
     /**
      * @param LogContext $log
      */
-    private function register(VerificationFlow $flow, ApiProfile $profile, ApiEnvironment $environment, PayoutAccount $account, array $log): VerificationStepReport
+    private function register(VerificationFlow $flow, ApiProfile $profile, string $accountKey, ApiEnvironment $environment, PayoutAccount $account, array $log): VerificationStepReport
     {
         $now = $this->clock->now();
         // A live token means the code is on its way already: a repeated POST must not send another SMS.
@@ -148,7 +155,7 @@ final class SendVerificationCode
         if (!$flow->canRegister($now)) {
             return $this->report(SendCodeOutcome::LimitReached, $log, $environment, $flow);
         }
-        if (!$this->consumeSharedBudget($flow)) {
+        if (!$this->consumeSharedBudget($accountKey, $log)) {
             return $this->report(SendCodeOutcome::LimitReached, $log + ['shared_limit' => true], $environment, $flow);
         }
 
@@ -164,7 +171,7 @@ final class SendVerificationCode
     /**
      * @param LogContext $log
      */
-    private function resend(VerificationFlow $flow, ApiProfile $profile, ApiEnvironment $environment, PayoutAccount $account, array $log): VerificationStepReport
+    private function resend(VerificationFlow $flow, ApiProfile $profile, string $accountKey, ApiEnvironment $environment, PayoutAccount $account, array $log): VerificationStepReport
     {
         $now = $this->clock->now();
         if (!$flow->hasLiveChallenge($now) || null === $flow->challengeId) {
@@ -175,7 +182,7 @@ final class SendVerificationCode
 
             return $this->report($outcome, $log, $environment, $flow);
         }
-        if (!$this->consumeSharedBudget($flow)) {
+        if (!$this->consumeSharedBudget($accountKey, $log)) {
             return $this->report(SendCodeOutcome::LimitReached, $log + ['shared_limit' => true], $environment, $flow);
         }
 
@@ -188,19 +195,39 @@ final class SendVerificationCode
         return $this->report(SendCodeOutcome::Resent, $log, $environment, $flow->withResent($challenge, $this->clock->now()));
     }
 
-    /** One code from the installation-wide budget of the flow's account; always granted without a budget. */
-    private function consumeSharedBudget(VerificationFlow $flow): bool
+    /**
+     * One code from the installation-wide budget of the Polkurier account. Fails open: only an exhausted budget stops
+     * the code; one that cannot be checked (or throws) lets it go, the per-flow limits still apply.
+     *
+     * @param LogContext $log
+     */
+    private function consumeSharedBudget(string $accountKey, array $log): bool
     {
-        return null === $this->codeBudget || $this->codeBudget->tryConsume($flow->account);
+        if (null === $this->codeBudget) {
+            return true;
+        }
+
+        try {
+            return VerificationBudgetDecision::Exhausted !== $this->codeBudget->tryConsume($accountKey);
+        } catch (\Throwable $exception) {
+            // Class only: the message of a custom implementation may quote its key.
+            $this->logger->warning('Could not check the bank account verification code budget; the code is sent anyway.', [
+                'channel' => $log['channel'],
+                'correlation_id' => $log['correlation_id'],
+                'exception_class' => get_debug_type($exception),
+            ]);
+
+            return true;
+        }
     }
 
     /**
      * The flow belongs to the channel's current account and transport and to the number the draft holds now.
      */
-    private function matches(VerificationFlow $flow, ApiProfile $profile, PayoutAccount $account): bool
+    private function matches(VerificationFlow $flow, string $accountKey, ApiProfile $profile, PayoutAccount $account): bool
     {
         $fingerprint = VerificationFlow::accountFingerprint(
-            SubmissionAccountKey::of($profile),
+            $accountKey,
             WireFormat::polishBankAccount($account->number) ?? $account->number,
         );
 

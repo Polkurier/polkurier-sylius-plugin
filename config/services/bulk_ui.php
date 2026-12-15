@@ -6,6 +6,8 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use Polkurier\SyliusPlugin\Application\Bulk\BulkCreateShipments;
 use Polkurier\SyliusPlugin\Application\Label\FetchLabelBundle;
+use Polkurier\SyliusPlugin\Application\Label\FetchProtocolBundle;
+use Polkurier\SyliusPlugin\Application\Label\ShipmentDocumentKind;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\BulkSelectionReader;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineBulkSelectionReader;
@@ -17,10 +19,11 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkSelectionLoader;
 use Polkurier\SyliusPlugin\Sylius\Admin\Bulk\BulkShipmentsAccess;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\BulkCreateShipmentsAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\BulkShipmentsPageAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadLabelBundleAction;
+use Polkurier\SyliusPlugin\Sylius\Admin\Controller\DownloadDocumentBundleAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\BulkCreatePresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\LabelBundlePresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
 use Polkurier\SyliusPlugin\Sylius\Admin\Submission\DetachedOrdersProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\BulkReturnExtension;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\BulkReturnRuntime;
@@ -39,12 +42,12 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services = $container->services();
 
     $services->set('polkurier_sylius.bulk_selection_reader', DoctrineBulkSelectionReader::class)
-        ->args([service('doctrine.dbal.default_connection')]);
+        ->args([service('polkurier_sylius.connection')]);
     $services->alias(BulkSelectionReader::class, 'polkurier_sylius.bulk_selection_reader');
 
     $services->set(BulkSelectionLoader::class)
         ->args([
-            service('doctrine.orm.entity_manager'),
+            service('polkurier_sylius.entity_manager'),
             service(BulkSelectionReader::class),
             param('sylius.model.order.class'),
             param('sylius.model.shipment.class'),
@@ -56,6 +59,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ApiProfileProvider::class),
             $builder->getParameter('polkurier_sylius.simulated'),
             param('polkurier_sylius.bulk.max_shipments'),
+            param('polkurier_sylius.bulk.label_group_size'),
         ]);
 
     $services->set(BulkReviewBuilder::class)
@@ -68,7 +72,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ]);
 
     $services->set(BulkResultsMemory::class)
-        ->args([service('request_stack')]);
+        ->args([service('request_stack'), service(ClockInterface::class)]);
 
     $services->set(BulkReturnMemory::class)
         ->args([service('request_stack'), param('polkurier_sylius.bulk.max_shipments')]);
@@ -81,10 +85,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('twig.runtime');
 
     $services->set(BulkShipmentsAccess::class)
-        ->args([
-            service('security.authorization_checker'),
-            service('security.csrf.token_manager'),
-        ]);
+        ->args([service(AdminRequestGuard::class)]);
 
     $services->set(BulkCreatePresenter::class)
         ->args([service('translator')]);
@@ -101,6 +102,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(BulkReturnMemory::class),
             service(BulkCreatePresenter::class),
             service('twig'),
+            service(ClockInterface::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -122,17 +124,24 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ])
         ->tag('controller.service_arguments');
 
-    $services->set(DownloadLabelBundleAction::class)
-        ->args([
-            service(BulkShipmentsAccess::class),
-            service(BulkSelectionLoader::class),
-            service(FetchLabelBundle::class),
-            service(LabelBundlePresenter::class),
-            service('router'),
-            service('security.token_storage'),
-            service(LiveSessionRelease::class),
-            service(ClockInterface::class),
-            param('polkurier_sylius.bulk.max_shipments'),
-        ])
-        ->tag('controller.service_arguments');
+    // One action class per document kind (ADR-0028 K14, R7b-P2): the routes name these service ids.
+    foreach ([
+        'polkurier_sylius.admin.download_label_bundle' => [ShipmentDocumentKind::Label, FetchLabelBundle::class],
+        'polkurier_sylius.admin.download_protocol_bundle' => [ShipmentDocumentKind::Protocol, FetchProtocolBundle::class],
+    ] as $id => [$kind, $useCase]) {
+        $services->set($id, DownloadDocumentBundleAction::class)
+            ->args([
+                $kind,
+                service(BulkShipmentsAccess::class),
+                service(BulkSelectionLoader::class),
+                service($useCase),
+                service(LabelBundlePresenter::class),
+                service('router'),
+                service('security.token_storage'),
+                service(LiveSessionRelease::class),
+                service(ClockInterface::class),
+                param('polkurier_sylius.bulk.max_shipments'),
+            ])
+            ->tag('controller.service_arguments');
+    }
 };

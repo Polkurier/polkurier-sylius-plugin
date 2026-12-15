@@ -78,6 +78,17 @@ final class RemoteAccountBooks implements ResetInterface
         return $this->books[$channelCode];
     }
 
+    /**
+     * Whether forChannel() already holds the book (or its absence) for the channel in this request, so asking again
+     * costs no API call. A pure query for callers that release the session lock just before a live read.
+     *
+     * @param string $channelCode channel of the listed bank accounts
+     */
+    public function isLoaded(string $channelCode): bool
+    {
+        return \array_key_exists($channelCode, $this->books);
+    }
+
     public function reset(): void
     {
         $this->books = [];

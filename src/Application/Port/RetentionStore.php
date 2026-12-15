@@ -17,7 +17,7 @@ use Polkurier\SyliusPlugin\Application\Retention\RetentionBatch;
  *   prices, status, external ids) stays for audit and reconciliation. The exception is a `created` row cancelled in
  *   Polkurier (`A`): it loses only `request_snapshot`, because it stays active until an admin acknowledges the
  *   cancellation and may return to draft for a re-shipment that needs its override and fingerprint;
- * - deletion of attempt rows of read operations (`status_sync`, `get_orders`, `get_label`) started before the cutoff.
+ * - deletion of attempt rows of read operations (`status_sync`, `get_orders`, `get_label`, `get_protocol`) started before the cutoff.
  *
  * Rows that qualify (the only ones ever anonymised), all by the cutoff:
  * - `cancelled` inactive history rows, by `cancelled_at`;

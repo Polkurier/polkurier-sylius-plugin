@@ -4,7 +4,7 @@
 <div {{ attributes }}>
     {% set settings = this.settings %}
     {% if settings is not null %}
-        {% set token = csrf_token('polkurier_refresh_carriers_' ~ settings.id) %}
+        {% set token = csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Security\\CsrfTokenIds::REFRESH_CARRIERS_PREFIX') ~ settings.id) %}
         <div class="container-xl">
             <div class="card mt-3" id="polkurier-carrier-catalog">
                 <div class="card-header">

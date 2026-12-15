@@ -27,14 +27,6 @@ final class BulkCreateReport
     }
 
     /**
-     * Number of rows that ended with the given outcome, for the summary of the result page.
-     */
-    public function countOf(BulkRowOutcome $outcome): int
-    {
-        return \count(array_filter($this->rows, static fn (BulkCreateRow $row): bool => $outcome === $row->outcome));
-    }
-
-    /**
      * Counts of all outcomes, keyed by BulkRowOutcome value; outcomes with no row are 0.
      *
      * @return array<string, int>

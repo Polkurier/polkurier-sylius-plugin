@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Application\Draft\CompareDraftServices;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceComparisonPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -32,7 +33,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  */
 final class CompareDraftServicesAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_compare_draft_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::COMPARE_DRAFT_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

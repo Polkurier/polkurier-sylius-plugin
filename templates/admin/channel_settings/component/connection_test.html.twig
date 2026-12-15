@@ -2,7 +2,7 @@
    With JavaScript the buttons run the live action; without it they post the form to TestConnectionAction. #}
 <div {{ attributes }}>
     {% if settingsId is not null %}
-        {% set token = csrf_token('polkurier_test_connection_' ~ settingsId) %}
+        {% set token = csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Security\\CsrfTokenIds::TEST_CONNECTION_PREFIX') ~ settingsId) %}
         <div class="container-xl">
             <div class="card mt-3" id="polkurier-connection-test">
                 <div class="card-header">

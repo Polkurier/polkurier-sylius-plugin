@@ -6,6 +6,7 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use Polkurier\SyliusPlugin\Application\Doctor\ChannelSettingsOverview;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\ApiUrlPolicyCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\BulkRequestTimeCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\ChannelSettingsCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\CodMappingCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\EncryptionKeyCheck;
@@ -28,6 +29,7 @@ use Polkurier\SyliusPlugin\Application\Status\StatusSyncHealthCheck;
 use Polkurier\SyliusPlugin\Application\UpdateCheck\CheckPluginUpdate;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineChannelSettingsOverview;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCodMappingOverview;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Guard\CacheApiHostGuard;
 use Polkurier\SyliusPlugin\Sylius\Console\DiagnoseCommand;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -41,14 +43,14 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
 
     $services->set('polkurier_sylius.channel_settings_overview', DoctrineChannelSettingsOverview::class)
         ->args([
-            service('doctrine.orm.entity_manager'),
+            service('polkurier_sylius.entity_manager'),
             param('polkurier_sylius.model.channel_settings.class'),
         ]);
     $services->alias(ChannelSettingsOverview::class, 'polkurier_sylius.channel_settings_overview');
 
     $services->set('polkurier_sylius.cod_mapping_overview', DoctrineCodMappingOverview::class)
         ->args([
-            service('doctrine.orm.entity_manager'),
+            service('polkurier_sylius.entity_manager'),
             param('polkurier_sylius.model.cod_payment_method.class'),
         ]);
     $services->alias(CodMappingOverview::class, 'polkurier_sylius.cod_mapping_overview');
@@ -103,6 +105,13 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // Remembered result of the update check only (ADR-0023): the diagnosis never reads the release source.
     $services->set('polkurier_sylius.doctor.plugin_version', PluginVersionCheck::class)
         ->args([service(CheckPluginUpdate::class)]);
+    // Worst bulk request time (ARCH-17): the guard wait comes from the Infrastructure guard, which the check must not import.
+    $services->set('polkurier_sylius.doctor.bulk_request_time', BulkRequestTimeCheck::class)
+        ->args([
+            param('polkurier_sylius.bulk.time_budget'),
+            param('polkurier_sylius.timeouts.total'),
+            CacheApiHostGuard::MAX_LOCK_WAIT_SECONDS,
+        ]);
 
     $serviceIdOf = static function (string $parameter) use ($builder): string {
         $value = $builder->getParameter($parameter);
@@ -137,6 +146,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             'status_sync_backlog' => service('polkurier_sylius.doctor.status_sync_backlog'),
             'trusted_proxies' => service('polkurier_sylius.doctor.trusted_proxies'),
             'plugin_version' => service('polkurier_sylius.doctor.plugin_version'),
+            'bulk_request_time' => service('polkurier_sylius.doctor.bulk_request_time'),
             ...$storeChecks,
         ]]);
 

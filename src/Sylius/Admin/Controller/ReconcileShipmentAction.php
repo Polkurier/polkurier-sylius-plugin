@@ -10,6 +10,7 @@ use Polkurier\SyliusPlugin\Application\Tracking\SyncShipmentTracking;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReconcileShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -33,7 +34,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class ReconcileShipmentAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_reconcile_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_RECONCILE_PREFIX;
 
     /** Seconds the request may run: one get_orders call, bounded by the SDK executor (55 s). */
     private const TIME_LIMIT_SECONDS = 120;

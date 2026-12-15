@@ -17,7 +17,13 @@ enum LabelFetchRefusal: string
      */
     case NotCreated = 'not_created';
 
-    /** Another label request for the shipment holds the lock. */
+    /**
+     * Protocol only (R7b, ADR-0033): the order has no waybill in the local record yet. The service issues protocols only
+     * for orders with a waybill, so nothing is called; a status refresh fills the waybill in.
+     */
+    case NoWaybill = 'no_waybill';
+
+    /** Another request for the same document of the shipment holds the lock. */
     case Busy = 'busy';
 
     /** The order vanished from the shipment before the call could be recorded. */

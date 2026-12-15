@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component;
 
 use Polkurier\SyliusPlugin\Application\Draft\CompareDraftServices;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\CompareDraftServicesAction;
-use Polkurier\SyliusPlugin\Sylius\Admin\Controller\QuoteShipmentDraftAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentDraftAccess;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
@@ -14,6 +12,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftQuoter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ActionResult;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceComparisonPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceComparisonView;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -86,7 +85,7 @@ final class ShipmentDraftServiceComparisonComponent
      * The "Compare prices" button: like CompareDraftServicesAction, with the table rendered in the card only.
      * A shipment submitted or locked since the page was shown renders the card as not editable, without an API call.
      *
-     * @param string $token CSRF token issued for this shipment (CompareDraftServicesAction::CSRF_TOKEN_PREFIX)
+     * @param string $token CSRF token issued for this shipment (CsrfTokenIds::COMPARE_DRAFT_PREFIX)
      *
      * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException for a non-administrator or an invalid token
      * @throws NotFoundHttpException                                              when the shipment or its channel is unknown
@@ -95,7 +94,7 @@ final class ShipmentDraftServiceComparisonComponent
     public function compare(#[LiveArg] string $token): void
     {
         $this->comparison = null;
-        $target = $this->editableShipment($token, CompareDraftServicesAction::CSRF_TOKEN_PREFIX);
+        $target = $this->editableShipment($token, CsrfTokenIds::COMPARE_DRAFT_PREFIX);
         if (null === $target) {
             return;
         }
@@ -109,7 +108,7 @@ final class ShipmentDraftServiceComparisonComponent
      * The "Quote the saved draft" button: like QuoteShipmentDraftAction, with the result shown in the card instead of a
      * flash message. Prices the saved draft, not values typed into the form and not saved yet (W7b-D1).
      *
-     * @param string $token CSRF token issued for this shipment (QuoteShipmentDraftAction::CSRF_TOKEN_PREFIX)
+     * @param string $token CSRF token issued for this shipment (CsrfTokenIds::QUOTE_DRAFT_PREFIX)
      *
      * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException for a non-administrator or an invalid token
      * @throws NotFoundHttpException                                              when the shipment or its channel is unknown
@@ -118,7 +117,7 @@ final class ShipmentDraftServiceComparisonComponent
     public function quote(#[LiveArg] string $token): void
     {
         $this->quote = null;
-        $target = $this->editableShipment($token, QuoteShipmentDraftAction::CSRF_TOKEN_PREFIX);
+        $target = $this->editableShipment($token, CsrfTokenIds::QUOTE_DRAFT_PREFIX);
         if (null === $target) {
             return;
         }
@@ -130,13 +129,13 @@ final class ShipmentDraftServiceComparisonComponent
     /** CSRF token id of the compare action, for the template. */
     public function tokenId(): string
     {
-        return CompareDraftServicesAction::CSRF_TOKEN_PREFIX . (int) $this->shipmentId;
+        return CsrfTokenIds::COMPARE_DRAFT_PREFIX . (int) $this->shipmentId;
     }
 
     /** CSRF token id of the quote action, for the template. */
     public function quoteTokenId(): string
     {
-        return QuoteShipmentDraftAction::CSRF_TOKEN_PREFIX . (int) $this->shipmentId;
+        return CsrfTokenIds::QUOTE_DRAFT_PREFIX . (int) $this->shipmentId;
     }
 
     /**

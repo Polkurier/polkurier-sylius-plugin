@@ -15,6 +15,6 @@ return static function (ContainerConfigurator $container): void {
     $services = $container->services();
 
     $services->set('polkurier_sylius.order_shipment_states_reader', DoctrineOrderShipmentStatesReader::class)
-        ->args([service('doctrine.dbal.default_connection')]);
+        ->args([service('polkurier_sylius.connection')]);
     $services->alias(OrderShipmentStatesReader::class, 'polkurier_sylius.order_shipment_states_reader');
 };

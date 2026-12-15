@@ -100,7 +100,7 @@
         <field name="cancelRequestedAt" column="cancel_requested_at" type="datetime_immutable" nullable="true" />
         <field name="cancelledAt" column="cancelled_at" type="datetime_immutable" nullable="true" />
 
-        <!-- Status snapshot (ADR-0016 R8): written by DoctrineShipmentSubmissionStore through DBAL without touching version. -->
+        <!-- Status snapshot (ADR-0016 R8): written by DoctrineShipmentStatusStore (behind the DoctrineShipmentSubmissionStore facade) through DBAL without touching version. -->
         <field name="polkurierStatusCode" column="polkurier_status_code" type="string" length="8" nullable="true" />
         <field name="polkurierStatusDate" column="polkurier_status_date" type="datetime_immutable" nullable="true" />
         <field name="deliveredAt" column="delivered_at" type="datetime_immutable" nullable="true" />

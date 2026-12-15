@@ -10,6 +10,7 @@ use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
 use Polkurier\SyliusPlugin\Application\Submission\AdditionalOrdersKey;
 use Polkurier\SyliusPlugin\Application\Submission\ConfirmationTarget;
+use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentRefusal;
 use Polkurier\SyliusPlugin\Application\Submission\RequestSnapshot;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
@@ -66,22 +67,22 @@ final class ConfirmCreateShipmentAction
         $channelCode = $this->access->channelCodeOf($shipment);
 
         if (!$this->enabled) {
-            return $this->redirect($request, $id, 'polkurier_sylius.shipment_create.refused.disabled');
+            return $this->redirect($request, $id, self::refusedKey(CreateShipmentRefusal::Disabled));
         }
         $eligibility = ShipmentDraftPageRenderer::eligibility($shipment);
         if (!$eligibility->isOpen()) {
-            return $this->redirect($request, $id, 'polkurier_sylius.shipment_create.refused.not_editable');
+            return $this->redirect($request, $id, self::refusedKey(CreateShipmentRefusal::NotEditable));
         }
 
         $draft = $this->drafts->forShipment($shipment);
         if (!$draft->isSendable()) {
-            return $this->redirect($request, $id, 'polkurier_sylius.shipment_create.refused.not_sendable');
+            return $this->redirect($request, $id, self::refusedKey(CreateShipmentRefusal::NotSendable));
         }
 
         try {
             $fingerprint = RequestSnapshot::fingerprint($draft->request);
         } catch (\JsonException) {
-            return $this->redirect($request, $id, 'polkurier_sylius.shipment_create.refused.not_sendable');
+            return $this->redirect($request, $id, self::refusedKey(CreateShipmentRefusal::NotSendable));
         }
 
         $environment = $this->environment($channelCode);
@@ -140,6 +141,15 @@ final class ConfirmCreateShipmentAction
         } catch (PolkurierApiException) {
             return '';
         }
+    }
+
+    /**
+     * Flash key of a refusal, built like the POST path does (CreateShipmentPresenter), so the confirmation page and
+     * the create action can never show different texts for the same reason (REF-09).
+     */
+    private static function refusedKey(CreateShipmentRefusal $refusal): string
+    {
+        return 'polkurier_sylius.shipment_create.refused.' . $refusal->value;
     }
 
     private function redirect(Request $request, int $id, ?string $flashKey = null): RedirectResponse

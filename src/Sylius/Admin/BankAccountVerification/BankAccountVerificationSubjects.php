@@ -9,14 +9,11 @@ use Polkurier\SyliusPlugin\Application\BankAccountVerification\VerificationSubje
 use Polkurier\SyliusPlugin\Application\Port\Query\PayoutAccount;
 use Polkurier\SyliusPlugin\Domain\Shipment\BankAccountMask;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\BankAccountInterface;
-use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Sylius\Resource\Doctrine\Persistence\RepositoryInterface;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
-use Symfony\Component\Security\Csrf\CsrfToken;
-use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
 /**
  * VerificationSubjectResolver for the verification started from a local bank account (ADR-0022 D2), e.g. from the
@@ -32,15 +29,14 @@ use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 final class BankAccountVerificationSubjects implements VerificationSubjectResolver
 {
     /** Put between the action's token prefix and the account id, so a shipment token of the same id never matches. */
-    public const CSRF_ID_INFIX = 'account_';
+    public const CSRF_ID_INFIX = CsrfTokenIds::BANK_ACCOUNT_INFIX;
 
     /**
      * @param RepositoryInterface<BankAccountInterface> $accounts
      */
     public function __construct(
         private readonly RepositoryInterface $accounts,
-        private readonly AuthorizationCheckerInterface $authorizationChecker,
-        private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly AdminRequestGuard $guard,
     ) {
     }
 
@@ -56,17 +52,15 @@ final class BankAccountVerificationSubjects implements VerificationSubjectResolv
 
     public function forPost(Request $request, int $id, string $csrfPrefix): ResolvedVerificationSubject
     {
-        $this->assertAdministrator();
-        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken($this->csrfTokenId($csrfPrefix, $id), (string) $request->request->get('_csrf_token')))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
-        }
+        $this->guard->assertAdministrator();
+        $this->guard->assertCsrf($this->csrfTokenId($csrfPrefix, $id), (string) $request->request->get('_csrf_token'));
 
         return $this->resolve($id);
     }
 
     public function forRead(int $id): ResolvedVerificationSubject
     {
-        $this->assertAdministrator();
+        $this->guard->assertAdministrator();
 
         return $this->resolve($id);
     }
@@ -102,12 +96,5 @@ final class BankAccountVerificationSubjects implements VerificationSubjectResolv
         }
 
         return new ResolvedVerificationSubject(VerificationSubject::bankAccount($id), $channelCode, null, $account);
-    }
-
-    private function assertAdministrator(): void
-    {
-        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
-            throw new AccessDeniedHttpException();
-        }
     }
 }

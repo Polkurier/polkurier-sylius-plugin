@@ -121,7 +121,7 @@
                                         <form method="post" action="{{ path('polkurier_sylius_admin_shipment_reconcile', {id: record.shipmentId}) }}" data-polkurier-reconcile>
                                             <input type="hidden" name="_csrf_token" value="{{ csrf_token(reconcile_csrf_token_id) }}">
                                             <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
-                                            <button type="submit" class="btn {{ kind_value == 'carrier_unverified' ? 'btn-outline-secondary' : 'btn-primary' }}" data-polkurier-reconcile-submit>{{ (t ~ '.reconcile.submit')|trans }}</button>
+                                            <button type="submit" class="btn {{ unknown_kind|default(null) is not null and not unknown_kind.lookupIsMeaningful() ? 'btn-outline-secondary' : 'btn-primary' }}" data-polkurier-reconcile-submit>{{ (t ~ '.reconcile.submit')|trans }}</button>
                                         </form>
                                         <a class="btn btn-outline-danger" href="{{ path('polkurier_sylius_admin_shipment_release_confirm', {id: record.shipmentId}) }}" data-polkurier-release-link>{{ (t ~ '.reconcile.release')|trans }}</a>
                                     </div>
@@ -314,6 +314,11 @@
                                         <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
                                         <button type="submit" class="btn btn-primary" data-polkurier-label-download>{{ (t ~ '.download_label')|trans }}</button>
                                     </form>
+                                    <form method="post" action="{{ path('polkurier_sylius_admin_shipment_protocol', {id: record.shipmentId}) }}" data-turbo="false" data-polkurier-protocol-form>
+                                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(protocol_csrf_token_id) }}">
+                                        <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
+                                        <button type="submit" class="btn btn-outline-secondary" data-polkurier-protocol-download>{{ (t ~ '.download_protocol')|trans }}</button>
+                                    </form>
                                     <a class="btn btn-outline-danger" href="{{ path('polkurier_sylius_admin_shipment_cancel_confirm', {id: record.shipmentId}|merge(order_query)) }}" data-polkurier-cancel-link>{{ (t ~ '.cancel.button')|trans }}</a>
                                     {% if not detached and additional_enabled|default(false) %}
                                         {# ADR-0024: the first step of an additional order; its confirmation page explains it, nothing changes on GET. #}
@@ -385,7 +390,7 @@
 
                     {% if other_orders|default([]) is not empty %}
                         <div class="col-12">
-                            {% include '@PolkurierSyliusPlugin/admin/shipment_submission/_other_orders.html.twig' with {other_orders: other_orders, shipment_id: record.shipmentId, label_csrf_token_id: label_csrf_token_id} only %}
+                            {% include '@PolkurierSyliusPlugin/admin/shipment_submission/_other_orders.html.twig' with {other_orders: other_orders, shipment_id: record.shipmentId, label_csrf_token_id: label_csrf_token_id, protocol_csrf_token_id: protocol_csrf_token_id} only %}
                         </div>
                     {% endif %}
 

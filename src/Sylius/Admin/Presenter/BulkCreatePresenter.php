@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Presenter;
 use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\RefusalReason;
 use Polkurier\SyliusPlugin\Application\Bulk\BulkRowOutcome;
+use Polkurier\SyliusPlugin\Application\Submission\BankAccountRefusal;
 use Polkurier\SyliusPlugin\Application\Submission\CreateOrderHint;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentOutcome;
 use Polkurier\SyliusPlugin\Application\Submission\UnknownOutcomeKind;
@@ -34,12 +35,6 @@ final class BulkCreatePresenter
     private const CREATE = 'polkurier_sylius.shipment_create.';
 
     private const KEY = 'polkurier_sylius.ui.bulk_shipments.result.';
-
-    /** Bank-account refusals of API 1.18.0 with a message of their own in the single flow. */
-    private const BANK_ACCOUNT_REFUSALS = [
-        'BANK_ACCOUNT_NOT_VERIFIED' => 'rejected_bank_account_not_verified',
-        'BANK_ACCOUNT_REQUIRED' => 'rejected_bank_account_required',
-    ];
 
     public function __construct(private readonly TranslatorInterface $translator)
     {
@@ -105,22 +100,15 @@ final class BulkCreatePresenter
     /** The uncertain-row text: K4 codes have their own message and, for CARRIER_ERROR, a carrier check instead of reconcile. */
     private function unknown(BulkRunResultRow $row): string
     {
-        [$key, $hint] = match ($this->kind($row)) {
-            UnknownOutcomeKind::CarrierUnverified => ['unknown_carrier', 'carrier_check'],
-            UnknownOutcomeKind::OutcomeUnknown => ['unknown_outcome', 'reconcile'],
-            UnknownOutcomeKind::Reconcilable => ['unknown', 'reconcile'],
-        };
+        $kind = $this->kind($row);
 
-        return $this->translator->trans(self::CREATE . $key, [], self::FLASHES) . ' ' . $this->trans($hint);
+        return $this->translator->trans(self::CREATE . $kind->flashKeySuffix(), [], self::FLASHES)
+            . ' ' . $this->trans($kind->lookupIsMeaningful() ? 'reconcile' : 'carrier_check');
     }
 
     private function kind(BulkRunResultRow $row): UnknownOutcomeKind
     {
-        return match ($row->apiCode) {
-            UnknownOutcomeKind::CARRIER_ERROR_CODE => UnknownOutcomeKind::CarrierUnverified,
-            UnknownOutcomeKind::ORDER_OUTCOME_UNKNOWN_CODE => UnknownOutcomeKind::OutcomeUnknown,
-            default => UnknownOutcomeKind::Reconcilable,
-        };
+        return UnknownOutcomeKind::ofCode($row->apiCode);
     }
 
     private function skipped(BulkRunResultRow $row): string
@@ -138,7 +126,7 @@ final class BulkCreatePresenter
             CreateShipmentOutcome::NotSent->value => $this->translator->trans(self::CREATE . 'not_sent', [], self::FLASHES),
             CreateShipmentOutcome::Rejected->value => null !== $reason
                 ? $this->translator->trans($reason->translationKey())
-                : $this->translator->trans(self::CREATE . (self::BANK_ACCOUNT_REFUSALS[$row->apiCode ?? ''] ?? 'rejected'), [], self::FLASHES),
+                : $this->translator->trans(self::CREATE . (BankAccountRefusal::ofCode($row->apiCode)?->flashKeySuffix() ?? 'rejected'), [], self::FLASHES),
             default => $this->trans('draft_failed'),
         };
     }

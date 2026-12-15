@@ -14,6 +14,12 @@ Jako użytkownik aplikacji (np. `www-data`), z katalogu sklepu:
    bin/console doctrine:migrations:migrate --no-interaction
    ```
 
+   Migracje pluginu działają na MySQL/MariaDB, gdzie instrukcje DDL nie są transakcyjne: przerwana migracja
+   (zerwane połączenie, brak miejsca, zabity proces) może zostawić schemat w połowie zmiany, a wpis o niej
+   w `doctrine_migration_versions` zwykle nie powstaje. Nie uruchamiaj jej ślepo ponownie — część instrukcji mogła się już
+   wykonać i powtórka zakończy się błędem. Przywróć kopię bazy sprzed migracji albo porównaj schemat
+   (`bin/console doctrine:migrations:status`, `bin/console doctrine:schema:validate`) i dopiero wtedy kontynuuj.
+
 2. Zasoby publiczne pluginu (skrypt checkoutu, loga przewoźników):
 
    ```bash
@@ -76,6 +82,65 @@ sprawdzić w panelu Polkurier).
 ## Zmiany niekompatybilne
 
 Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANGELOG.md` z odnośnikiem.
+
+### Wersja `0.6.0`
+
+W wersjach 0.x ograniczenie `^0.5` nie obejmuje `0.6.0`, więc samo `composer update` jej nie zainstaluje: zmień
+ograniczenie poleceniem `composer require polkurier/sylius-plugin:^0.6`, a potem wykonaj stałe kroki i punkty niżej.
+
+1. **Stałe blokad przeniesione do `Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks`** (ADR-0030 D1).
+   `CreateShipment::LOCK_PREFIX` i `CreateShipment::LOCK_TTL_SECONDS` zastępują `ShipmentLocks::OPERATION_PREFIX`
+   i `ShipmentLocks::OPERATION_TTL_SECONDS`, a `FetchLabel::LOCK_PREFIX` i `FetchLabel::LOCK_TTL_SECONDS` —
+   `ShipmentLocks::LABEL_PREFIX` i `ShipmentLocks::LABEL_TTL_SECONDS`. Klasy są `@internal`; kod, który z nich
+   korzystał (np. własny proces biorący tę samą blokadę), musi zmienić odwołanie. Wartości kluczy i TTL są bez zmian.
+2. **Port `BankAccountVerificationStore` jest także aliasem usługi `polkurier_sylius.shipment_submission_store`**
+   (uzupełnienie noty o `StatusSyncBacklogReader` z wersji `0.5.0`, punkt 3) — sklep, który podmienia tę usługę
+   własną implementacją, musi zaimplementować wszystkie sześć portów: `ShipmentSubmissionStore`,
+   `ShipmentCancellationStore`, `ShipmentLabelStore`, `ShipmentStatusStore`, `StatusSyncBacklogReader`
+   i `BankAccountVerificationStore`. Podział domyślnej implementacji na części (ADR-0030 D2) niczego tu nie zmienia:
+   id usługi, klasa i aliasy zostały te same.
+3. **Budżety weryfikacji rachunku liczone na konto Polkurier, PIN odmawiany przy niedostępnym limiterze** (ADR-0021,
+   „Poprawka SEC-20”). Porty `VerificationPinBudget` i `VerificationCodeBudget` (`@experimental`) przyjmują klucz konta
+   Polkurier (`SubmissionAccountKey`) zamiast odcisku konta i numeru oraz zwracają `VerificationBudgetDecision`
+   (`Granted`, `Exhausted`, `Unavailable`) zamiast `bool` — własna implementacja musi to przejąć. Limit PIN-u to teraz
+   3 na 45 min i 7 na dobę na konto Polkurier (łącznie dla wszystkich rachunków), wysyłki kodu 8 na 15 min na konto.
+   Gdy pula `rate_limit.cache_pool` jest niedostępna, zapis z PIN-em jest odrzucany (dotąd przechodził); zapis bez
+   PIN-u i wysyłka kodu działają jak dotąd. Liczniki startują od zera po aktualizacji (bez migracji).
+4. **Funkcja Twig `polkurier_sylius_order_tracking(order)` sprawdza właściciela zamówienia** (ADR-0031, ARCH-18).
+   Zwraca dane tylko zalogowanemu klientowi sklepu, który jest klientem zamówienia; poza tym (gość, inny klient,
+   panel admina, CLI, worker, webhook) zwraca pustą listę. Motyw, który wołał ją poza stroną zamówienia na koncie
+   klienta — np. we własnym szablonie e-maila — przechodzi na nową funkcję
+   `polkurier_sylius_order_tracking_for_email(order)` (ten sam kształt danych, bez kontroli; tylko w e-mailu do klienta
+   zamówienia) albo dołącza fragment `@PolkurierSyliusPlugin/shop/email/_tracking.html.twig`, który działa bez zmian.
+   Konstruktor `OrderTrackingRuntime` (`@internal`) przyjmuje dodatkowo `CustomerContextInterface`.
+5. **`symfony/polyfill-php84` usunięty z `require`** (ADR-0031, DEP-05) — zbędny przy `php: ^8.4`. Nic do zrobienia;
+   sklepy z innymi pakietami, które go wymagają, nadal dostaną go tranzytywnie.
+6. **Wiersz wysyłki masowej z nieoczekiwanym wyjątkiem jest niepewny, nie pominięty** (ADR-0028, aneks 2026-12-14).
+   Gdy `CreateShipment` rzuci wyjątek, wiersz wyniku ma teraz `BulkRowOutcome::Unknown` („Sprawdź w Polkurier”), a nie
+   „pominięty”: Zlecenie mogło powstać (np. awaria po udanym `create_order`). Partia zatrzymuje się jak dotąd. Kod,
+   który czytał `BulkCreateReport` i oczekiwał tu `BulkRowOutcome::Skipped`, musi obsłużyć `Unknown`.
+7. **Nowa opcja `polkurier_sylius.bulk.label_group_size` (domyślnie 20, zakres 1–200)** — zbiorcza etykieta obejmuje
+   teraz domyślnie najwyżej 20 Zleceń w pliku (skuteczna wartość to mniejsza z `label_group_size` i `max_shipments`);
+   wcześniej plik mógł objąć do `max_shipments` (domyślnie 50) Zleceń. Większa grupa konta jest dzielona na kilka plików
+   z osobnymi przyciskami (50 Zleceń to 3 pliki). Aby zachować dawne zachowanie, ustaw `label_group_size: 50`.
+8. **Informacja: nowy wiersz diagnostyki `bulk.request_time` i poprawiony wzór najgorszego czasu żądania.** Najdłuższe
+   żądanie wysyłki masowej trwa `bulk.time_budget + 2 × (timeouts.total + 2 × 3 s)` (domyślnie ok. 102 s, wcześniej
+   dokumentacja podawała ok. 60 s). Porównaj z tym czasem limity serwera (nginx `fastcgi_read_timeout` lub
+   `proxy_read_timeout`, Apache `ProxyTimeout`, PHP-FPM `request_terminate_timeout`, Cloudflare 100 s); wiersz podaje
+   policzony czas w `polkurier:diagnose` i w karcie „Stan integracji”. Nic nie wymaga zmiany w kodzie.
+9. **Protokół zdawczo-odbiorczy (R7b, ADR-0033).** Nowy port `ProtocolProvider` (`@experimental`) z usługami
+   `polkurier_sylius.protocol_provider.http` i `.mock`, nowa trasa `polkurier_sylius_admin_shipment_protocol` (POST)
+   i nowa operacja w dzienniku prób `get_protocol` (bez migracji). `LabelFetchAttempt` ma nowe pole `operation`
+   (domyślnie `GetLabel`): własna implementacja portu `ShipmentLabelStore` musi zapisywać operację z próby, inaczej
+   pobrania protokołu trafią do dziennika jako `get_label`. Teksty wyników w dzienniku operacji są neutralne („Plik
+   pobrany”, „Plik niedostępny”). Retencja usuwa stare próby `get_protocol` jak `get_label`.
+10. **Protokół zbiorczy z listy masowej (R7b-P2, ADR-0033 P13–P18).** Bez migracji i bez nowej konfiguracji. Nowy port
+    `ProtocolBundleProvider` (`@experimental`, aliasy na `polkurier_sylius.protocol_provider.http` i `.mock`): własna
+    implementacja `ProtocolProvider` podstawiona pod tę usługę musi teraz implementować także ten port. Nowa trasa
+    `polkurier_sylius_admin_bulk_shipments_protocols` (POST) i token CSRF `polkurier_bulk_protocols`. Klasa
+    wewnętrzna `DownloadLabelBundleAction` nazywa się teraz `DownloadDocumentBundleAction`, a trasa etykiet zbiorczych
+    wskazuje usługę `polkurier_sylius.admin.download_label_bundle`; nadpisanie trasy po nazwie klasy trzeba
+    poprawić. `bulk.max_shipments` ogranicza też liczbę Zleceń w jednym protokole.
 
 ### Wersja `0.5.0`
 
@@ -172,8 +237,11 @@ Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANG
     - Sklep z własną implementacją `ShipmentSubmissionStore` lub dekoratorem `SdkExceptionMapper` — porównaj z ADR-0029.
 
 13. **Kolejne odmowy `create_order` z powodem (ADR-0029, K4 faza 2).** Bez migracji, bez nowej konfiguracji
-    (`refusal_reason` jest kolumną `VARCHAR(64)`, nieznane wartości są ignorowane). Kontrakt jest `assumed`, a kody
-    pojawią się dopiero po wydaniu nowej wersji API Polkurier. Zmiany do sprawdzenia:
+    (`refusal_reason` jest kolumną `VARCHAR(64)`, nieznane wartości są ignorowane). Kody wysyła API Polkurier od wersji
+    1.19.0 (dokumentacja API z 2026-12-13). Na testowym API potwierdzono kod 45; kody 44, 46 i 403 pochodzą z dokumentacji
+    i kodu API, a 47 i 48 tylko z dokumentacji (niesprawdzone na żywo, tekst odpowiedzi niepotwierdzony). API, które tych
+    kodów nie wysyła, odpowiada jak dotąd tekstem bez kodu — to nadal wynik niepewny. (Poprawione po wydaniu: paczka
+    `0.5.0` podawała tu status `assumed`.) Zmiany do sprawdzenia:
     - Odmowy `create_order` z kodami 44–48 (brak środków, przewoźnik niedostępny, błąd wyceny, wielokrotny podjazd
       niedostępny, konto tylko na wysyłki za pobraniem) i `FORBIDDEN` 403 (blokada konta) zwracają przesyłkę do szkicu
       z przetłumaczonym powodem zamiast stanu „Wynik nieznany”. Odpowiedź bez kodu nadal oznacza wynik niepewny.

@@ -41,10 +41,30 @@ enum UnknownOutcomeKind: string
      */
     public static function ofFailure(?AttemptFailure $failure): self
     {
-        return match ($failure?->apiErrorCode) {
+        return self::ofCode($failure?->apiErrorCode);
+    }
+
+    /**
+     * Classifies a stored API error code (the bulk panel keeps only the code, not the failure).
+     *
+     * @param string|null $code sanitized `error_code` of the last create_order attempt; null or unrecognised means reconcilable
+     */
+    public static function ofCode(?string $code): self
+    {
+        return match ($code) {
             self::CARRIER_ERROR_CODE => self::CarrierUnverified,
             self::ORDER_OUTCOME_UNKNOWN_CODE => self::OutcomeUnknown,
             default => self::Reconcilable,
+        };
+    }
+
+    /** Suffix of the `polkurier_sylius.shipment_create.*` flash key that words this kind of uncertain outcome. */
+    public function flashKeySuffix(): string
+    {
+        return match ($this) {
+            self::CarrierUnverified => 'unknown_carrier',
+            self::OutcomeUnknown => 'unknown_outcome',
+            self::Reconcilable => 'unknown',
         };
     }
 

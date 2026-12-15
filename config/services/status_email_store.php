@@ -14,6 +14,6 @@ return static function (ContainerConfigurator $container): void {
     $services = $container->services();
 
     $services->set('polkurier_sylius.status_email_store', DoctrineStatusEmailStore::class)
-        ->args([service('doctrine.dbal.default_connection')]);
+        ->args([service('polkurier_sylius.connection')]);
     $services->alias(StatusEmailStore::class, 'polkurier_sylius.status_email_store');
 };

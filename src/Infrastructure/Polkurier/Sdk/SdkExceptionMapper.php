@@ -43,15 +43,16 @@ use Psr\Http\Message\ResponseInterface;
  * is attached to the exception (attachApiText(), never part of the message or a log) and, when it is exactly one
  * of the allow-listed address refusals raised before anything is saved (RefusalTextClassifier), the refusal carries
  * its reason and proves nothing was applied. Any other no-code text, carrier refusals included, stays uncertain.
- * K4 phase 1 (assumed until the API release): the same address refusals arrive as VALIDATION_ERROR (26) with address-only
- * `validation_errors`; the reason is set only when the text matches a template AND every key agrees with it
+ * K4 phase 1 (api-docs 1.19.0; the address refusal confirmed on the test API, 2026-12-13): the same address refusals
+ * arrive as VALIDATION_ERROR (26) with address-only `validation_errors`; the reason is set only when the text matches a template AND every key agrees with it
  * (addressRefusalReason()). CARRIER_ERROR (42) and ORDER_OUTCOME_UNKNOWN (43) need no mapping: unknown codes end as
  * UnknownApiErrorException, which keeps the code and stays uncertain.
  * ADDITIONAL_SERVICE_UNAVAILABLE (23, weekend delivery) is a definitive refusal with a reason on create_order only,
  * recognised by error_code only: the API raises it while building the order, before the save (verified from the API
  * code on 1.18.0 and 1.19.0, 2026-12-13). A bare status_code 23 without the symbol stays uncertain.
- * K4 phase 2 (API 1.19.0, assumed until its release): the create_order codes 44-48 and FORBIDDEN are definitive refusals
- * with a reason (CREATE_ORDER_REFUSAL_REASONS), recognised by error_code only. A code-less envelope stays uncertain even
+ * K4 phase 2 (api-docs 1.19.0; 45 confirmed on the test API on 2026-12-13, the others from api-docs and the API owner,
+ * per-code status in docs/api-contracts.md, section 6.5): the create_order codes 44-48 and FORBIDDEN are definitive
+ * refusals with a reason (CREATE_ORDER_REFUSAL_REASONS), recognised by error_code only. A code-less envelope stays uncertain even
  * though 1.19.0 guarantees it was not saved: the plugin cannot tell which API version answers, and older versions sent
  * carrier errors and failures after the save as code-less text.
  *
@@ -275,7 +276,7 @@ final class SdkExceptionMapper
     }
 
     /**
-     * The reason of a K4 address refusal (ADR-0029, assumed until the API release), or null.
+     * The reason of a K4 address refusal (ADR-0029; confirmed on the test API 1.19.0, 2026-12-13), or null.
      *
      * Requires create_order, the exact code VALIDATION_ERROR (not PARAMETER_INVALID, not a status-only match), a
      * `response` that is exactly an allow-listed address template and `validation_errors` holding nothing but address

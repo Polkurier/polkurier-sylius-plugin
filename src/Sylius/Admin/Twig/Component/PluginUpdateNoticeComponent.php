@@ -6,12 +6,10 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component;
 
 use Polkurier\SyliusPlugin\Application\UpdateCheck\CheckPluginUpdate;
 use Polkurier\SyliusPlugin\Application\UpdateCheck\PluginUpdateStatus;
-use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRouteAccessListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
-use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
-use Symfony\Component\Security\Csrf\CsrfToken;
-use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveArg;
@@ -38,7 +36,7 @@ final class PluginUpdateNoticeComponent
     use DefaultActionTrait;
 
     /** CSRF token id of the `check` action; one token per admin session, the action has no subject. */
-    public const CSRF_TOKEN_ID = 'polkurier_plugin_update_check';
+    public const CSRF_TOKEN_ID = CsrfTokenIds::PLUGIN_UPDATE_CHECK;
 
     /** Set once the action ran, so a later re-render never announces the automatic check again. */
     #[LiveProp]
@@ -49,8 +47,7 @@ final class PluginUpdateNoticeComponent
 
     public function __construct(
         private readonly CheckPluginUpdate $checkPluginUpdate,
-        private readonly AuthorizationCheckerInterface $authorizationChecker,
-        private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly AdminRequestGuard $guard,
         private readonly LiveSessionRelease $session,
     ) {
     }
@@ -85,12 +82,8 @@ final class PluginUpdateNoticeComponent
     public function check(#[LiveArg] string $token): void
     {
         $this->checked = true;
-        if (!$this->authorizationChecker->isGranted(AdminRouteAccessListener::REQUIRED_ROLE)) {
-            throw new AccessDeniedHttpException();
-        }
-        if (!$this->csrfTokenManager->isTokenValid(new CsrfToken(self::CSRF_TOKEN_ID, $token))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
-        }
+        $this->guard->assertAdministrator();
+        $this->guard->assertCsrf(self::CSRF_TOKEN_ID, $token);
 
         $this->session->release();
         $this->status = $this->checkPluginUpdate->refresh();

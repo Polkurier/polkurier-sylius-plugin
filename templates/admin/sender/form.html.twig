@@ -69,7 +69,7 @@
                         </p>
                     {% endif %}
                     <form method="post" action="{{ path('polkurier_sylius_admin_sender_confirm_point', {id: sender.id}) }}">
-                        <input type="hidden" name="_csrf_token" value="{{ csrf_token('polkurier_confirm_sender_point_' ~ sender.id) }}">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Security\\CsrfTokenIds::CONFIRM_SENDER_POINT_PREFIX') ~ sender.id) }}">
                         <button type="submit" class="btn" data-confirm-sender-point>{{ 'polkurier_sylius.ui.sender_point.confirm'|trans }}</button>
                         <span class="form-hint ms-2">{{ 'polkurier_sylius.ui.sender_point.confirm_help'|trans }}</span>
                     </form>

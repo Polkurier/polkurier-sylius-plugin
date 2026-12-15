@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Sylius\Admin\BankAccountVerification\VerificationStarter;
 use Polkurier\SyliusPlugin\Sylius\Admin\BankAccountVerification\VerificationSubjectResolver;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
@@ -23,7 +24,7 @@ use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
  */
 final class StartBankAccountVerificationAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_bank_verification_start_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::BANK_VERIFICATION_START_PREFIX;
 
     /** @see VerificationStarter::TIME_LIMIT_SECONDS */
     public const TIME_LIMIT_SECONDS = VerificationStarter::TIME_LIMIT_SECONDS;

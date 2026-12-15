@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Application\Draft\DiscardShipmentDraft;
 use Polkurier\SyliusPlugin\Application\Draft\DraftConflictException;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -26,7 +27,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  */
 final class ResetShipmentDraftAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_reset_draft_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::RESET_DRAFT_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

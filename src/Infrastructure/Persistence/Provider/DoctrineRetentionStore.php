@@ -182,6 +182,7 @@ final class DoctrineRetentionStore implements RetentionStore
                     AttemptOperation::StatusSync->value,
                     AttemptOperation::GetOrders->value,
                     AttemptOperation::GetLabel->value,
+                    AttemptOperation::GetProtocol->value,
                 ],
                 'open_states' => [
                     PolkurierShipmentInterface::STATE_SUBMITTING,

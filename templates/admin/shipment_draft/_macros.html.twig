@@ -1,0 +1,59 @@
+{#
+ # Macros of the shipment draft page (ADR-0011, ADR-0014): form fields with a "?" help bubble and the read-only rows of a
+ # party (sender, recipient). Imported by show.html.twig and every draft partial that calls them
+ # (`{% import '@PolkurierSyliusPlugin/admin/shipment_draft/_macros.html.twig' as m %}`), because included templates do not
+ # inherit the macros of the including one. Macro-to-macro calls stay on `_self`. Reads no API.
+ #}
+{#
+ # Form field whose help text sits in a "?" bubble next to the label instead of under the field, so fields in one row
+ # stay level. `note_key` and `note` add a one-line hint under the field (data attribute `data-polkurier-draft-cod-default`).
+ # The bubble is a Bootstrap tooltip when the admin scripts initialised it, and the native `title` otherwise.
+ #}
+{% macro help_bubble(field) %}
+    {%- set help = field.vars.help is empty ? null : field.vars.help|trans(field.vars.help_translation_parameters, field.vars.translation_domain) -%}
+    {%- if help is not null -%}
+        <span class="form-help ms-2" tabindex="0" role="img" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ help }}" aria-label="{{ help }}" data-polkurier-draft-help="{{ field.vars.name }}">?</span>
+    {%- endif -%}
+{% endmacro %}
+
+{% macro bubble_field(field, widget_vars = {}, note_key = null, note = null) %}
+    <div class="mb-3 field">
+        {% if field.vars.block_prefixes is not empty and 'checkbox' in field.vars.block_prefixes %}
+            <div class="d-flex align-items-center">{{ form_widget(field, widget_vars) }}{{ _self.help_bubble(field) }}</div>
+        {% else %}
+            <div class="d-flex align-items-baseline">{{ form_label(field) }}{{ _self.help_bubble(field) }}</div>
+            {{ form_widget(field, widget_vars) }}
+        {% endif %}
+        {{ form_errors(field) }}
+        {% if note is not null %}<div class="form-hint mt-1" data-polkurier-draft-cod-default="{{ note_key }}">{{ note }}</div>{% endif %}
+    </div>
+{% endmacro %}
+
+{% macro party_rows(party, t, refusal = null, prefix = '') %}
+    <dl class="row mb-0">
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.person')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.person }}</dd>
+        {% if party.company is not empty %}
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.company')|trans }}</dt>
+            <dd class="col-sm-8">{{ party.company }}</dd>
+        {% endif %}
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.street')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.address.joined }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.postcode')|trans }}</dt>
+        {% set refused_postcode = refusal is not null and refusal.refuses(prefix ~ '.postcode') %}
+        <dd class="col-sm-8{{ refused_postcode ? ' text-danger fw-bold' : '' }}"{% if refused_postcode %} data-polkurier-draft-refused="{{ prefix }}.postcode"{% endif %}>{{ party.postcode }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.city')|trans }}</dt>
+        {% set refused_city = refusal is not null and refusal.refuses(prefix ~ '.city') %}
+        <dd class="col-sm-8{{ refused_city ? ' text-danger fw-bold' : '' }}"{% if refused_city %} data-polkurier-draft-refused="{{ prefix }}.city"{% endif %}>{{ party.city }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.country')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.countryCode }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.email')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.email }}</dd>
+        <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.phone')|trans }}</dt>
+        <dd class="col-sm-8">{{ party.phone }}</dd>
+        {% if party.usesPoint %}
+            <dt class="col-sm-4 text-secondary">{{ (t ~ '.party.point')|trans }}</dt>
+            <dd class="col-sm-8" data-polkurier-draft-point>{{ party.pointId }}</dd>
+        {% endif %}
+    </dl>
+{% endmacro %}

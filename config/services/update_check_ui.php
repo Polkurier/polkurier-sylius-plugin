@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use Polkurier\SyliusPlugin\Application\UpdateCheck\CheckPluginUpdate;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\PluginUpdateNoticeComponent;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 
@@ -18,8 +19,7 @@ return static function (ContainerConfigurator $container): void {
     $services->set('polkurier_sylius.twig.component.plugin_update_notice', PluginUpdateNoticeComponent::class)
         ->args([
             service(CheckPluginUpdate::class),
-            service('security.authorization_checker'),
-            service('security.csrf.token_manager'),
+            service(AdminRequestGuard::class),
             service(LiveSessionRelease::class),
         ])
         ->tag('sylius.live_component.admin', [

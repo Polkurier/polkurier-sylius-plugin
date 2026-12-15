@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Cancellation;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentCancelled;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
-use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
+use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionConflictException;
 use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
@@ -26,12 +29,16 @@ use Symfony\Component\Lock\LockFactory;
  * (CancelledOrderTracking). It makes no API call: `A` is final, so the stored read is enough. It takes the same
  * per-shipment lock as CreateShipment, CancelShipment and RefreshShipmentStatus and accepts only an active
  * `created` row with the posted external_order_id whose last read status is `A`. Logs (channel `polkurier`) carry
- * ids, the environment and the order number; never recipient data or API texts.
+ * ids, the environment and the order number; never recipient data or API texts. The acknowledged cancellation is
+ * announced as ShipmentCancelled (origin `remote`) through ShipmentEvents after the lock is released (ARCH-12).
  *
  * @internal
  */
 final class AcknowledgeRemoteCancellation
 {
+    /**
+     * @param ShipmentEvents $events receives ShipmentCancelled after an acknowledged cancellation (ARCH-12); no-op by default
+     */
     public function __construct(
         private readonly ShipmentSubmissionStore $submissions,
         private readonly ShipmentCancellationStore $cancellations,
@@ -39,6 +46,7 @@ final class AcknowledgeRemoteCancellation
         private readonly LockFactory $lockFactory,
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
+        private readonly ShipmentEvents $events = new NullShipmentEvents(),
     ) {
     }
 
@@ -58,16 +66,33 @@ final class AcknowledgeRemoteCancellation
     {
         $correlationId = CorrelationId::generate();
 
-        $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(AcknowledgeRemoteCancellationRefusal::Busy, $shipmentId, $correlationId);
         }
 
         try {
-            return $this->guardedAcknowledge($shipmentId, $postedExternalOrderId, $adminUserId, $correlationId);
+            $report = $this->guardedAcknowledge($shipmentId, $postedExternalOrderId, $adminUserId, $correlationId);
         } finally {
             $lock->release();
         }
+
+        // Acknowledged only after the store moved the row with the posted external_order_id to history.
+        if ($report->isAcknowledged() && null !== $report->environment) {
+            $this->events->publish(new ShipmentCancelled(
+                $shipmentId,
+                $postedExternalOrderId,
+                $report->orderNumber,
+                $report->environment->value,
+                $report->simulated,
+                ShipmentCancelled::ORIGIN_REMOTE,
+                $report->detached,
+                $report->correlationId,
+                $this->clock->now(),
+            ));
+        }
+
+        return $report;
     }
 
     private function guardedAcknowledge(int $shipmentId, string $postedExternalOrderId, ?int $adminUserId, string $correlationId): AcknowledgeRemoteCancellationReport
@@ -95,7 +120,7 @@ final class AcknowledgeRemoteCancellation
                 'correlation_id' => $correlationId,
                 'shipment_id' => $shipmentId,
                 'external_order_id' => $record->externalOrderId,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
 
             throw $exception;
@@ -113,7 +138,7 @@ final class AcknowledgeRemoteCancellation
             'tracking' => $tracking?->value,
         ]);
 
-        return new AcknowledgeRemoteCancellationReport($correlationId, null, $record->orderNumber, $tracking, $record->detached);
+        return new AcknowledgeRemoteCancellationReport($correlationId, null, $record->orderNumber, $tracking, $record->detached, $record->environment, $record->simulated);
     }
 
     private function refused(

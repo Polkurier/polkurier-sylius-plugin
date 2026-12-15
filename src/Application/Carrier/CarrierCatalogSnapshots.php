@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Application\Carrier;
 
+use Polkurier\SyliusPlugin\Application\Api\AccountFingerprint;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Port\CarrierCatalog;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
@@ -122,9 +123,7 @@ final class CarrierCatalogSnapshots
 
     private function key(ApiProfile $profile): string
     {
-        $account = hash('sha256', implode("\0", [$profile->getEnvironment()->value, $profile->getApiUrl(), $profile->getLogin()]));
-
-        return sprintf('polkurier_sylius.carrier_catalog.v%d.%s.%s', self::SCHEMA_VERSION, $this->transport, $account);
+        return sprintf('polkurier_sylius.carrier_catalog.v%d.%s.%s', self::SCHEMA_VERSION, $this->transport, AccountFingerprint::of($profile));
     }
 
     /**

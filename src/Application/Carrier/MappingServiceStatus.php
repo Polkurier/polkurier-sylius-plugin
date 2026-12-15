@@ -24,16 +24,4 @@ final class MappingServiceStatus
         public readonly bool $requiresPoint = true,
     ) {
     }
-
-    /** Whether at least one account of the channel can ship the service. */
-    public function isAvailableAnywhere(): bool
-    {
-        foreach ($this->accounts as $account) {
-            if (ServiceAvailability::Ok === $account->availability) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

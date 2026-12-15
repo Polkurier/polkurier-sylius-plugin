@@ -244,6 +244,7 @@ polkurier_sylius:
                     store_checkout_cache: 'Pamięć podręczna koszyka'
                     store_carrier_catalog_cache: 'Pamięć podręczna list usług'
                     plugin_version: 'Wersja wtyczki Polkurier'
+                    bulk_request_time: 'Czas żądania wysyłki zbiorczej'
                     channel: 'Kanał %channel%'
                     channel_none: 'Ustawienia kanałów'
         update_notice:
@@ -276,7 +277,7 @@ polkurier_sylius:
                 cancelled: 'Anulowane'
         bulk_shipments:
             action: 'Polkurier: wyślij zaznaczone'
-            labels_action: 'Polkurier: etykiety zaznaczonych'
+            labels_action: 'Polkurier: etykiety i protokół zaznaczonych'
             title: 'Wysyłka masowa Polkurier'
             subtitle_orders: 'Zaznaczone zamówienia: %count%'
             subtitle_shipments: 'Zaznaczone Zlecenia: %count%'
@@ -329,6 +330,9 @@ polkurier_sylius:
                 single_only: 'Wymaga potwierdzenia na stronie pojedynczego Zlecenia (np. nieopłacone bez pobrania, już wysłane, dodatkowe Zlecenie).'
                 pending: 'Poprzednia próba jest w toku albo jej wynik jest niepewny; sprawdź go na stronie przesyłki.'
                 not_applicable: 'Stan zamówienia albo brak przypisanej usługi Polkurier wyklucza nadanie.'
+            recent_run:
+                message: 'Dostępny jest wynik ostatniej wysyłki zbiorczej dla tych przesyłek.'
+                link: 'Pokaż wynik'
             result:
                 title: 'Wynik nadania'
                 counts: 'Utworzone: %created%, pominięte: %skipped%, niepewne: %unknown%, nierozpoczęte: %not_started%, wstrzymane: %benched%.'
@@ -395,6 +399,24 @@ polkurier_sylius:
                     not_eligible: 'Nie wszystkie Zlecenia mają etykietę do pobrania (anulowane, bez listu przewozowego albo strona jest nieaktualna). Plik nie został pobrany; odśwież stronę.'
                     mixed_accounts: 'Zlecenia należą do różnych kont Polkurier. Odśwież stronę.'
                     conflict: 'Jedna z przesyłek zmieniła się w międzyczasie, więc plik nie został wydany. Odśwież stronę.'
+            protocols:
+                title: 'Protokół zdawczo-odbiorczy'
+                none: 'Brak utworzonych Zleceń z listem przewozowym do protokołu.'
+                note: 'Jeden protokół na konto Polkurier: Polkurier sam grupuje Zlecenia według przewoźnika i adresu nadawcy, zwykle kilka Zleceń na stronie. Polkurier może po cichu pominąć Zlecenie, dla którego nie wystawi protokołu (np. anulowane), więc porównaj wiersze protokołu z oczekiwaną liczbą Zleceń. Zlecenia pominięte w etykietach zbiorczych nie trafiają też do protokołu.'
+                expected: 'Oczekiwane: Zleceń %orders%, paczek %parcels%.'
+                column:
+                    parcels: 'Paczki'
+                submit: 'Pobierz protokół (PDF)'
+                unavailable: 'Polkurier nie zwrócił protokołu dla tej grupy (Zlecenia mogły zostać anulowane).'
+                failed: 'Nie udało się pobrać protokołu zbiorczego z Polkurier.'
+                refused:
+                    empty: 'Nie wybrano żadnego Zlecenia.'
+                    too_many: 'Za dużo Zleceń w jednym protokole. Zaznacz mniej zamówień.'
+                    duplicate: 'To samo Zlecenie wybrano dwa razy. Odśwież stronę.'
+                    busy: 'Protokół jednej z przesyłek jest właśnie pobierany. Spróbuj ponownie za chwilę.'
+                    not_eligible: 'Nie wszystkie Zlecenia mogą trafić do protokołu (anulowane, bez listu przewozowego albo strona jest nieaktualna). Plik nie został pobrany; odśwież stronę.'
+                    mixed_accounts: 'Zlecenia należą do różnych kont Polkurier. Odśwież stronę.'
+                    conflict: 'Jedna z przesyłek zmieniła się w międzyczasie, więc plik nie został wydany. Odśwież stronę.'
         order_list:
             label: 'Przesyłka Polkurier'
             menu: 'Przesyłki Polkurier tego zamówienia'
@@ -434,7 +456,6 @@ polkurier_sylius:
             label: 'Polkurier'
             title: 'Szkic przesyłki Polkurier'
             open: 'Otwórz szkic Polkurier'
-            create: 'Utwórz Zlecenie Polkurier'
             create_disabled: 'Tworzenie Zleceń Polkurier jest wyłączone w konfiguracji wtyczki.'
             quote: 'Wyceń'
             quote_blocked: 'Popraw problemy, aby wycenić.'
@@ -478,7 +499,6 @@ polkurier_sylius:
                 parcel: 'Paczka'
                 description: 'Opis'
                 problems: 'Problemy'
-                edit: 'Edytuj szkic'
                 cod: 'Pobranie'
                 summary: 'Podsumowanie'
                 additional_services: 'Usługi dodatkowe'
@@ -520,7 +540,6 @@ polkurier_sylius:
                 add: 'Dodaj paczkę'
                 remove: 'Usuń paczkę %number%'
                 pieces: 'Liczba sztuk'
-                total_weight: 'Waga łączna'
                 help: 'Najwyżej %max% wierszy paczek. Waga odczytana z produktów zostaje w pierwszym wierszu: rozdziel ją między paczki samodzielnie.'
                 unsaved: 'Lista paczek się zmieniła. Zapisz szkic, aby ją zachować.'
             weight_source:
@@ -899,8 +918,8 @@ polkurier_sylius:
                 not_found: 'Nie znaleziono'
                 cancelled: 'Anulowane'
                 still_active: 'Nadal aktywne'
-                fetched: 'Etykieta pobrana'
-                unavailable: 'Etykieta niedostępna'
+                fetched: 'Plik pobrany'
+                unavailable: 'Plik niedostępny'
                 unsupported: 'Etykieta w formacie innym niż PDF'
                 refreshed: 'Status odświeżony'
                 verified: 'Rachunek zweryfikowany'
@@ -912,6 +931,7 @@ polkurier_sylius:
                 cancel_order: 'Anulowanie Zlecenia'
                 resolve: 'Rozstrzygnięcie ręczne'
                 get_label: 'Pobranie etykiety'
+                get_protocol: 'Pobranie protokołu'
                 status_sync: 'Odświeżenie statusu'
                 verify_bank_account: 'Weryfikacja rachunku do zwrotu pobrania'
                 detach: 'Odłączenie Zlecenia (dodatkowa paczka)'
@@ -945,6 +965,7 @@ polkurier_sylius:
                     different: 'Sylius ma inny numer'
                     simulated: 'Numer symulowany, niezapisany w Sylius'
             download_label: 'Pobierz etykietę (PDF)'
+            download_protocol: 'Pobierz protokół (PDF)'
             status:
                 title: 'Status w Polkurier'
                 not_checked: 'jeszcze nie sprawdzono'

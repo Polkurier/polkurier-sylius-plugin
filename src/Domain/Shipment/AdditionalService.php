@@ -39,7 +39,7 @@ enum AdditionalService: string
 
     /**
      * UPS products for which the service accepts a recipient SMS flag but orders and charges nothing
-     * (service code, checked 2026-12-08; foreign UPS products and UPS_EX are not on the list).
+     * (service code, checked 2026-12-14: test API valuation + Polkurier backend skip list; foreign UPS products and UPS_EX are not on the list).
      */
     public const SMS_SKIPPING_SERVICES = ['UPS', 'UPS_ES', 'UPS_E', 'UPS_EP', 'UPS_AP_POINT_COURIER', 'UPS_AP_POINT_POINT', 'UPS_AP_COURIER_POINT'];
 

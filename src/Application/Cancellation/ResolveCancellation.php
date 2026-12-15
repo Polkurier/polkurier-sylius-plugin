@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Cancellation;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentCancelled;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
-use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
+use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionConflictException;
 use Psr\Clock\ClockInterface;
@@ -23,12 +26,16 @@ use Symfony\Component\Lock\LockFactory;
  * `cancel_unknown` row (or a stale `cancelling` one) with the posted external_order_id and requires the admin's
  * acknowledgement. A declared cancellation moves the order to history and clears our waybill from the Sylius
  * tracking code (CancelledOrderTracking). Logs (channel `polkurier`) carry ids, the order number and the choice;
- * never request data, recipient data or API texts.
+ * never request data, recipient data or API texts. A declared cancellation is announced as ShipmentCancelled (origin
+ * `resolution`) through ShipmentEvents after the lock is released (ARCH-12).
  *
  * @internal
  */
 final class ResolveCancellation
 {
+    /**
+     * @param ShipmentEvents $events receives ShipmentCancelled after a declared cancellation (ARCH-12); no-op by default
+     */
     public function __construct(
         private readonly ShipmentSubmissionStore $submissions,
         private readonly ShipmentCancellationStore $cancellations,
@@ -36,6 +43,7 @@ final class ResolveCancellation
         private readonly LockFactory $lockFactory,
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
+        private readonly ShipmentEvents $events = new NullShipmentEvents(),
     ) {
     }
 
@@ -58,16 +66,33 @@ final class ResolveCancellation
     {
         $correlationId = CorrelationId::generate();
 
-        $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(ResolveCancellationRefusal::Busy, $shipmentId, $correlationId);
         }
 
         try {
-            return $this->guardedResolve($shipmentId, $postedExternalOrderId, $choice, $acknowledged, $adminUserId, $correlationId);
+            $report = $this->guardedResolve($shipmentId, $postedExternalOrderId, $choice, $acknowledged, $adminUserId, $correlationId);
         } finally {
             $lock->release();
         }
+
+        // Cancelled only after resolve() recorded the declaration for the row with the posted external_order_id.
+        if (ResolveCancellationOutcome::Cancelled === $report->outcome && null !== $report->environment) {
+            $this->events->publish(new ShipmentCancelled(
+                $shipmentId,
+                $postedExternalOrderId,
+                $report->orderNumber,
+                $report->environment->value,
+                $report->simulated,
+                ShipmentCancelled::ORIGIN_RESOLUTION,
+                $report->detached,
+                $report->correlationId,
+                $this->clock->now(),
+            ));
+        }
+
+        return $report;
     }
 
     private function guardedResolve(
@@ -100,7 +125,7 @@ final class ResolveCancellation
                 'shipment_id' => $shipmentId,
                 'external_order_id' => $record->externalOrderId,
                 'choice' => $choice->value,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
 
             throw $exception;
@@ -119,7 +144,7 @@ final class ResolveCancellation
             'tracking' => $tracking?->value,
         ]);
 
-        return new ResolveCancellationReport($outcome, $correlationId, null, $record->orderNumber, $tracking, $record->detached);
+        return new ResolveCancellationReport($outcome, $correlationId, null, $record->orderNumber, $tracking, $record->detached, $record->environment, $record->simulated);
     }
 
     private function refused(ResolveCancellationRefusal $refusal, int $shipmentId, string $correlationId, ?ShipmentRecord $record = null): ResolveCancellationReport

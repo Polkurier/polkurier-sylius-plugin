@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 use Polkurier\SyliusPlugin\Application\Cancellation\AcknowledgeRemoteCancellation;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\AcknowledgeRemoteCancellationPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -25,7 +26,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class AcknowledgeRemoteCancellationAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_remote_cancel_ack_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_REMOTE_CANCEL_ACK_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

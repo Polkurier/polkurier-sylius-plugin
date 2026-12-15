@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Admin\Submission\ShipmentSubmissionView;
 use Sylius\Component\Core\Model\ShipmentInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -32,9 +33,6 @@ use Twig\Environment;
  */
 final class ConfirmCancelShipmentAction
 {
-    /** Same value as CancelShipmentAction::CSRF_TOKEN_PREFIX (that action is written in parallel with this page). */
-    private const CSRF_TOKEN_PREFIX = 'polkurier_shipment_cancel_';
-
     public function __construct(
         private readonly ShipmentDraftAccess $access,
         private readonly ShipmentSubmissionStore $submissions,
@@ -75,7 +73,7 @@ final class ConfirmCancelShipmentAction
             'simulated' => $record->simulated,
             'production' => $view->isProduction(),
             'shipped' => ShipmentInterface::STATE_SHIPPED === $shipment->getState(),
-            'csrf_token_id' => self::CSRF_TOKEN_PREFIX . $id,
+            'csrf_token_id' => CsrfTokenIds::SHIPMENT_CANCEL_PREFIX . $id,
             'back_route' => $record->detached ? 'polkurier_sylius_admin_shipment_order_show' : 'polkurier_sylius_admin_shipment_draft_show',
             'back_parameters' => $record->detached ? ['id' => $id, 'order' => $record->externalOrderId] : ['id' => $id],
         ]));

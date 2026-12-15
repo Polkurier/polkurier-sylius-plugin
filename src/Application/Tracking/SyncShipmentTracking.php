@@ -7,7 +7,7 @@ namespace Polkurier\SyliusPlugin\Application\Tracking;
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentTrackingWriter;
-use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -56,7 +56,7 @@ final class SyncShipmentTracking
         $correlationId = CorrelationId::generate();
 
         try {
-            $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+            $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
             if (!$lock->acquire(false)) {
                 return $this->report(TrackingSyncOutcome::Busy, $shipmentId, $correlationId);
             }
@@ -71,7 +71,7 @@ final class SyncShipmentTracking
                 'correlation_id' => $correlationId,
                 'shipment_id' => $shipmentId,
                 'outcome' => TrackingSyncOutcome::Failed->value,
-                'exception' => $e::class,
+                'exception_class' => $e::class,
             ]);
 
             return new TrackingSyncReport(TrackingSyncOutcome::Failed, $correlationId);
@@ -110,16 +110,15 @@ final class SyncShipmentTracking
      */
     private function hasOlderTrackedOrder(ShipmentRecord $record): bool
     {
+        $older = [];
         foreach ($this->store->detachedOrdersOf($record->shipmentId)->orders as $order) {
             if ($order->externalOrderId === $record->externalOrderId) {
-                return false;
+                break;
             }
-            if (!$order->simulated && '' !== ($order->waybills[0] ?? '')) {
-                return true;
-            }
+            $older[] = $order;
         }
 
-        return false;
+        return null !== TrackingOwner::among($older);
     }
 
     private function report(TrackingSyncOutcome $outcome, int $shipmentId, string $correlationId, ?string $waybill = null): TrackingSyncReport

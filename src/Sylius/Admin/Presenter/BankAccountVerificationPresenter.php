@@ -142,8 +142,9 @@ final class BankAccountVerificationPresenter
             ConfirmVerificationOutcome::Failed, ConfirmVerificationOutcome::Unknown => true,
             ConfirmVerificationOutcome::Verified, ConfirmVerificationOutcome::AlreadyVerified, ConfirmVerificationOutcome::InvalidCode,
             ConfirmVerificationOutcome::ChallengeExpired, ConfirmVerificationOutcome::PinRequired, ConfirmVerificationOutcome::PinBlocked,
-            ConfirmVerificationOutcome::PinAttemptsUsedUp, ConfirmVerificationOutcome::Busy, ConfirmVerificationOutcome::StatementRequired,
-            ConfirmVerificationOutcome::CodeMissing, ConfirmVerificationOutcome::Rejected, ConfirmVerificationOutcome::FlowInvalid => false,
+            ConfirmVerificationOutcome::PinAttemptsUsedUp, ConfirmVerificationOutcome::PinLimitReached, ConfirmVerificationOutcome::PinLimitUnavailable,
+            ConfirmVerificationOutcome::Busy, ConfirmVerificationOutcome::StatementRequired, ConfirmVerificationOutcome::CodeMissing,
+            ConfirmVerificationOutcome::Rejected, ConfirmVerificationOutcome::FlowInvalid => false,
         };
     }
 
@@ -175,7 +176,7 @@ final class BankAccountVerificationPresenter
             ConfirmVerificationOutcome::ChallengeExpired, ConfirmVerificationOutcome::PinRequired, ConfirmVerificationOutcome::Busy,
             ConfirmVerificationOutcome::StatementRequired, ConfirmVerificationOutcome::Unknown => 'warning',
             ConfirmVerificationOutcome::InvalidCode, ConfirmVerificationOutcome::PinBlocked, ConfirmVerificationOutcome::PinAttemptsUsedUp,
-            ConfirmVerificationOutcome::CodeMissing, ConfirmVerificationOutcome::Rejected, ConfirmVerificationOutcome::FlowInvalid,
+            ConfirmVerificationOutcome::PinLimitReached, ConfirmVerificationOutcome::PinLimitUnavailable, ConfirmVerificationOutcome::CodeMissing, ConfirmVerificationOutcome::Rejected, ConfirmVerificationOutcome::FlowInvalid,
             ConfirmVerificationOutcome::Failed => 'error',
         };
     }

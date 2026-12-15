@@ -164,7 +164,7 @@ final class BeginBankAccountVerification
         } catch (\Throwable $exception) {
             // The marker is informational: whatever the port does, the outcome stays as the API decided it.
             $this->logger->warning('Polkurier bank account verification marker could not be stored.', [
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 $subject->logKey() => $subject->id(),
             ]);
         }

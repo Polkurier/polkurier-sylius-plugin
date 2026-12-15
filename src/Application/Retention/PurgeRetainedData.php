@@ -84,7 +84,7 @@ final class PurgeRetainedData
                 'dry_run' => $dryRun,
                 'shipments' => $shipments,
                 'attempts' => $attempts,
-                'exception' => $exception::class,
+                'exception_class' => $exception::class,
             ]);
 
             return new RetentionReport($days, $cutoff, $dryRun, $shipments, $attempts, true);

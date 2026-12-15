@@ -7,18 +7,21 @@ namespace Polkurier\SyliusPlugin\Application\Status;
 use Polkurier\SyliusPlugin\Application\Api\ApiErrorCategory;
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
-use Polkurier\SyliusPlugin\Application\Cancellation\RecordedProfile;
-use Polkurier\SyliusPlugin\Application\Cancellation\RecordedProfileGuard;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
+use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentStatusChanged;
 use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
 use Polkurier\SyliusPlugin\Application\Port\Query\OrderLookupCriteria;
 use Polkurier\SyliusPlugin\Application\Port\Result\FoundOrder;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentStatusStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptOperation;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
-use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
+use Polkurier\SyliusPlugin\Application\Submission\RecordedProfile;
+use Polkurier\SyliusPlugin\Application\Submission\RecordedProfileGuard;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionConflictException;
 use Psr\Clock\ClockInterface;
@@ -53,6 +56,9 @@ use Symfony\Component\Lock\LockFactory;
  * audit row (ADR-0016 Q6), and a rate-limited call is not recorded as a failure of the order: the run stops the
  * host, and the order stays due for the next run.
  *
+ * A stored status code that differs from the previous one is announced as ShipmentStatusChanged through ShipmentEvents
+ * after the lock is released, for both triggers (ARCH-12); a listener runs inside the cron run, so it should be quick.
+ *
  * @phpstan-type LogContext array{channel: string, environment: string|null, host: string|null, correlation_id: string, shipment_id: int, external_order_id: string, trigger: string, exception_class?: string}
  *
  * @internal
@@ -71,7 +77,8 @@ final class RefreshShipmentStatus implements DueStatusChecker
     private readonly RecordedProfileGuard $guard;
 
     /**
-     * @param bool $simulated whether the transport is `mock`; an order created by another transport is not refreshed
+     * @param bool           $simulated whether the transport is `mock`; an order created by another transport is not refreshed
+     * @param ShipmentEvents $events    receives ShipmentStatusChanged after a stored change of the code (ARCH-12); no-op by default
      */
     public function __construct(
         ApiProfileProvider $profileProvider,
@@ -83,6 +90,7 @@ final class RefreshShipmentStatus implements DueStatusChecker
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
         private readonly bool $simulated,
+        private readonly ShipmentEvents $events = new NullShipmentEvents(),
     ) {
         $this->guard = new RecordedProfileGuard($profileProvider, $submissions, $simulated);
     }
@@ -132,23 +140,43 @@ final class RefreshShipmentStatus implements DueStatusChecker
     }
 
     /**
-     * Runs $refresh under the shipment's lock, or refuses (Busy) when another operation holds it.
+     * Runs $refresh under the shipment's lock, or refuses (Busy) when another operation holds it; a stored change of the
+     * status code is published after the lock is released.
      *
      * @param LogContext                   $log
      * @param \Closure(): StatusRefreshReport $refresh
      */
     private function locked(int $shipmentId, array $log, \Closure $refresh): StatusRefreshReport
     {
-        $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(StatusRefreshRefusal::Busy, $log);
         }
 
         try {
-            return $refresh();
+            $report = $refresh();
         } finally {
             $lock->release();
         }
+
+        // Refreshed only after recordStatus() stored the code for the row with this external_order_id.
+        if (StatusRefreshOutcome::Refreshed === $report->outcome && $report->changed &&
+            null !== $report->code && null !== $report->orderNumber && null !== $report->environment) {
+            $this->events->publish(new ShipmentStatusChanged(
+                $shipmentId,
+                $log['external_order_id'],
+                $report->orderNumber,
+                $report->environment->value,
+                $report->simulated,
+                $report->previousCode,
+                $report->code,
+                self::TRIGGER_AUTOMATIC === $log['trigger'],
+                $report->correlationId,
+                $this->clock->now(),
+            ));
+        }
+
+        return $report;
     }
 
     /**
@@ -264,6 +292,7 @@ final class RefreshShipmentStatus implements DueStatusChecker
             changed: $observation->code !== $record->status->code,
             waybillFilled: null === $storedWaybill && null !== $readWaybill,
             host: $log['host'],
+            previousCode: $record->status->code,
         );
         $this->logger->info('Polkurier order status refreshed.', $this->context($report, $log) + $context + [
             'previous_code' => $record->status->code,
@@ -388,7 +417,7 @@ final class RefreshShipmentStatus implements DueStatusChecker
             $this->logger->critical('Polkurier order status refresh could not be recorded.', [
                 'channel' => $log['channel'],
                 'result' => $attempt->result->value,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
                 'correlation_id' => $log['correlation_id'],
                 'shipment_id' => $log['shipment_id'],
                 'external_order_id' => $log['external_order_id'],

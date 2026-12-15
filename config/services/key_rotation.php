@@ -22,7 +22,7 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set('polkurier_sylius.stored_token_store', DoctrineStoredTokenStore::class)
         ->args([
-            service('doctrine.orm.entity_manager'),
+            service('polkurier_sylius.entity_manager'),
             param('polkurier_sylius.model.channel_settings.class'),
         ]);
     $services->alias(StoredTokenStore::class, 'polkurier_sylius.stored_token_store');

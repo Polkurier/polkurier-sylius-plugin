@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Submission;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentDetached;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEligibilityReader;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -24,14 +28,16 @@ use Symfony\Component\Lock\LockFactory;
  * a draft keeping the H5 edits, with a `detach` audit row (H13). The order itself stays live in Polkurier: its label,
  * status and cancellation work on its own row. No API is called; the second step, creating the additional order, is
  * CreateShipment with a confirmation bound to the live orders (AdditionalOrdersKey). There is no limit on the number of
- * live orders per shipment (H4). Logs (channel `polkurier`) carry ids, codes and the order number only.
+ * live orders per shipment (H4). Logs (channel `polkurier`) carry ids, codes and the order number only. The detach is
+ * announced as ShipmentDetached through ShipmentEvents after the lock is released (ARCH-12).
  *
  * @internal
  */
 final class StartAdditionalOrder
 {
     /**
-     * @param bool $enabled `polkurier_sylius.order_submission.enabled` (H14): without it no additional order can be created
+     * @param bool           $enabled `polkurier_sylius.order_submission.enabled` (H14): without it no additional order can be created
+     * @param ShipmentEvents $events  receives ShipmentDetached after a recorded detach (ARCH-12); no-op by default
      */
     public function __construct(
         private readonly ShipmentSubmissionStore $store,
@@ -40,6 +46,7 @@ final class StartAdditionalOrder
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
         private readonly bool $enabled,
+        private readonly ShipmentEvents $events = new NullShipmentEvents(),
     ) {
     }
 
@@ -65,16 +72,30 @@ final class StartAdditionalOrder
             return $this->refused(StartAdditionalOrderRefusal::Disabled, $shipmentId, $correlationId);
         }
 
-        $lock = $this->lockFactory->createLock(CreateShipment::LOCK_PREFIX . $shipmentId, CreateShipment::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(StartAdditionalOrderRefusal::Busy, $shipmentId, $correlationId);
         }
 
         try {
-            return $this->guardedStart($shipmentId, $postedExternalOrderId, $confirmed, $adminUserId, $correlationId);
+            $report = $this->guardedStart($shipmentId, $postedExternalOrderId, $confirmed, $adminUserId, $correlationId);
         } finally {
             $lock->release();
         }
+
+        if ($report->isStarted() && null !== $report->externalOrderId && null !== $report->environment) {
+            $this->events->publish(new ShipmentDetached(
+                $shipmentId,
+                $report->externalOrderId,
+                $report->orderNumber,
+                $report->environment->value,
+                $report->simulated,
+                $report->correlationId,
+                $this->clock->now(),
+            ));
+        }
+
+        return $report;
     }
 
     private function guardedStart(int $shipmentId, string $postedExternalOrderId, bool $confirmed, ?int $adminUserId, string $correlationId): StartAdditionalOrderReport
@@ -106,7 +127,7 @@ final class StartAdditionalOrder
                 'correlation_id' => $correlationId,
                 'shipment_id' => $shipmentId,
                 'external_order_id' => $record->externalOrderId,
-                'exception' => get_debug_type($exception),
+                'exception_class' => get_debug_type($exception),
             ]);
 
             throw $exception;
@@ -127,6 +148,8 @@ final class StartAdditionalOrder
             null,
             $record->externalOrderId,
             $record->orderNumber,
+            $record->environment,
+            $record->simulated,
         );
     }
 

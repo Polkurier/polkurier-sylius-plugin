@@ -22,6 +22,7 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\CoverAddressInterfa
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\SenderInterface;
 use Polkurier\SyliusPlugin\Sylius\Admin\Form\Model\ShipmentDraftFormData;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceNameLabels;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\CallbackTransformer;
@@ -93,7 +94,7 @@ use Symfony\Component\Validator\Constraints\Length;
 final class ShipmentDraftType extends AbstractType
 {
     /** Id prefix of the CSRF token of the form, followed by the shipment id. */
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_draft_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_DRAFT_FORM_PREFIX;
 
     /**
      * @param class-string<SenderInterface>      $senderClass      resource model class of the sender

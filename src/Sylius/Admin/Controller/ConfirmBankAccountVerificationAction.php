@@ -11,6 +11,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\BankAccountVerification\VerificationStep
 use Polkurier\SyliusPlugin\Sylius\Admin\BankAccountVerification\VerificationSubjectResolver;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\BankAccountVerificationPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,7 +36,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  */
 final class ConfirmBankAccountVerificationAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_bank_verification_confirm_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::BANK_VERIFICATION_CONFIRM_PREFIX;
 
     /**
      * Up to three sequential calls (`get_bank_accounts` under the lock, `save_bank_account`, and a control

@@ -9,7 +9,7 @@ use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 
 /**
- * What FetchLabel tells the admin action (R7, ADR-0015): the outcome, the PDF for Fetched only, a sanitized failure
+ * What FetchLabel and FetchProtocol tell the admin action (R7, ADR-0015; R7b, ADR-0033): the outcome, the PDF for Fetched only, a sanitized failure
  * and the order number that names the file. Never carries API texts or recipient data apart from the PDF itself.
  *
  * @internal
@@ -26,6 +26,7 @@ final class LabelFetchReport
      * @param bool                   $simulated         whether the mock transport answered
      * @param string|null            $orderNumber       Polkurier order number, when known (names the file)
      * @param int|null               $retryAfterSeconds wait asked by a 429 answer, when known
+     * @param ShipmentDocumentKind   $kind              which document was asked for (label or protocol, R7b)
      *
      * @throws \InvalidArgumentException when the fields do not fit the outcome
      */
@@ -39,9 +40,16 @@ final class LabelFetchReport
         public readonly bool $simulated = false,
         public readonly ?string $orderNumber = null,
         public readonly ?int $retryAfterSeconds = null,
+        public readonly ShipmentDocumentKind $kind = ShipmentDocumentKind::Label,
     ) {
         if ((LabelFetchOutcome::Refused === $outcome) !== (null !== $refusal)) {
             throw new \InvalidArgumentException('Only a refused request carries a refusal reason, and it always does.');
+        }
+        if (LabelFetchOutcome::UnsupportedFormat === $outcome && ShipmentDocumentKind::Label !== $kind) {
+            throw new \InvalidArgumentException('Only a label can come in an unsupported format.');
+        }
+        if (LabelFetchRefusal::NoWaybill === $refusal && ShipmentDocumentKind::Protocol !== $kind) {
+            throw new \InvalidArgumentException('Only a protocol request is refused for a missing waybill.');
         }
         if ((LabelFetchOutcome::Fetched === $outcome) !== (null !== $document)) {
             throw new \InvalidArgumentException('Only a fetched label carries the document, and it always does.');
@@ -56,8 +64,12 @@ final class LabelFetchReport
     }
 
     /** A refusal before anything was called or recorded. */
-    public static function refused(LabelFetchRefusal $refusal, string $correlationId, ?ApiEnvironment $environment = null): self
-    {
-        return new self(LabelFetchOutcome::Refused, $correlationId, $refusal, environment: $environment);
+    public static function refused(
+        LabelFetchRefusal $refusal,
+        string $correlationId,
+        ?ApiEnvironment $environment = null,
+        ShipmentDocumentKind $kind = ShipmentDocumentKind::Label,
+    ): self {
+        return new self(LabelFetchOutcome::Refused, $correlationId, $refusal, environment: $environment, kind: $kind);
     }
 }

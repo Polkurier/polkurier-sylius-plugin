@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Application\Cancellation\CancellationChoice;
 use Polkurier\SyliusPlugin\Application\Cancellation\ResolveCancellation;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ResolveCancellationPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -28,7 +29,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  */
 final class ResolveCancellationAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_shipment_cancel_resolve_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::SHIPMENT_CANCEL_RESOLVE_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

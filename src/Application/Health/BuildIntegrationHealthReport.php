@@ -59,7 +59,7 @@ final class BuildIntegrationHealthReport
         try {
             $recentRuns = $this->runs->recentRuns(self::RECENT_RUNS);
         } catch (\Throwable $exception) {
-            $this->logger->warning('Polkurier status sync runs could not be read.', ['exception' => get_debug_type($exception)]);
+            $this->logger->warning('Polkurier status sync runs could not be read.', ['exception_class' => get_debug_type($exception)]);
         }
 
         $countersAvailable = true;
@@ -69,7 +69,7 @@ final class BuildIntegrationHealthReport
             $counters = $this->counts->countNeedingAttention($now, $channelCode);
         } catch (\Throwable $exception) {
             $countersAvailable = false;
-            $this->logger->warning('Polkurier attention counters could not be read.', ['exception' => get_debug_type($exception)]);
+            $this->logger->warning('Polkurier attention counters could not be read.', ['exception_class' => get_debug_type($exception)]);
         }
 
         return new IntegrationHealthReport(

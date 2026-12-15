@@ -30,12 +30,27 @@ enum ConfirmVerificationOutcome: string
     case PinBlocked = 'pin_blocked';
 
     /**
-     * The flow (or the account across the installation) used up the PIN attempts the plugin allows, before Polkurier
-     * would block bank account editing of the whole account; the flow ends.
+     * The flow used up its own PIN attempts (VerificationFlow::MAX_INVALID_PINS), before Polkurier would block bank
+     * account editing of the whole account; the flow ends.
      */
     case PinAttemptsUsedUp = 'pin_attempts_used_up';
 
-    /** Another request is checking the PIN or saving the same account; try again in a moment. */
+    /**
+     * The Polkurier account used up the PIN attempts the plugin allows across the installation (VerificationPinBudget,
+     * every flow and number of the account together); the PIN was not sent and the flow ends.
+     */
+    case PinLimitReached = 'pin_limit_reached';
+
+    /**
+     * The installation-wide PIN budget could not be checked, so the PIN was not sent (fail closed); nothing was
+     * recorded and the flow is kept, the admin may try again.
+     */
+    case PinLimitUnavailable = 'pin_limit_unavailable';
+
+    /**
+     * Another request is sending a code or saving a bank account of the same Polkurier account, or Polkurier is still
+     * checking a PIN (PIN_VERIFICATION_BUSY); try again in a moment.
+     */
     case Busy = 'busy';
 
     /** The API wants the statement accepted again (BANK_ACCOUNT_OWNERSHIP_STATEMENT_REQUIRED); the code is kept. */

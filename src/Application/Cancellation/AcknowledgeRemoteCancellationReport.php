@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Cancellation;
 
 use Polkurier\SyliusPlugin\Application\Tracking\TrackingClear;
+use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 
 /**
  * Result of AcknowledgeRemoteCancellation (R8 S7), turned into a flash message by the Sylius admin presenter.
@@ -20,6 +21,8 @@ final class AcknowledgeRemoteCancellationReport
      * @param string|null                               $orderNumber   Polkurier order number, when known
      * @param TrackingClear|null                        $tracking      effect on the Sylius tracking code; only when acknowledged
      * @param bool                                      $detached      whether the order was a detached one (ADR-0024)
+     * @param ApiEnvironment|null                       $environment   environment recorded on the shipment; only when acknowledged
+     * @param bool                                      $simulated     whether the order was produced by the mock transport
      *
      * @throws \InvalidArgumentException when a refused report carries a tracking effect
      */
@@ -29,6 +32,8 @@ final class AcknowledgeRemoteCancellationReport
         public readonly ?string $orderNumber = null,
         public readonly ?TrackingClear $tracking = null,
         public readonly bool $detached = false,
+        public readonly ?ApiEnvironment $environment = null,
+        public readonly bool $simulated = false,
     ) {
         if (null !== $refusal && null !== $tracking) {
             throw new \InvalidArgumentException('Only an acknowledged cancellation clears the tracking code.');

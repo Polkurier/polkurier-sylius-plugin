@@ -16,6 +16,8 @@ use Polkurier\SyliusPlugin\Application\Port\OrderSubmission;
 use Polkurier\SyliusPlugin\Application\Port\PickupPointDirectory;
 use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
 use Polkurier\SyliusPlugin\Application\Port\PluginReleaseSource;
+use Polkurier\SyliusPlugin\Application\Port\ProtocolBundleProvider;
+use Polkurier\SyliusPlugin\Application\Port\ProtocolProvider;
 use Polkurier\SyliusPlugin\Application\Port\TwoFactorChallenges;
 use Polkurier\SyliusPlugin\Application\Port\Valuation;
 use Polkurier\SyliusPlugin\Infrastructure\Packagist\PackagistReleaseSource;
@@ -34,6 +36,7 @@ use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderQuery;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkOrderSubmission;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkPickupPointDirectory;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkPickupWindows;
+use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkProtocolProvider;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkShipmentMessageFactory;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkTwoFactorChallenges;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Sdk\SdkValuation;
@@ -155,6 +158,13 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->alias(LabelProvider::class, 'polkurier_sylius.label_provider.http');
     // ADR-0028 K14: the same adapter sends the combined get_label of several orders of one account.
     $services->alias(LabelBundleProvider::class, 'polkurier_sylius.label_provider.http');
+
+    // R7b (ADR-0033): the handover protocol of one order, `get_protocol`.
+    $services->set('polkurier_sylius.protocol_provider.http', SdkProtocolProvider::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+    $services->alias(ProtocolProvider::class, 'polkurier_sylius.protocol_provider.http');
+    $services->alias(ProtocolBundleProvider::class, 'polkurier_sylius.protocol_provider.http');
 
     // Payout account verification (ADR-0021 W3): own thin service on requestRawArray (no `default` field).
     $services->set('polkurier_sylius.bank_account_verification.http', SdkBankAccountVerification::class)

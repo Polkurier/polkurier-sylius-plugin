@@ -22,7 +22,7 @@ use Symfony\Contracts\Service\ResetInterface;
  * unknown service stored as a point service, or a mapping without a service, blocks the checkout.
  *
  * Reads the stored mapping and the installation's registry only, never an account's carrier catalog or
- * the API. Answers are memoised for the request (one query per channel and method), since validation of
+ * the API. Answers are memoised for the request (one scalar query per channel), since validation of
  * a cart with several shipments asks repeatedly; reset between requests by `kernel.reset`.
  *
  * @internal
@@ -31,6 +31,9 @@ final class PointMethodResolver implements ResetInterface
 {
     /** @var array<string, PointMethod|null> */
     private array $resolved = [];
+
+    /** @var array<string, array<string, array{service_code: string|null, requires_point: bool}>> */
+    private array $channels = [];
 
     /**
      * @param ShippingMethodMappingRepositoryInterface<ShippingMethodMappingInterface> $mappings
@@ -58,13 +61,13 @@ final class PointMethodResolver implements ResetInterface
             return $this->resolved[$key];
         }
 
-        $mapping = $this->mappings->findOneByChannelAndShippingMethodCodes($channelCode, $shippingMethodCode);
-        $serviceCode = $mapping?->getServiceCode();
+        $mapping = $this->channelMappings($channelCode)[$shippingMethodCode] ?? null;
+        $serviceCode = $mapping['service_code'] ?? null;
         if (null === $mapping) {
             $method = null;
         } elseif (null === $serviceCode || '' === $serviceCode) {
             $method = new PointMethod('', null);
-        } elseif ($this->registry->requiresPoint($serviceCode, $mapping->requiresPoint())) {
+        } elseif ($this->registry->requiresPoint($serviceCode, $mapping['requires_point'])) {
             $method = new PointMethod($serviceCode, $this->registry->providerFor($serviceCode));
         } else {
             $method = null;
@@ -73,9 +76,20 @@ final class PointMethodResolver implements ResetInterface
         return $this->resolved[$key] = $method;
     }
 
+    /**
+     * The stored mappings of the channel, read once per request with one scalar query.
+     *
+     * @return array<string, array{service_code: string|null, requires_point: bool}>
+     */
+    private function channelMappings(string $channelCode): array
+    {
+        return $this->channels[$channelCode] ??= $this->mappings->findPointResolutionsByChannelCode($channelCode);
+    }
+
     /** Forgets the answers of the finished request. */
     public function reset(): void
     {
         $this->resolved = [];
+        $this->channels = [];
     }
 }

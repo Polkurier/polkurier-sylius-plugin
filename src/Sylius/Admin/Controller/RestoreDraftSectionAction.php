@@ -9,6 +9,7 @@ use Polkurier\SyliusPlugin\Application\Draft\DraftSection;
 use Polkurier\SyliusPlugin\Application\Draft\RestoreDraftSection;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
+use Polkurier\SyliusPlugin\Sylius\Admin\Security\CsrfTokenIds;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -28,7 +29,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  */
 final class RestoreDraftSectionAction
 {
-    public const CSRF_TOKEN_PREFIX = 'polkurier_restore_draft_section_';
+    public const CSRF_TOKEN_PREFIX = CsrfTokenIds::RESTORE_DRAFT_SECTION_PREFIX;
 
     public function __construct(
         private readonly ShipmentDraftAccess $access,

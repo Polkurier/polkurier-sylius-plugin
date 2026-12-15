@@ -22,8 +22,14 @@ use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
  * local checks FetchLabelBundle applies; any other order the admin ticked (labels mode) or that is `created` but fails
  * a check is listed as excluded with a reason, never dropped silently. The account of an order is the
  * ConfirmationTarget key of its channel's profile for the recorded environment, read from local configuration only
- * (memoised per channel and environment); orders of several channels sharing one account land in one group. Groups
- * larger than `bulk.max_shipments` are split into parts.
+ * (memoised per channel and environment); orders of several channels sharing one account land in one group. Label
+ * groups larger than `bulk.label_group_size` (capped by `bulk.max_shipments`) are split into parts; the combined
+ * handover protocol groups (R7b-P2, FetchProtocolBundle) hold the same orders, split by `bulk.max_shipments` only.
+ *
+ * The grouping is an approximation of the account check in FetchLabelBundle: it is computed from the channel's local
+ * configuration, without reading the `create_order` attempt (no SQL), so it equals FetchLabelBundle's split as long as
+ * the channel profile still matches the attempt. After the channel's login or API URL changes, the UI may still show an
+ * order in a group, but FetchLabelBundle refuses the whole bundle and names the shipment.
  *
  * @internal
  */
@@ -31,21 +37,26 @@ final class BulkLabelGroups
 {
     /**
      * @param bool $simulated    whether the transport is `mock`
-     * @param int  $maxShipments `polkurier_sylius.bulk.max_shipments`: orders one combined label carries at most
+     * @param int  $maxShipments `polkurier_sylius.bulk.max_shipments`: upper bound of the group size
+     * @param int  $groupSize    `polkurier_sylius.bulk.label_group_size`: orders one combined label carries at most (capped by `$maxShipments`)
      */
     public function __construct(
         private readonly ApiProfileProvider $profiles,
         private readonly bool $simulated,
         private readonly int $maxShipments,
+        private readonly int $groupSize,
     ) {
     }
 
     /**
-     * Label groups and excluded orders of the selection.
+     * Label groups, protocol groups and excluded orders of the selection.
+     *
+     * The protocol groups (R7b-P2) hold the same orders per account, split by `bulk.max_shipments` only: the service
+     * groups a protocol by carrier and sender itself, so a split by `bulk.label_group_size` would tear those lists.
      *
      * @param BulkSelection $selection loaded selection
      *
-     * @return array{groups: list<BulkLabelGroup>, excluded: list<BulkLabelOrder>}
+     * @return array{groups: list<BulkLabelGroup>, excluded: list<BulkLabelOrder>, protocolGroups: list<BulkLabelGroup>}
      */
     public function of(BulkSelection $selection): array
     {
@@ -98,12 +109,29 @@ final class BulkLabelGroups
             }
         }
 
+        return [
+            'groups' => $this->split($groups, min($this->groupSize, $this->maxShipments), ''),
+            'excluded' => $excluded,
+            'protocolGroups' => $this->split($groups, $this->maxShipments, 'p'),
+        ];
+    }
+
+    /**
+     * Splits the account groups into parts of at most $size orders.
+     *
+     * @param array<string, array{environment: ApiEnvironment, channels: array<string, true>, orders: list<BulkLabelOrder>}> $groups
+     * @param string                                                                                                          $keyPrefix tells protocol keys from label keys
+     *
+     * @return list<BulkLabelGroup>
+     */
+    private function split(array $groups, int $size, string $keyPrefix): array
+    {
         $result = [];
         foreach ($groups as $account => $group) {
-            $chunks = array_chunk($group['orders'], max(1, $this->maxShipments));
+            $chunks = array_chunk($group['orders'], max(1, $size));
             foreach ($chunks as $index => $orders) {
                 $result[] = new BulkLabelGroup(
-                    substr(hash('sha256', $account), 0, 12) . '-' . ($index + 1),
+                    substr(hash('sha256', $account), 0, 12) . '-' . $keyPrefix . ($index + 1),
                     $group['environment'],
                     $this->simulated,
                     array_keys($group['channels']),
@@ -114,7 +142,7 @@ final class BulkLabelGroups
             }
         }
 
-        return ['groups' => $result, 'excluded' => $excluded];
+        return $result;
     }
 
     /** Why the order cannot join a combined label, or null when it can (the local checks of FetchLabelBundle). */
@@ -134,6 +162,10 @@ final class BulkLabelGroups
     /**
      * One value per Polkurier account: the ConfirmationTarget key of the channel's profile for the environment, or a
      * per-channel value when the profile cannot be resolved (FetchLabelBundle then reports the configuration problem).
+     *
+     * Only an approximation of FetchLabelBundle's check: it uses the channel's current local configuration and never
+     * reads the `create_order` attempt (no SQL, memoised by the caller), so it may differ from the recorded account
+     * after the channel's login or API URL changed; FetchLabelBundle decides and refuses such a bundle.
      */
     private function account(string $channelCode, ApiEnvironment $environment): string
     {

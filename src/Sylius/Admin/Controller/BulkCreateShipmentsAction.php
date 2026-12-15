@@ -45,8 +45,11 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  */
 final class BulkCreateShipmentsAction
 {
-    /** Seconds the last row may take after the budget: as CreateShipmentAction's limit (SDK executor up to 55 s). */
-    private const LAST_ROW_SECONDS = 120;
+    /**
+     * Seconds the last row may take after the budget. Worst row = 2 x (timeouts.total max 55 s + 2 x 3 s host-guard
+     * wait) = 122 s, plus a margin.
+     */
+    private const LAST_ROW_SECONDS = 150;
 
     /**
      * @param bool $enabled           `polkurier_sylius.order_submission.enabled`
@@ -87,8 +90,9 @@ final class BulkCreateShipmentsAction
             return $this->back($request, $selection, $this->translator->trans('polkurier_sylius.shipment_create.refused.disabled', [], 'flashes'));
         }
 
-        $review = $this->builder->build($selection);
         $selected = BulkSelectionLoader::normalizeIds($posted['selected'] ?? null);
+        // Drafts are built only for the ticked rows: the others are never sent, and the rows are rebuilt before sending anyway.
+        $review = $this->builder->build($selection->only($selected));
         $fingerprints = \is_array($posted['fingerprint'] ?? null) ? $posted['fingerprint'] : [];
         $targets = \is_array($posted['target'] ?? null) ? $posted['target'] : [];
 

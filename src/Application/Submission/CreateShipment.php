@@ -10,11 +10,15 @@ use Polkurier\SyliusPlugin\Application\Api\Exception\BusinessRejectionException;
 use Polkurier\SyliusPlugin\Application\Api\Exception\PolkurierApiException;
 use Polkurier\SyliusPlugin\Application\Draft\ShipmentDraft;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
+use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentCreated;
 use Polkurier\SyliusPlugin\Application\Port\OrderSubmission;
 use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
 use Polkurier\SyliusPlugin\Application\Port\Query\PickupWindowQuery;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEligibilityReader;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
+use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 use Polkurier\SyliusPlugin\Domain\Shipment\InvalidShipmentRequestException;
@@ -40,7 +44,8 @@ use Symfony\Component\Lock\SharedLockInterface;
  * The outcome is classified by the strict rule D8: only a failure before sending or the service's
  * VALIDATION_ERROR returns the shipment to its draft; anything else after sending leaves it `unknown`
  * until reconciliation. Logs (channel `polkurier`) carry ids, codes and categories, never the request,
- * recipient data, API texts or credentials.
+ * recipient data, API texts or credentials. A recorded order is announced as ShipmentCreated through ShipmentEvents after
+ * the lock is released (ARCH-12); an order whose result could not be stored is announced by ReconcileShipment instead.
  *
  * @phpstan-type LogContext array{channel: string, environment: string|null, host: string|null, service: string, correlation_id: string, shipment_id: int, external_order_id: string|null, exception_class?: string}
  *
@@ -48,19 +53,11 @@ use Symfony\Component\Lock\SharedLockInterface;
  */
 final class CreateShipment
 {
-    public const LOCK_PREFIX = 'polkurier_create_shipment_';
-
     /**
-     * Longer than one guarded API call (max `timeouts.total` + 2 x CacheApiHostGuard::MAX_LOCK_WAIT_SECONDS) and
-     * shorter than ShipmentRecord::STALE_AFTER_SECONDS. CreateShipment, the only use case with two calls under
-     * the lock, refreshes it between them (comprehensive audit ARCH-04).
-     */
-    public const LOCK_TTL_SECONDS = 90.0;
-
-    /**
-     * @param bool   $enabled       `polkurier_sylius.order_submission.enabled` (D7)
-     * @param string $applicationId `polkurier_sylius.order_submission.application_id`, sent as external_application_id
-     * @param bool   $simulated     whether the transport is `mock`, so the order would be simulated
+     * @param bool           $enabled       `polkurier_sylius.order_submission.enabled` (D7)
+     * @param string         $applicationId `polkurier_sylius.order_submission.application_id`, sent as external_application_id
+     * @param bool           $simulated     whether the transport is `mock`, so the order would be simulated
+     * @param ShipmentEvents $events        receives ShipmentCreated after a recorded order (ARCH-12); no-op by default
      */
     public function __construct(
         private readonly ApiProfileProvider $profileProvider,
@@ -74,6 +71,7 @@ final class CreateShipment
         private readonly bool $enabled,
         private readonly string $applicationId,
         private readonly bool $simulated,
+        private readonly ShipmentEvents $events = new NullShipmentEvents(),
     ) {
     }
 
@@ -107,25 +105,82 @@ final class CreateShipment
             return $this->refused(CreateShipmentRefusal::Disabled, $log);
         }
 
-        $lock = $this->lockFactory->createLock(self::LOCK_PREFIX . $draft->shipmentId, self::LOCK_TTL_SECONDS);
+        $lock = ShipmentLocks::operation($this->lockFactory, $draft->shipmentId);
         if (!$lock->acquire(false)) {
             return $this->refused(CreateShipmentRefusal::Busy, $log);
         }
 
         try {
-            return $this->guardedCreate($draft, $channelCode, $confirmation, $adminUserId, $log, $lock);
+            $report = $this->guardedCreate($draft, $channelCode, $confirmation, $adminUserId, $log, $lock);
         } finally {
             $lock->release();
         }
+
+        $this->publishCreated($report, $draft->shipmentId);
+
+        return $report;
     }
 
     /**
+     * Announces a recorded order (ARCH-12), after the lock is released; an unsaved one waits for ReconcileShipment.
+     */
+    private function publishCreated(CreateShipmentReport $report, int $shipmentId): void
+    {
+        if (CreateShipmentOutcome::Created !== $report->outcome || $report->unsaved ||
+            null === $report->order || null === $report->environment || null === $report->externalOrderId) {
+            return;
+        }
+
+        $this->events->publish(new ShipmentCreated(
+            $shipmentId,
+            $report->externalOrderId,
+            $report->order->orderNumber,
+            $report->order->waybills,
+            $report->environment->value,
+            $report->simulated,
+            false,
+            $report->correlationId,
+            $this->clock->now(),
+        ));
+    }
+
+    /**
+     * Runs the gates in their contractual order (pinned by CreateShipmentTest::testTheEarlierGateWins), then
+     * claims and sends. Each gate group refuses without recording anything.
+     *
      * @param LogContext $log
      */
     private function guardedCreate(ShipmentDraft $draft, string $channelCode, CreateShipmentConfirmation $confirmation, ?int $adminUserId, array $log, SharedLockInterface $lock): CreateShipmentReport
     {
-        $request = $draft->request;
+        $fingerprint = '';
+        $refusal = $this->draftGates($draft, $confirmation, $log, $fingerprint);
+        if (null !== $refusal) {
+            return $refusal;
+        }
 
+        $target = $this->confirmedTarget($channelCode, $confirmation, $log);
+        if ($target instanceof CreateShipmentReport) {
+            return $target;
+        }
+        [$profile, $environment] = $target;
+
+        $refusal = $this->lateGates($profile, $draft, $confirmation, $log, $environment, $lock);
+        if (null !== $refusal) {
+            return $refusal;
+        }
+
+        return $this->claimAndSubmit($profile, $environment, $draft, $fingerprint, $adminUserId, $log);
+    }
+
+    /**
+     * Gates on the draft and the confirmed request, before any configuration is read: draft state, draft errors,
+     * request fingerprint, set of other live orders, unpaid acknowledgement.
+     *
+     * @param LogContext $log
+     * @param string     $fingerprint set to the fingerprint of the request when the gates pass
+     */
+    private function draftGates(ShipmentDraft $draft, CreateShipmentConfirmation $confirmation, array $log, string &$fingerprint): ?CreateShipmentReport
+    {
         // A blocked row (past draft, unreadable) counts as not a draft too (E10).
         if (!$this->store->lookup($draft->shipmentId)->isDraft()) {
             return $this->refused(CreateShipmentRefusal::NotDraft, $log);
@@ -135,7 +190,7 @@ final class CreateShipment
         }
 
         try {
-            $fingerprint = RequestSnapshot::fingerprint($request);
+            $fingerprint = RequestSnapshot::fingerprint($draft->request);
         } catch (\JsonException) {
             // Text that is not valid UTF-8 cannot be sent either.
             return $this->refused(CreateShipmentRefusal::NotSendable, $log);
@@ -153,6 +208,18 @@ final class CreateShipment
             return $this->refused(CreateShipmentRefusal::UnpaidNotAcknowledged, $log);
         }
 
+        return null;
+    }
+
+    /**
+     * Resolves the channel's active profile and checks it is the transport and account the admin confirmed (M-2, SEC-2).
+     *
+     * @param LogContext $log environment and host are filled in as they become known
+     *
+     * @return array{ApiProfile, ApiEnvironment}|CreateShipmentReport the profile with its environment, or the refusal
+     */
+    private function confirmedTarget(string $channelCode, CreateShipmentConfirmation $confirmation, array &$log): array|CreateShipmentReport
+    {
         $environment = null;
 
         try {
@@ -171,6 +238,16 @@ final class CreateShipment
             return $this->refused(CreateShipmentRefusal::AccountChanged, $log, $environment);
         }
 
+        return [$profile, $environment];
+    }
+
+    /**
+     * Gates after the target is known: the fresh pickup window check, the lock refresh and the fresh Sylius states.
+     *
+     * @param LogContext $log
+     */
+    private function lateGates(ApiProfile $profile, ShipmentDraft $draft, CreateShipmentConfirmation $confirmation, array $log, ApiEnvironment $environment, SharedLockInterface $lock): ?CreateShipmentReport
+    {
         $pickupRefusal = $this->checkPickup($profile, $draft, $log, $environment);
         if (null !== $pickupRefusal) {
             return $pickupRefusal;
@@ -191,6 +268,18 @@ final class CreateShipment
         if ($eligibility->isWarned() && !$confirmation->shippedAcknowledged) {
             return $this->refused(CreateShipmentRefusal::ShippedNotAcknowledged, $log, $environment);
         }
+
+        return null;
+    }
+
+    /**
+     * Generates the attempt identity, records the intent (claim) and sends the request.
+     *
+     * @param LogContext $log
+     */
+    private function claimAndSubmit(ApiProfile $profile, ApiEnvironment $environment, ShipmentDraft $draft, string $fingerprint, ?int $adminUserId, array $log): CreateShipmentReport
+    {
+        $request = $draft->request;
 
         try {
             $identity = SubmissionIdentity::generate($this->applicationId);
@@ -300,6 +389,7 @@ final class CreateShipment
             $environment,
             $order->simulated || $this->simulated,
             $unsaved,
+            $identity->orderId,
         );
         $this->logger->info('Polkurier order created.', $this->context($report, $log) + [
             'order_number' => $order->orderNumber,
@@ -350,7 +440,7 @@ final class CreateShipment
         $this->logger->critical('Polkurier order outcome could not be recorded.', [
             'channel' => $log['channel'],
             'outcome' => $outcome->value,
-            'exception' => get_debug_type($exception),
+            'exception_class' => get_debug_type($exception),
             'correlation_id' => $log['correlation_id'],
             'shipment_id' => $log['shipment_id'],
             'external_order_id' => $log['external_order_id'],
