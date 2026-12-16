@@ -231,6 +231,15 @@ interface PolkurierShipmentInterface extends ResourceInterface, TimestampableInt
     public function getRefusalText(): ?string;
 
     /**
+     * Pickup point the order was sent to (ADR-0035 K17): network, id, name and address, in the shape of SentPointJson;
+     * null for a draft, for a courier service and for an order sent before the column existed (unless backfilled).
+     * Written through DBAL by the claim, so the entity only reads it.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function getSentPoint(): ?array;
+
+    /**
      * Polkurier service code sent.
      */
     public function getServiceCode(): ?string;

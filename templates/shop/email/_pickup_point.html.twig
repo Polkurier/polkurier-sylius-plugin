@@ -1,0 +1,40 @@
+{# Pickup point chosen at checkout, for the shop's order confirmation e-mail (ADR-0035 K9-K11). The shop includes it from
+   its own overridden e-mail template (README recipe), after the order summary; the plugin does not override Sylius
+   e-mails. Variables: order (required), shipment (optional, limits the output to that Sylius shipment), localeCode
+   (optional, the e-mail locale, as in Sylius e-mails). Inline styles only, as mail clients drop style sheets; no logo,
+   because images in e-mails are blocked or need absolute URLs. Uses the same runtime as the account page (one query, never
+   the API), but through polkurier_sylius_customer_pickup_points_for_email, which does not check the logged-in customer:
+   e-mails are rendered from the checkout, the admin panel or CLI with nobody logged in. Include it only in mails sent to
+   the order's customer. Renders nothing when no shipment has a point to show (K5: none chosen and none sent, or a courier
+   order). At checkout no Polkurier order exists yet, so the order confirmation shows the point chosen; a later e-mail
+   (re-sent confirmation, shipment confirmation) shows the points the sent orders go to, a changed one with a note. The
+   method name appears only when several shipments have a point. Point texts come from the Polkurier API and are escaped. #}
+{% set locale = localeCode|default(null) %}
+{% set points = polkurier_sylius_customer_pickup_points_for_email(order|default(null)) %}
+{% set entries = [] %}
+{% set shipments_with_points = 0 %}
+{% for point_shipment in order.shipments|default([]) %}
+    {% if (shipment|default(null) is null or point_shipment.id == shipment.id) and (points[point_shipment.id] ?? []) is not empty %}
+        {% set shipments_with_points = shipments_with_points + 1 %}
+        {% for item in points[point_shipment.id] %}
+            {% set entries = entries|merge([{item: item, method: point_shipment.method.name|default('')}]) %}
+        {% endfor %}
+    {% endif %}
+{% endfor %}
+{% if entries is not empty %}
+    <div style="margin: 20px 0; text-align: center;" data-polkurier-email-pickup-point>
+        <div style="font-weight: bold; margin-bottom: 8px;">{{ 'polkurier_sylius.shop.pickup_point.summary_label'|trans({}, null, locale) }}</div>
+        {% for entry in entries %}
+            <div style="margin-bottom: 8px;" data-polkurier-email-pickup-point-entry>
+                {% if shipments_with_points > 1 %}
+                    <div style="color: #777;">{{ entry.method }}</div>
+                {% endif %}
+                <div><strong>{{ entry.item.point.displayName }}</strong>{% if entry.item.simulated %} <span style="color: #777;">({{ 'polkurier_sylius.shop.pickup_point.simulated'|trans({}, null, locale) }})</span>{% endif %}</div>
+                <div>{{ entry.item.point.addressParts|join(', ') }}</div>
+                {% if entry.item.changedByShop %}
+                    <div style="color: #777; font-size: 90%;" data-polkurier-email-pickup-point-changed>{{ 'polkurier_sylius.shop.pickup_point.changed'|trans({}, null, locale) }}</div>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}

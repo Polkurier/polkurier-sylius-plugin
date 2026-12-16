@@ -8,12 +8,14 @@ use Polkurier\SyliusPlugin\Application\PickupPoint\MapTokens;
 use Polkurier\SyliusPlugin\Application\PickupPoint\PickupPointLookups;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\CheckoutClientLimiter;
+use Polkurier\SyliusPlugin\Application\Port\CustomerPickupPointReader;
 use Polkurier\SyliusPlugin\Application\Port\CustomerTrackingReader;
 use Polkurier\SyliusPlugin\Application\Port\MapTokenIssuer;
 use Polkurier\SyliusPlugin\Application\Port\PickupPointDirectory;
 use Polkurier\SyliusPlugin\Application\Port\ShopApiBudget;
 use Polkurier\SyliusPlugin\Application\Port\SimulatedPickupPointCatalog;
 use Polkurier\SyliusPlugin\Domain\Carrier\PointServiceRegistry;
+use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCustomerPickupPointReader;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCustomerTrackingReader;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Budget\RateLimiterCheckoutClientLimiter;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Budget\RateLimiterShopApiBudget;
@@ -26,6 +28,8 @@ use Polkurier\SyliusPlugin\Sylius\Shop\Form\Extension\SelectShippingTypeExtensio
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CarrierLogoExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CarrierLogoRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\Component\PickupPointComponent;
+use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CustomerPickupPointExtension;
+use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CustomerPickupPointRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\OrderTrackingExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\OrderTrackingRuntime;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\PickupPointExtension;
@@ -243,6 +247,21 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set('polkurier_sylius.customer_tracking_reader', DoctrineCustomerTrackingReader::class)
         ->args([service('polkurier_sylius.connection')]);
     $services->alias(CustomerTrackingReader::class, 'polkurier_sylius.customer_tracking_reader');
+
+    // Pickup point of a placed order for its customer (ADR-0035): one query per order, no API call; the points the sent
+    // orders go to, or the checkout point while none was sent (K5).
+    $services->set('polkurier_sylius.customer_pickup_point_reader', DoctrineCustomerPickupPointReader::class)
+        ->args([service('polkurier_sylius.connection')]);
+    $services->alias(CustomerPickupPointReader::class, 'polkurier_sylius.customer_pickup_point_reader');
+
+    $services->set('polkurier_sylius.twig.extension.customer_pickup_point', CustomerPickupPointExtension::class)
+        ->tag('twig.extension');
+
+    $services->set(CustomerPickupPointRuntime::class)
+        ->args([service(CustomerPickupPointReader::class), service('sylius.context.customer'), service('logger')])
+        ->tag('twig.runtime')
+        ->tag('kernel.reset', ['method' => 'reset'])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
 
     $services->set('polkurier_sylius.twig.extension.order_tracking', OrderTrackingExtension::class)
         ->tag('twig.extension');

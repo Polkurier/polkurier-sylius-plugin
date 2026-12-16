@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Form;
 use Doctrine\ORM\EntityRepository;
 use Polkurier\SyliusPlugin\Application\Tracking\CustomerOrderTracking;
 use Polkurier\SyliusPlugin\Domain\Shipment\AdditionalService;
+use Polkurier\SyliusPlugin\Domain\Shipment\AutoShipRule;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodReturn;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodSettlement;
 use Polkurier\SyliusPlugin\Domain\Shipment\DescriptionTemplate;
@@ -59,6 +60,10 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  * The customer status e-mails (ADR-0027) are a multiple checkbox choice of the statuses a customer may be e-mailed
  * about (PolkurierOrderStatus::customerEmailStatuses()); the entity stores their codes, normalises the order and moves
  * the "since" date only when the list changes. Empty means no e-mail; a forged code is an invalid choice.
+ *
+ * The order state rule (ADR-0034) is a choice of the moment the plugin marks the Sylius shipment as shipped; the empty
+ * choice means never and is the default. The entity moves its "since" date only when the rule changes. The e-mail
+ * switch decides whether that automatic ship sends the Sylius shipment confirmation e-mail (on by default).
  *
  * The hidden "version" field (OptimisticLockVersionType) carries the optimistic-lock version the form was opened
  * with (SEC-19): Doctrine compares it on update, so a save based on values another administrator has changed
@@ -178,6 +183,19 @@ final class ShippingDefaultsType extends AbstractType
             // The entity stores the status codes, so the choices are the code strings; the label comes from the status key.
             'choices' => array_map(static fn (PolkurierOrderStatus $status): string => $status->value, PolkurierOrderStatus::customerEmailStatuses()),
             'choice_label' => static fn (string $code): string => 'polkurier_sylius.form.shipping_defaults.customer_status_email.' . CustomerOrderTracking::statusKey(PolkurierOrderStatus::from($code)),
+        ]);
+        $builder->add('autoShipRule', EnumType::class, [
+            'class' => AutoShipRule::class,
+            'label' => 'polkurier_sylius.form.shipping_defaults.auto_ship_rule',
+            'help' => 'polkurier_sylius.form.shipping_defaults.auto_ship_rule_help',
+            'required' => false,
+            'placeholder' => 'polkurier_sylius.form.shipping_defaults.auto_ship_rule_choice.never',
+            'choice_label' => static fn (AutoShipRule $rule): string => 'polkurier_sylius.form.shipping_defaults.auto_ship_rule_choice.' . $rule->value,
+        ]);
+        $builder->add('autoShipEmail', CheckboxType::class, [
+            'label' => 'polkurier_sylius.form.shipping_defaults.auto_ship_email',
+            'help' => 'polkurier_sylius.form.shipping_defaults.auto_ship_email_help',
+            'required' => false,
         ]);
         $this->addCoverAddress($builder, $defaults instanceof ChannelShippingDefaultsInterface ? $defaults->getChannel()?->getId() : null);
 

@@ -46,6 +46,9 @@ final class ShipmentSubmissionView
     /** Sylius shipment holds the waybill of another live order of the same shipment (ADR-0024 H10), not a foreign number. */
     public const TRACKING_OTHER_ORDER = 'other_order';
 
+    /** Sylius shipment holds the waybill of a cancelled order of the same shipment; the plugin may replace it (ADR-0013 J1, J10). */
+    public const TRACKING_STALE = 'stale';
+
     /**
      * @param ShipmentRecord      $record   active row of the shipment
      * @param list<AttemptRecord> $attempts attempt history, newest first; empty for the compact block
@@ -220,15 +223,17 @@ final class ShipmentSubmissionView
      *
      * Simulated wins over everything, then a missing waybill; an empty or whitespace-only Sylius value is
      * `empty`, the same number is `synced`, the waybill of another live order of the shipment is `other_order`
-     * (ADR-0024 H10: Sylius keeps the oldest order's number), anything else is `different`. The decision mirrors the
-     * writer (ADR-0013 F3, F4, F7) so the page and the write never disagree.
+     * (ADR-0024 H10: Sylius keeps the oldest order's number), the waybill of a cancelled order of the shipment is `stale`
+     * (ADR-0013 J1, J10: the plugin replaces it), anything else is `different`. The decision mirrors the writer
+     * (ADR-0013 F3, F4, F7, J1) so the page and the write never disagree.
      *
      * @param string|null  $syliusTracking       `tracking` of the Sylius shipment as loaded; never logged or translated
      * @param list<string> $otherOrderWaybills   first waybills of the shipment's other live, non-simulated orders
+     * @param list<string> $staleWaybills        waybills of the shipment's cancelled orders (StaleWaybills::among())
      *
      * @return self::TRACKING_*
      */
-    public function trackingState(?string $syliusTracking, array $otherOrderWaybills = []): string
+    public function trackingState(?string $syliusTracking, array $otherOrderWaybills = [], array $staleWaybills = []): string
     {
         if ($this->record->simulated) {
             return self::TRACKING_SIMULATED;
@@ -245,7 +250,11 @@ final class ShipmentSubmissionView
             return self::TRACKING_SYNCED;
         }
 
-        return \in_array($syliusTracking, $otherOrderWaybills, true) ? self::TRACKING_OTHER_ORDER : self::TRACKING_DIFFERENT;
+        if (\in_array($syliusTracking, $otherOrderWaybills, true)) {
+            return self::TRACKING_OTHER_ORDER;
+        }
+
+        return \in_array($syliusTracking, $staleWaybills, true) ? self::TRACKING_STALE : self::TRACKING_DIFFERENT;
     }
 
     /**

@@ -308,6 +308,9 @@ pobranie rozliczane standardowo i zwracane przelewem, bez logo przewoźników w 
   [logo przewoźnika](#loga-przewoźników-w-checkout) przy metodach dostawy w kroku dostawy i w podsumowaniu zamówienia kanału. Domyślnie wyłączona.
 - **Śledzenie przesyłek na koncie klienta** — pokazuje klientowi status, numer listu i link do przewoźnika na stronie jego zamówienia;
   zob. [Śledzenie na koncie klienta](#śledzenie-na-koncie-klienta). Domyślnie wyłączone.
+- **Oznacz przesyłkę Sylius jako wysłaną** i **Wyślij klientowi e-mail Sylius o wysyłce** — reguła stanu zamówienia
+  kanału; zob. [Oznaczanie przesyłki Sylius jako wysłanej](#oznaczanie-przesyłki-sylius-jako-wysłanej). Domyślnie
+  „Nigdy”.
 
 ### Punkt odbioru w checkout
 
@@ -357,10 +360,75 @@ ETL), Raben i Suus. Metody bez mapowania i usługi bez znanej marki (np. Ambro) 
 pluginu (`assets:install`, krok 6 instalacji) i ładowane z domeny sklepu; nie trzeba ich wgrywać ani zmieniać CSP.
 
 To samo logo pokazuje podsumowanie zamówienia w ostatnim kroku checkoutu, zaraz za nazwą metody każdej przesyłki (na
-ekranach węższych niż 576 px logo jest tam ukryte, żeby zmieściły się nazwa i adres punktu odbioru). Strona zamówienia
+ekranach węższych niż 576 px logo jest tam ukryte, żeby zmieściły się nazwa i adres punktu odbioru). Lista przesyłek
 na koncie klienta logo nie pokazuje: po złożeniu zamówienia mapowanie metody mogło się zmienić, a przesyłka mogła pójść
-inną usługą. Motyw sklepu może ukryć logo w podsumowaniu, wyłączając hookable `polkurier_carrier_logo` pod hookiem
+inną usługą (logo sieci przy [punkcie odbioru na koncie klienta](#punkt-odbioru-na-koncie-klienta) wynika z punktu, nie
+z mapowania). Motyw sklepu może ukryć logo w podsumowaniu, wyłączając hookable `polkurier_carrier_logo` pod hookiem
 `sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list` (`enabled: false`).
+
+### Punkt odbioru na koncie klienta
+
+Strona zamówienia na koncie klienta pokazuje pod listą przesyłek blok „Punkt odbioru” z punktem, do którego jedzie
+paczka: nazwę (albo identyfikator punktu, gdy Polkurier nie podaje nazwy) i adres, a przy punkcie testowym albo
+Zleceniu symulowanym (transport `mock`) plakietkę „symulacja”. Przy kilku przesyłkach z punktem nad każdym punktem jest nazwa metody dostawy. Gdy kanał
+ma włączone **Loga przewoźników w checkoucie**, przy punkcie jest logo jego sieci. Blok jest **widoczny od razu**, bez
+ustawienia w kanale; strona nie woła API Polkurier, tylko czyta punkty zapisane w bazie.
+
+- **Który punkt widzi klient.** Dopóki dla przesyłki nie wysłano Zlecenia, klient widzi punkt wybrany w checkoutcie;
+  zmiany w szkicu Zlecenia (inny punkt, inna usługa) nie mają na to wpływu. Po wysłaniu Zlecenia klient widzi punkt,
+  do którego Zlecenie faktycznie wysłano — zapisany przy wysłaniu, więc także po odłączeniu Zlecenia („Dodatkowa
+  paczka”) i po czyszczeniu danych (retencja). Przy kilku Zleceniach z różnymi punktami widzi każdy z nich. Punkt inny
+  niż wybrany w checkoutcie ma dopisek „Sklep zmienił punkt wybrany przy zamówieniu.”. Zlecenie wysłane kurierem nie
+  pokazuje punktu, a punkt z checkoutu wtedy nie wraca. Zlecenie, którego wynik jest jeszcze nieznany, liczy się jak
+  wysłane; po anulowaniu wszystkich Zleceń wraca punkt z checkoutu.
+- **Zlecenia wysłane przed aktualizacją:** migracja uzupełnia punkt tylko tam, gdzie jest pewny (zapisane żądanie
+  wskazuje punkt z checkoutu albo punkt admina, albo slot bez punktu admina z usługą sieci punktu). Pozostałe takie
+  Zlecenia nie pokazują punktu — zamiast ryzyka błędnego adresu.
+- Klient **nigdy nie widzi** środowiska (sandbox), informacji o pobraniu w punkcie ani danych szkicu Zlecenia.
+- **Funkcja Twig `polkurier_sylius_customer_pickup_points(order)` zwraca dane tylko właścicielowi zamówienia**
+  (zalogowanemu klientowi sklepu); gościowi, innemu klientowi i poza sklepem zwraca pustą listę bez zapytania.
+- **Goście** widzą punkt tylko w e-mailu (niżej): Sylius nie ma dla zamówień gości strony z przesyłkami.
+- **Koszt**: jedno dodatkowe, indeksowane zapytanie SQL na stronę zamówienia na koncie, niezależnie od liczby przesyłek;
+  w checkoucie żadnego.
+- **Wyłączenie i motywy**: blok jest hookable `polkurier_pickup_point` pod hookiem
+  `sylius_shop.account.order.show.content.main.summary.statuses.shipments` (między listą przesyłek a śledzeniem). Sklep
+  wyłącza go w swoim `config/packages/sylius_twig_hooks.yaml`:
+
+  ```yaml
+  sylius_twig_hooks:
+      hooks:
+          'sylius_shop.account.order.show.content.main.summary.statuses.shipments':
+              polkurier_pickup_point:
+                  enabled: false
+  ```
+
+  Motyw nadpisujący kartę przesyłek albo sklep headless bloku nie dostanie bez własnego szablonu.
+- **Adapter winzou**: jak w panelu admina, przy adapterze winzou punkt wybrany wcześniej dla metody z punktem może
+  zostać przy przesyłce, której klient zmienił potem metodę na kurierską, i pojawić się na koncie klienta.
+
+#### Punkt odbioru w e-mailu potwierdzenia zamówienia
+
+Plugin nie nadpisuje szablonów e-maili Sylius. Sklep, który chce pokazać punkt w e-mailu potwierdzenia zamówienia,
+nadpisuje szablon `@SyliusCore/Email/orderConfirmation.html.twig` (plik
+`templates/bundles/SyliusCoreBundle/Email/orderConfirmation.html.twig`) i dołącza gotowy fragment po treści Sylius:
+
+```twig
+{% extends '@!SyliusCore/Email/orderConfirmation.html.twig' %}
+
+{% block content %}
+    {{ parent() }}
+    {% include '@PolkurierSyliusPlugin/shop/email/_pickup_point.html.twig' %}
+{% endblock %}
+```
+
+Ten sam szablon obsługuje ponowną wysyłkę potwierdzenia z panelu. E-mail wysyłany przy składaniu zamówienia pokazuje
+punkt z checkoutu (Zlecenia jeszcze nie ma); późniejszy e-mail pokazuje punkt według reguł z bloku konta, z tym samym
+dopiskiem. Fragment ma style inline, nie pokazuje logo i nic nie wypisuje, gdy żadna przesyłka nie ma punktu do
+pokazania. Opcjonalna zmienna `shipment` zawęża go do jednej przesyłki
+(np. w e-mailu „przesyłka wysłana”), `localeCode` wybiera język etykiet. Używa funkcji
+`polkurier_sylius_customer_pickup_points_for_email(order)` bez kontroli zalogowanego klienta — wyłącznie do e-maili do
+klienta zamówienia. Błąd odczytu punktu nie zatrzymuje e-maila (ani składania zamówienia): e-mail wychodzi bez punktu,
+a log kanału `polkurier` zapisuje samą klasę wyjątku.
 
 ### Śledzenie na koncie klienta
 
@@ -443,7 +511,8 @@ zamówienia (`localeCode`); plugin ma treści po polsku i angielsku.
   e-maila. Dziennik wysyłek (`polkurier_status_email`) nie ma danych osobowych; wpisy starsze niż 90 dni są usuwane przy
   każdym przebiegu.
 - **„W drodze” a e-mail Sylius „przesyłka wysłana”.** Sylius wysyła własny e-mail przy oznaczeniu przesyłki jako
-  wysłanej; sklep, któremu dwa e-maile przeszkadzają, nie zaznacza „W drodze”. Plugin nie zmienia stanu przesyłki Sylius.
+  wysłanej — ręcznie albo przez [regułę kanału](#oznaczanie-przesyłki-sylius-jako-wysłanej). Sklep, któremu dwa
+  e-maile przeszkadzają, nie zaznacza „W drodze” albo wyłącza e-mail Sylius w regule.
 - **Kopia bazy produkcyjnej.** Środowisko z kopią bazy, prawdziwym `MAILER_DSN` i włączonym cronem wyśle e-maile do
   prawdziwych klientów (tak jak każdy e-mail Sylius); okno 48 godzin ogranicza skalę. Na takich środowiskach ustaw
   `MAILER_DSN=null://null` albo wyłącz e-mail jak niżej.
@@ -466,6 +535,48 @@ Szablon dostaje zmienne `order`, `shipment` (może być `null`), `channel`, `loc
 `trackingUrl` — już sprawdzony pod kątem klienta, `deliveredAt`). Rozszerza `@SyliusCore/Email/layout.html.twig`, a każde
 tłumaczenie dostaje `localeCode`, bo e-mail renderuje się z crona, bez żądania HTTP.
 
+### Oznaczanie przesyłki Sylius jako wysłanej
+
+W [ustawieniach wysyłki](#ustawienia-wysyłki) kanału pole **Oznacz przesyłkę Sylius jako wysłaną** wybiera moment, w
+którym plugin wykona „Wyślij” przesyłki Sylius, tak jak przycisk w panelu:
+
+- **Nigdy** — domyślnie, także po aktualizacji; kanał bez ustawień wysyłki zachowuje się tak samo.
+- **Po utworzeniu Zlecenia z numerem listu** — odpowiednik reguły modułu PrestaShop „po nadaniu przesyłki”.
+- **Gdy przesyłka jest w drodze** — przy statusie „W drodze” albo „Doręczona”, który przyjdzie pierwszy. Bezpieczniejszy
+  wybór: anulowanie Zlecenia przed odbiorem przez kuriera nie zostawia przesyłki oznaczonej jako wysłana.
+- **Gdy przesyłka jest doręczona** — przy pierwszym statusie „Doręczona”.
+
+Plugin wykonuje wyłącznie przejście Sylius `ship` przez maszynę stanów Sylius, więc stan wysyłki zamówienia
+(`partially_shipped`, `shipped`) i realizację opłaconego zamówienia (`fulfilled`) liczy dalej Sylius, a listenery
+sklepu podpięte pod „Wyślij” (faktury, ERP) uruchamiają się jak przy przycisku. Płatności, w tym pobrania, plugin nie
+rusza. Pusty numer śledzenia przesyłki Sylius dostaje numer listu przed zapisem.
+
+- **Kiedy.** Od razu po utworzeniu Zlecenia, po **Sprawdź w Polkurier** i po ręcznym **Odśwież status** w panelu
+  (wtedy panel pokazuje dodatkowy komunikat); przy wysyłce masowej, dla statusów zaobserwowanych przez cron i dla
+  ponowień — w przebiegu [`polkurier:shipments:sync-statuses`](#automatyczne-sprawdzanie-statusów-zleceń), po
+  sprawdzeniu statusów, a przed e-mailami o statusie. Przebieg oznacza najwyżej 50 przesyłek w około 60 s; resztę
+  oznaczy kolejny.
+- **Bez zaległości.** Liczą się tylko utworzenia Zleceń i zmiany statusu po zapisaniu reguły i nie starsze niż 7 dni.
+  Włączenie reguły nie oznaczy więc przesyłek sprzed włączenia, a każda zmiana reguły liczy od nowa.
+- **Raz i bez nadpisywania człowieka.** Przesyłka już wysłana albo anulowana (ręcznie albo razem z anulowanym
+  zamówieniem) zostaje bez zmian, bez błędu i bez ponowień. Przesyłka z kilkoma Zleceniami (dodatkowa paczka)
+  jest oznaczana przez pierwsze, które spełni regułę.
+- **Nieodwracalne.** Graf Sylius nie ma przejścia z `shipped` z powrotem; anulowanie Zlecenia po oznaczeniu niczego nie
+  cofa. Numer śledzenia anulowanego Zlecenia zostaje w przesyłce do czasu nadania nowego Zlecenia — wtedy plugin go
+  zastępuje (zob. krok 7 w [Pracy z przesyłkami](#praca-z-przesyłkami)); e-maila o wysyłce nie wysyła ponownie.
+- **E-mail.** Pole **Wyślij klientowi e-mail Sylius o wysyłce** (domyślnie zaznaczone) wysyła e-mail potwierdzenia
+  wysyłki Sylius (`shipment_confirmation`), jak po kliknięciu „Wyślij”: najwyżej raz, dopiero po zapisaniu stanu, do
+  klienta zamówienia. Awaria e-maila nie cofa oznaczenia. E-mail wyłączony w `sylius_mailer` nie wychodzi.
+- **Zlecenia symulowane** (transport `mock`) nigdy nie oznaczają przesyłki; sandbox działa jak zwykłe Zlecenie, więc
+  regułę można sprawdzić przed startem produkcji.
+- **Awaria** przejścia albo listenera sklepu jest zapisywana w logu kanału `polkurier` (identyfikatory i identyfikator
+  korelacji, bez danych osobowych) i ponawiana przez cron; nie zmienia wyniku utworzenia, odświeżenia statusu ani kodu
+  wyjścia polecenia. Plugin nie prowadzi osobnego dziennika: o tym, że przesyłka jest już wysłana, decyduje jej stan w
+  Sylius.
+- **Kopia bazy produkcyjnej.** Środowisko z kopią bazy, prawdziwym `MAILER_DSN` i włączonym cronem oznaczy przesyłki
+  i wyśle e-maile do prawdziwych klientów, uruchamiając przy tym listenery sklepu; okno 7 dni ogranicza skalę. Na takich
+  środowiskach wyłącz cron albo ustaw regułę na „Nigdy” przed jego włączeniem.
+
 ### Automatyczne sprawdzanie statusów Zleceń
 
 Status utworzonych Zleceń (i numer listu przewozowego, jeśli Polkurier nada go później) sprawdza polecenie
@@ -485,6 +596,11 @@ Status utworzonych Zleceń (i numer listu przewozowego, jeśli Polkurier nada go
   hosta lub kanału nie zajmują miejsc pozostałym: przebieg dobiera w ich miejsce kolejne Zlecenia innych kanałów
   i środowisk, więc licznik „Due” może wtedy przekroczyć `batch_limit`. Kod `3` w każdym przebiegu przy tym samym
   kanale zwykle oznacza błędne dane konta tego kanału.
+- Po sprawdzeniu statusów ten sam przebieg wykonuje [reguły stanów zamówienia](#oznaczanie-przesyłki-sylius-jako-wysłanej)
+  kanałów (sekcja „Order state rules” w wyjściu: liczniki Due, Shipped, Refused by Sylius, Busy, Failed, E-mail failed),
+  a potem wysyła [e-maile o statusie](#e-mail-o-statusie-przesyłki). Obie fazy działają także przy wyłączonej
+  synchronizacji statusów, nigdy nie wołają API i nie zmieniają kodu wyjścia; `--dry-run` tylko je liczy, `--channel`
+  je zawęża, `--environment` nie.
 - Ustawienie `status_sync.time_limit` przyjmuje 10–3600 s, a opcja `--time-limit` 1–3600 s.
 - Opcje: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=KOD`, `--environment=sandbox|production`,
   `--dry-run` (tylko liczy Zlecenia do sprawdzenia per kanał i środowisko; bez wywołań API i zapisów).
@@ -718,9 +834,9 @@ w Polkurier przypisane do wtyczki Sylius.
    paczka nie została nadana inną drogą, a dla zamówienia nieopłaconego bez pobrania — że kurier nie pobierze należności
    (szkic pokazuje wtedy czerwony alert z metodą płatności). Po utworzeniu strona **Przesyłka Polkurier** pokazuje numer Zlecenia, listy
    przewozowe, cenę, link śledzenia i próby (z identyfikatorem korelacji). Plugin nie zmienia stanu przesyłki ani
-   zamówienia w Sylius; list przewozowy zapisuje w polu śledzenia przesyłki Sylius tylko wtedy, gdy jest puste, i nigdy
-   go nie nadpisuje (przy innym numerze zostaje numer Sylius, a przycisk **Zapisz numer w Sylius** zapisuje numer
-   z Polkurier, gdy pole jest puste). Gdy Sylius wysyła przesyłkę („Wyślij”) z pustym polem śledzenia, np. z formularza
+   zamówienia w Sylius, chyba że kanał ma włączoną [regułę](#oznaczanie-przesyłki-sylius-jako-wysłanej); list przewozowy zapisuje w polu śledzenia przesyłki Sylius tylko wtedy, gdy jest puste, i nie
+   nadpisuje innego numeru (przy innym numerze zostaje numer Sylius, a przycisk **Zapisz numer w Sylius** zapisuje numer
+   z Polkurier, gdy pole jest puste). Jedyny wyjątek to numer anulowanego Zlecenia tej samej przesyłki — patrz krok 7. Gdy Sylius wysyła przesyłkę („Wyślij”) z pustym polem śledzenia, np. z formularza
    otwartego przed utworzeniem Zlecenia, plugin wpisuje tam numer listu przed zapisem, więc trafia on też do e-maila
    o wysyłce. Numeru wpisanego w formularzu nie zmienia. Przy adapterze maszyny stanów winzou działa to tylko dla
    formularza w panelu.
@@ -742,7 +858,15 @@ w Polkurier przypisane do wtyczki Sylius.
    Polkurier.” i kliknij **Anuluj Zlecenie Polkurier**. Anulowanie w Polkurier może nie dotrzeć do przewoźnika
    (np. paczka została już odebrana), a środki mogą nie zostać zwrócone — sprawdź wynik w panelu Polkurier. Po
    potwierdzonym anulowaniu Zlecenie trafia do historii („Anulowane Zlecenia Polkurier”), a przesyłka wraca do
-   szkicu i można ją nadać ponownie. Anulowanie nie zmienia stanu przesyłki w Sylius.
+   szkicu i można ją nadać ponownie. Anulowanie nie zmienia stanu przesyłki w Sylius (przesyłki oznaczonej już jako wysłana też nie cofa).
+   Numer listu anulowanego Zlecenia znika z pola śledzenia Sylius od razu, chyba że przesyłka jest już wysłana —
+   wtedy zostaje (wysłana przesyłka nie traci numeru), a nowe Zlecenie tej przesyłki go zastępuje: przy utworzeniu,
+   sprawdzeniu w Polkurier, odświeżeniu statusu, w cronie albo przyciskiem **Zastąp numerem z Polkurier** (strona Zlecenia
+   pokazuje wtedy „Przesyłka Sylius ma numer listu anulowanego Zlecenia tej przesyłki”). Zastępowany jest wyłącznie numer
+   identyczny z numerem anulowanego, niesymulowanego Zlecenia tej przesyłki; numer wpisany ręcznie zostaje. Plugin nie
+   wysyła ponownie e-maila Sylius o wysyłce; jeśli klient dostał go ze starym numerem, wyślij go ponownie ikoną Sylius
+   „Wyślij ponownie e-mail z potwierdzeniem wysyłki” przy przesyłce. Zmiana trafia do bazy bez zdarzeń Doctrine, więc
+   integracje, które skopiowały numer przy „Wyślij”, zobaczą ją tylko po `updated_at` przesyłki.
 8. **Wynik niepewny (Zlecenie).** Po timeoucie albo błędzie po wysłaniu żądania plugin nie wie, czy Zlecenie powstało:
    przesyłka dostaje stan **Nieznany wynik**, a ponowne utworzenie jest zablokowane. Użyj **Sprawdź w Polkurier**
    (sprawdza `get_orders`; znalezione Zlecenie zostaje przypięte do przesyłki, kolejne sprawdzenie jest możliwe po
@@ -1110,8 +1234,9 @@ warstwy aplikacji (`Polkurier\SyliusPlugin\Application\Port`) są eksperymentaln
 implementować, ale ich sygnatury mogą się zmienić w wersji pobocznej, co zostanie opisane w `CHANGELOG.md`. Typy występujące w sygnaturach tych portów (obiekty
 zapytań i wyników) podlegają tej samej polityce co same porty.
 Tak samo eksperymentalne są funkcje Twig sklepu (`polkurier_sylius_order_tracking`,
-`polkurier_sylius_order_tracking_for_email`), ścieżka szablonu e-maila ze śledzeniem
-(`@PolkurierSyliusPlugin/shop/email/_tracking.html.twig`) i identyfikatory usług adapterów portów (np.
+`polkurier_sylius_order_tracking_for_email`, `polkurier_sylius_customer_pickup_points`,
+`polkurier_sylius_customer_pickup_points_for_email`, `polkurier_sylius_customer_pickup_point_brand`), ścieżki szablonów
+e-maili (`@PolkurierSyliusPlugin/shop/email/_tracking.html.twig`, `@PolkurierSyliusPlugin/shop/email/_pickup_point.html.twig`) i identyfikatory usług adapterów portów (np.
 `polkurier_sylius.protocol_provider.http`).
 Treść komunikatów w panelu, logach i w danych wyjściowych poleceń nie jest częścią API.
 
@@ -1173,7 +1298,9 @@ Postępuj w tej kolejności:
 
 1. Wyłącz crony z `polkurier:shipments:sync-statuses` i `polkurier:retention:purge` oraz ewentualne zadanie Schedulera
    i ustaw `polkurier_sylius.order_submission.enabled: false` (wyczyść cache), żeby żadna akcja nie utworzyła Zlecenia
-   na nieaktualnych danych.
+   na nieaktualnych danych. Przesyłki oznaczone po kopii przez [regułę kanału](#oznaczanie-przesyłki-sylius-jako-wysłanej)
+   wracają do stanu „gotowa”; pierwszy przebieg crona oznaczy je ponownie (i wyśle e-mail Sylius), jeśli zdarzenie
+   mieści się w oknie 7 dni.
 2. W panelu Polkurier przejrzyj Zlecenia utworzone od chwili wykonania kopii i porównaj je z przesyłkami w
    **Polkurier → Zlecenia**. Zlecenie, którego nie ma na liście, trzeba obsłużyć w panelu Polkurier; wtyczka go nie
    odtworzy ani nie przypnie do zamówienia.
@@ -1192,6 +1319,7 @@ Postępuj w tej kolejności:
 | Statusy przestają się odświeżać, w logu odpowiedź 429 albo wstrzymany host | Bezpiecznik limitu API wstrzymuje host na co najmniej 60 s (do 15 min przy kolejnych odmowach) dla wszystkich kanałów sklepu; limit Polkurier liczy się na adres IP. Poczekaj; zmniejsz `status_sync.requests_per_minute`, jeśli ten sam adres IP obsługuje inne systemy |
 | Lista usług w mapowaniu jest pusta albo „niesprawdzona” po czyszczeniu cache | Pobrane listy przewoźników leżą w puli `carrier_catalog.cache_pool` (domyślnie `cache.app`), która ginie z cache aplikacji. Kliknij **Pobierz usługi** ponownie; w produkcji wskaż trwałą, współdzieloną pulę (np. Redis) |
 | Wpis `polkurier_status_email` zostaje w stanie `sending` | Proces przerwano między rezerwacją a zapisem wyniku; wpis `sending` nie jest już ponawiany, więc e-mail o tym statusie nie wyjdzie (plugin woli brak powiadomienia niż duplikat). Podgląd: `SELECT id, external_order_id, status_code, attempts, created_at FROM polkurier_status_email WHERE state = 'sending' ORDER BY created_at;`. Nie zmieniaj stanu ręcznie, jeśli nie masz pewności, że e-mail nie wyszedł: zmiana na `failed` pozwoli wysłać go ponownie i klient może dostać duplikat. Wpisy starsze niż 90 dni usuwa sam przebieg synchronizacji |
+| Przesyłka Sylius nie została oznaczona jako wysłana mimo reguły kanału | Sprawdź po kolei: reguła i moment w ustawieniach wysyłki kanału zamówienia; Zlecenie utworzone (nie symulowane) i, dla „po utworzeniu”, z numerem listu; zdarzenie po zapisaniu reguły i nie starsze niż 7 dni; przesyłka Sylius w stanie „gotowa”; działający cron. `bin/console polkurier:shipments:sync-statuses --dry-run --channel=KOD` liczy przesyłki do oznaczenia; przyczynę awarii (np. wyjątek listenera sklepu) pokazuje log kanału `polkurier` pod identyfikatorem korelacji |
 | Test połączenia zawsze „sukces”, ale nic nie dociera do Polkurier | Transport `mock` (domyślny) — wyniki są symulowane. Ustaw `polkurier_sylius.transport: http` i wyczyść cache |
 | Zapis tokenu w panelu kończy się błędem szyfrowania | Brak lub nieczytelny plik klucza (`polkurier_sylius.encryption.key_path`, domyślnie `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`) albo brak rozszerzenia `sodium`. Wygeneruj klucz: `bin/console sylius:payment:generate-key`; sprawdź prawa odczytu dla użytkownika aplikacji |
 | Zapisane tokeny nie dają się odczytać po zmianie serwera lub klucza | Użyty został inny klucz niż przy zapisie. Przywróć oryginalny plik klucza z kopii zapasowej albo wpisz tokeny ponownie |

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Submission;
 
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
+use Polkurier\SyliusPlugin\Domain\PickupPoint\PickupPoint;
 
 /**
  * Everything recorded before a `create_order` request is sent (R6 intent record).
@@ -32,6 +33,8 @@ final class SubmissionClaim
      * @param bool                 $simulated          whether the mock transport will answer
      * @param \DateTimeImmutable   $now                time of the claim
      * @param string|null          $accountKey         SubmissionAccountKey of the profile used (E8)
+     * @param PickupPoint|null     $recipientPoint     pickup point the request sends the parcel to, frozen for the customer
+     *                                                 (ADR-0035 K17); null for a courier service
      */
     public function __construct(
         public readonly int $shipmentId,
@@ -47,6 +50,7 @@ final class SubmissionClaim
         public readonly bool $simulated,
         public readonly \DateTimeImmutable $now,
         public readonly ?string $accountKey = null,
+        public readonly ?PickupPoint $recipientPoint = null,
     ) {
     }
 }

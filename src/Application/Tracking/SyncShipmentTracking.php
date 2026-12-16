@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Tracking;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentTrackingWriter;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
@@ -23,6 +24,9 @@ use Symfony\Component\Lock\LockFactory;
  * Polkurier order: a failed write changes nothing but the report. Mock orders are never written (F7).
  * A shipment with several live orders (ADR-0024 H10) keeps the number of its oldest live, non-simulated order with a
  * waybill in Sylius: a later order ends as Secondary without a write; nothing is promoted when the first is cancelled.
+ * When the field holds another value and that value is the waybill of a cancelled, non-simulated order of the same
+ * shipment (ShipmentCancellationStore history), it is replaced with the live waybill (Replaced; ADR-0013, annex
+ * 2026-12-15 J1–J13): a shipment marked as shipped keeps the old number after a cancel and Sylius has no field to fix it.
  * Logs (channel `polkurier`) carry ids, the outcome and the waybill; the tracking text already on the Sylius
  * shipment is free text typed by the merchant and is never logged.
  *
@@ -36,6 +40,7 @@ final class SyncShipmentTracking
         private readonly LockFactory $lockFactory,
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
+        private readonly ShipmentCancellationStore $cancellations,
     ) {
     }
 
@@ -100,6 +105,12 @@ final class SyncShipmentTracking
         }
 
         $outcome = TrackingSyncOutcome::fromWrite($this->writer->writeIfEmpty($shipmentId, $waybill, $now));
+        if (TrackingSyncOutcome::KeptOther === $outcome) {
+            $stale = StaleWaybills::among($this->cancellations->cancelledOrdersOf($shipmentId, StaleWaybills::HISTORY_LIMIT), $waybill);
+            if ([] !== $stale && $this->writer->replaceIfStale($shipmentId, $stale, $waybill, $now)) {
+                return $this->report(TrackingSyncOutcome::Replaced, $shipmentId, $correlationId, $waybill, $stale);
+            }
+        }
 
         return $this->report($outcome, $shipmentId, $correlationId, $waybill);
     }
@@ -121,11 +132,18 @@ final class SyncShipmentTracking
         return null !== TrackingOwner::among($older);
     }
 
-    private function report(TrackingSyncOutcome $outcome, int $shipmentId, string $correlationId, ?string $waybill = null): TrackingSyncReport
+    /**
+     * @param list<string> $staleWaybills waybills of cancelled orders that were candidates for the replacement; they come
+     *                                    from the plugin's own table, never from the Sylius field (J9)
+     */
+    private function report(TrackingSyncOutcome $outcome, int $shipmentId, string $correlationId, ?string $waybill = null, array $staleWaybills = []): TrackingSyncReport
     {
         $context = ['correlation_id' => $correlationId, 'shipment_id' => $shipmentId, 'outcome' => $outcome->value];
         if (null !== $waybill) {
             $context['waybill'] = $waybill;
+        }
+        if ([] !== $staleWaybills) {
+            $context['cancelled_order_waybills'] = $staleWaybills;
         }
 
         if ($outcome->needsAttention()) {

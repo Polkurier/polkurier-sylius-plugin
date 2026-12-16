@@ -242,6 +242,13 @@ polkurier_sylius:
         busy: 'Ta przesyłka jest właśnie przetwarzana. Spróbuj zapisać numer listu ponownie za chwilę.'
         failed: 'Zlecenie w Polkurier jest w porządku, ale zapis numeru listu w Sylius się nie udał. Użyj przycisku „Zapisz numer w Sylius” na tej stronie, aby spróbować ponownie.'
         secondary: 'To nie jest pierwsze aktywne Zlecenie tej przesyłki: Sylius przechowuje numer listu pierwszego Zlecenia. Numer %waybill% jest widoczny w panelu.'
+        replaced: 'Przesyłka Sylius miała numer listu anulowanego Zlecenia, więc zastąpiono go numerem %waybill%. Jeśli klient dostał już e-mail Sylius o wysyłce ze starym numerem, możesz wysłać go ponownie ikoną Sylius „Wyślij ponownie e-mail z potwierdzeniem wysyłki” przy przesyłce na stronie zamówienia.'
+        correlation: 'Identyfikator korelacji: %id%.'
+    shipment_auto_ship:
+        shipped: 'Przesyłka Sylius została oznaczona jako wysłana zgodnie z regułą stanu zamówienia w kanale.'
+        shipped_email: 'Przesyłka Sylius została oznaczona jako wysłana zgodnie z regułą stanu zamówienia w kanale, a klient dostał e-mail Sylius o wysyłce.'
+        busy: 'Przesyłka była w tej chwili przetwarzana, więc nie oznaczono jej jako wysłanej. Zrobi to następny przebieg polkurier:shipments:sync-statuses.'
+        failed: 'Zlecenie w Polkurier jest w porządku, ale oznaczenie przesyłki Sylius jako wysłanej się nie udało. Następny przebieg polkurier:shipments:sync-statuses spróbuje ponownie.'
         correlation: 'Identyfikator korelacji: %id%.'
     shipment_cancel:
         cancelled: 'Zlecenie Polkurier %number% zostało anulowane. Przesyłka wróciła do szkicu i można ją nadać ponownie.'

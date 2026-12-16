@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use Polkurier\SyliusPlugin\Application\AutoShip\ApplyShipRule;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
 use Polkurier\SyliusPlugin\Application\Port\OrderSubmission;
 use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
+use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEligibilityReader;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
@@ -30,6 +32,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentOrderPage;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\SyncShipmentTrackingAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\EventListener\ShipTrackingListener;
+use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\AutoShipPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\CreateShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReconcileShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReleaseShipmentPresenter;
@@ -113,6 +116,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
+            service(ShipmentCancellationStore::class),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(SyncShipmentTracking::class, 'polkurier_sylius.sync_shipment_tracking');
@@ -162,6 +166,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(SyncShipmentTracking::class),
             service(TrackingSyncPresenter::class),
             service(LiveSessionRelease::class),
+            service(ApplyShipRule::class),
+            service(AutoShipPresenter::class),
         ])
         ->tag('controller.service_arguments');
 
@@ -179,6 +185,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(SyncShipmentTracking::class),
             service(TrackingSyncPresenter::class),
             service(LiveSessionRelease::class),
+            service(ApplyShipRule::class),
+            service(AutoShipPresenter::class),
         ])
         ->tag('controller.service_arguments');
 

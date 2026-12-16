@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
+use Polkurier\SyliusPlugin\Application\AutoShip\ApplyShipRule;
 use Polkurier\SyliusPlugin\Application\Port\ApiProfileProvider;
 use Polkurier\SyliusPlugin\Application\Port\OrderQuery;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
@@ -19,6 +20,7 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineStatusSyn
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\RefreshShipmentStatusAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentDraftAccess;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ShipmentOrderPage;
+use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\AutoShipPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\StatusRefreshPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
 use Polkurier\SyliusPlugin\Sylius\Console\SyncShipmentStatusesCommand;
@@ -79,6 +81,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('polkurier_sylius.api_guard')->nullOnInvalid(),
             // ADR-0027: the customer status e-mails run after the checks.
             service('polkurier_sylius.send_due_status_emails'),
+            // ADR-0034: the order state rules run after the checks, before the e-mails.
+            service(ApplyShipRule::class),
         ])
         ->tag('console.command');
 
@@ -110,6 +114,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(SyncShipmentTracking::class),
             service(TrackingSyncPresenter::class),
             service(LiveSessionRelease::class),
+            service(ApplyShipRule::class),
+            service(AutoShipPresenter::class),
         ])
         ->tag('controller.service_arguments');
 };

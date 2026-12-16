@@ -113,7 +113,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
     /** Columns written by claim() and cleared by returnToDraft() and release(). */
     private const SUBMISSION_COLUMNS = [
         'environment', 'service_code', 'request_snapshot', 'request_fingerprint', 'external_application_id',
-        'external_order_id', 'correlation_id', 'simulated', 'submitted_at', 'resolved_at',
+        'external_order_id', 'correlation_id', 'simulated', 'submitted_at', 'resolved_at', 'sent_point',
     ];
 
     /** Columns of an attempt row read back into an AttemptRecord. */
@@ -207,6 +207,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             'submitted_at' => $claim->now->format(RowValue::DATE_FORMAT),
             'resolved_at' => null,
             'refusal_text' => null,
+            'sent_point' => null === $claim->recipientPoint ? null : SentPointJson::encode($claim->recipientPoint),
         ];
 
         try {
@@ -1094,7 +1095,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
      * external_order_id are re-pointed to it (splitOffSlotOrder()).
      *
      * A detached order (ADR-0024 invariant 3) is already an inactive row holding its attempts: it becomes `cancelled`
-     * in place with the same shape (cancelled_at set, no frozen request, no next status check), and the slot is not
+     * in place with the same shape (cancelled_at set, no frozen request, no sent point, no next status check), and the slot is not
      * touched.
      *
      * @param array<string, mixed> $row a row locked by lockCancellationRow() or lockRemotelyCancelledRow()
@@ -1105,7 +1106,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             $this->updateAwaitingRow(
                 self::lockedRow($row),
                 PolkurierShipmentInterface::STATE_CANCELLED,
-                ['cancelled_at' => $at, 'request_snapshot' => null, 'status_next_check_at' => null],
+                ['cancelled_at' => $at, 'request_snapshot' => null, 'sent_point' => null, 'status_next_check_at' => null],
                 $at,
             );
 
@@ -1116,6 +1117,7 @@ final class DoctrineShipmentSubmissionStore implements ShipmentSubmissionStore, 
             'cancel_requested_at' => $row['cancel_requested_at'],
             'cancelled_at' => $at,
             'request_snapshot' => null,
+            'sent_point' => null,
             'status_next_check_at' => null,
         ]);
     }

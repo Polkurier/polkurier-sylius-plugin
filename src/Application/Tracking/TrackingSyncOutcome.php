@@ -12,6 +12,8 @@ namespace Polkurier\SyliusPlugin\Application\Tracking;
  * tracking code, F7), NoWaybill (the order has no waybill yet), Busy (another action holds the shipment
  * lock), Failed (the write threw; the Polkurier order itself is unaffected) and Secondary (ADR-0024 H10: an older
  * live, non-simulated order of the same shipment has a waybill, so Sylius keeps that number; the panel shows this one).
+ * Replaced: the field held the waybill of a cancelled order of the same shipment and now holds this one (ADR-0013,
+ * annex 2026-12-15 J1, J9).
  *
  * @internal
  */
@@ -27,6 +29,7 @@ enum TrackingSyncOutcome: string
     case Busy = 'busy';
     case Failed = 'failed';
     case Secondary = 'secondary';
+    case Replaced = 'replaced';
 
     /** Maps a writer result onto the sync outcome of the same name. */
     public static function fromWrite(TrackingWrite $write): self
@@ -43,5 +46,14 @@ enum TrackingSyncOutcome: string
     public function needsAttention(): bool
     {
         return self::KeptOther === $this || self::Failed === $this || self::Busy === $this;
+    }
+
+    /**
+     * True when the admin is told by a flash after a create, reconciliation or status refresh: every outcome that needs
+     * attention, and a replaced waybill of a cancelled order, which changes what Sylius shows (J9) without being a problem.
+     */
+    public function isAnnounced(): bool
+    {
+        return self::Replaced === $this || $this->needsAttention();
     }
 }

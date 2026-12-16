@@ -18,7 +18,7 @@ sylius_twig_hooks:
         # Carrier logo (ADR-0020, right after the method name, 75) and valid pickup point (ADR-0009, decision 15; 50) of
         # each shipment on the checkout order summary. Registered under the checkout name only: the shared
         # "sylius_shop.shared.order.show" summary also renders the customer account order page, which shows neither
-        # (the account page gets its own tracking block below instead).
+        # (the account page gets its own pickup point and tracking blocks below instead).
         'sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list':
             polkurier_carrier_logo:
                 template: '@PolkurierSyliusPlugin/shop/checkout/complete/content/form/summary/statuses/shipments/list/carrier_logo.html.twig'
@@ -30,7 +30,12 @@ sylius_twig_hooks:
         # Polkurier tracking (status, waybill numbers, carrier link) after the shipment list of the customer account
         # order page (ADR-0025). Registered under the account name only, never under the shared summary, so the checkout
         # renders nothing and runs no query. Renders nothing unless the order's channel turns customer tracking on.
+        # Pickup point chosen at checkout (ADR-0035) between the shipment list (0) and the tracking block, account name
+        # only. Shown by default; a shop hides it with `enabled: false` for this hookable in its own sylius_twig_hooks.
         'sylius_shop.account.order.show.content.main.summary.statuses.shipments':
+            polkurier_pickup_point:
+                template: '@PolkurierSyliusPlugin/shop/account/order/show/content/main/summary/statuses/shipments/polkurier_pickup_point.html.twig'
+                priority: -50
             polkurier_tracking:
                 template: '@PolkurierSyliusPlugin/shop/account/order/show/content/main/summary/statuses/shipments/polkurier_tracking.html.twig'
                 priority: -100

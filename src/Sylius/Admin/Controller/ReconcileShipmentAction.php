@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Sylius\Admin\Controller;
 
+use Polkurier\SyliusPlugin\Application\AutoShip\ApplyShipRule;
 use Polkurier\SyliusPlugin\Application\Submission\ReconcileOutcome;
 use Polkurier\SyliusPlugin\Application\Submission\ReconcileShipment;
 use Polkurier\SyliusPlugin\Application\Tracking\SyncShipmentTracking;
+use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\AutoShipPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ReconcileShipmentPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\TrackingSyncPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminActor;
@@ -30,6 +32,9 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * flash only if that needs attention. Flashes the outcome and redirects to the draft page
  * (post/redirect/get). Closes the session before the API call so a slow call does not block the admin's other requests (ADR-0019 PERF-07); the flash reopens it.
  *
+ * Last, it applies the channel's order state rule (ApplyShipRule::forShipment, ADR-0034 M7) and adds a flash only when
+ * the Sylius shipment was marked as shipped, was busy or failed (AutoShipPresenter).
+ *
  * @internal
  */
 final class ReconcileShipmentAction
@@ -48,6 +53,8 @@ final class ReconcileShipmentAction
         private readonly SyncShipmentTracking $syncTracking,
         private readonly TrackingSyncPresenter $trackingPresenter,
         private readonly LiveSessionRelease $sessionRelease,
+        private readonly ApplyShipRule $autoShip,
+        private readonly AutoShipPresenter $autoShipPresenter,
     ) {
     }
 
@@ -67,12 +74,21 @@ final class ReconcileShipmentAction
             ? $this->trackingPresenter->attention(($this->syncTracking)($id))
             : null;
 
+        // The channel's order state rule (ADR-0034 M7) runs last, outside the order's lock and transaction; it never undoes the order.
+        $autoShipped = (ReconcileOutcome::Reconciled === $report->outcome)
+            ? $this->autoShipPresenter->attention($this->autoShip->forShipment($id))
+            : null;
+
         $session = $request->getSession();
         if ($session instanceof FlashBagAwareSessionInterface) {
             $session->getFlashBag()->add($result->type, $result->message);
 
             if (null !== $attention) {
                 $session->getFlashBag()->add($attention->type, $attention->message);
+            }
+
+            if (null !== $autoShipped) {
+                $session->getFlashBag()->add($autoShipped->type, $autoShipped->message);
             }
         }
 

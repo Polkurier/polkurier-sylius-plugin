@@ -93,6 +93,8 @@
         <!-- ADR-0029: cleaned API text of the last create_order refusal; set by markUnknown()/returnToDraft(), cleared by the next claim or success, kept by release(). Recipient-class data: anonymised by retention. -->
         <field name="refusalText" column="refusal_text" type="string" length="300" nullable="true" />
         <field name="simulated" column="simulated" type="boolean" nullable="true" />
+        <!-- ADR-0035 K17: public data of the pickup point the order was sent to (SentPointJson); written by the claim, copied with the submission columns, cleared back in draft. Kept by retention: no recipient data. -->
+        <field name="sentPoint" column="sent_point" type="json" nullable="true" />
         <field name="submittedAt" column="submitted_at" type="datetime_immutable" nullable="true" />
         <field name="resolvedAt" column="resolved_at" type="datetime_immutable" nullable="true" />
 

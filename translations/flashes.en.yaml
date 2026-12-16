@@ -242,6 +242,13 @@ polkurier_sylius:
         busy: 'This shipment is being processed right now. Try saving the waybill again in a moment.'
         failed: 'The Polkurier order is fine, but saving the waybill in Sylius failed. Use "Save number in Sylius" on this page to retry.'
         secondary: 'This is not the first active order of this shipment: Sylius keeps the waybill of the first order. Number %waybill% shows in the panel.'
+        replaced: 'The Sylius shipment held the waybill of a cancelled order, so it was replaced with %waybill%. If the customer already got the Sylius shipping e-mail with the old number, you can send it again with the Sylius icon "Resend the shipment confirmation email" next to the shipment on the order page.'
+        correlation: 'Correlation id: %id%.'
+    shipment_auto_ship:
+        shipped: 'The Sylius shipment was marked as shipped by the order state rule of the channel.'
+        shipped_email: 'The Sylius shipment was marked as shipped by the order state rule of the channel, and the customer got the Sylius shipment e-mail.'
+        busy: 'The shipment was being processed right now, so it was not marked as shipped. The next polkurier:shipments:sync-statuses run will do it.'
+        failed: 'The Polkurier order is fine, but marking the Sylius shipment as shipped failed. The next polkurier:shipments:sync-statuses run will retry.'
         correlation: 'Correlation id: %id%.'
     shipment_cancel:
         cancelled: 'Polkurier order %number% has been cancelled. The shipment is back to the draft and can be sent again.'

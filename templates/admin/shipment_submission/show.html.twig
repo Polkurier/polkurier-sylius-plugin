@@ -4,7 +4,7 @@
 {% set record = view.record %}
 {% set request = view.request %}
 {% set t = 'polkurier_sylius.ui.shipment_submission' %}
-{% set tracking_state = view.trackingState(sylius_tracking, other_order_waybills|default([])) %}
+{% set tracking_state = view.trackingState(sylius_tracking, other_order_waybills|default([]), stale_waybills|default([])) %}
 {% set has_order = view.created or view.cancelling or view.cancelUnknown %}
 {% set detached = record.detached %}
 {% set order_query = detached ? {order: record.externalOrderId} : {} %}
@@ -280,11 +280,17 @@
                                                     {{ (t ~ '.tracking_sync.in_polkurier')|trans }} <code data-polkurier-sylius-tracking-waybill>{{ view.firstWaybill }}</code>.
                                                     {{ (t ~ '.tracking_sync.kept')|trans }}
                                                 </div>
-                                            {% elseif tracking_state == 'empty' and view.created %}
+                                            {% elseif tracking_state == 'stale' %}
+                                                <div class="text-secondary" data-polkurier-sylius-tracking-stale>
+                                                    {{ (t ~ '.tracking_sync.in_sylius')|trans }} <code data-polkurier-sylius-tracking-value>{{ sylius_tracking }}</code>,
+                                                    {{ (t ~ '.tracking_sync.in_polkurier')|trans }} <code data-polkurier-sylius-tracking-waybill>{{ view.firstWaybill }}</code>.
+                                                </div>
+                                            {% endif %}
+                                            {% if view.created and (tracking_state == 'empty' or tracking_state == 'stale') %}
                                                 <form method="post" action="{{ path('polkurier_sylius_admin_shipment_tracking_sync', {id: record.shipmentId}) }}" class="mt-2" data-polkurier-submission-tracking-sync>
                                                     <input type="hidden" name="_csrf_token" value="{{ csrf_token(tracking_sync_csrf_token_id) }}">
                                                     <input type="hidden" name="external_order_id" value="{{ record.externalOrderId }}">
-                                                    <button type="submit" class="btn btn-sm btn-primary" data-polkurier-submission-tracking-sync-submit>{{ (t ~ '.tracking_sync.submit')|trans }}</button>
+                                                    <button type="submit" class="btn btn-sm btn-primary" data-polkurier-submission-tracking-sync-submit>{{ (t ~ '.tracking_sync.' ~ (tracking_state == 'stale' ? 'replace' : 'submit'))|trans }}</button>
                                                 </form>
                                             {% endif %}
                                         </dd>

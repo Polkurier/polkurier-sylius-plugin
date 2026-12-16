@@ -22,6 +22,7 @@ use Polkurier\SyliusPlugin\Application\Submission\AttemptRecord;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Polkurier\SyliusPlugin\Application\Submission\UnknownOutcomeKind;
+use Polkurier\SyliusPlugin\Application\Tracking\StaleWaybills;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodReturn;
 use Polkurier\SyliusPlugin\Domain\Shipment\Problem;
 use Polkurier\SyliusPlugin\Sylius\Admin\Form\Model\ShipmentDraftFormData;
@@ -251,8 +252,31 @@ final class ShipmentDraftPageRenderer
             // ADR-0024: the other live orders of the shipment, and the button that starts an additional parcel.
             'other_orders' => $others,
             'other_order_waybills' => ShipmentSubmissionView::trackedWaybillsOf($others),
+            'stale_waybills' => $this->staleWaybills($shipment, $record, $effective, $others),
             'additional_enabled' => $this->createEnabled && !$record->detached,
         ]), $status);
+    }
+
+    /**
+     * Waybills of the shipment's cancelled orders that the page may offer to replace (ADR-0013 J10). The history is
+     * read only when the Sylius value is neither empty nor this order's waybill, the order is a created, non-simulated
+     * one with a waybill and no other live order of the shipment owns the number, so an ordinary page costs nothing more.
+     *
+     * @param list<ShipmentSubmissionView> $others the shipment's other live orders
+     *
+     * @return list<string>
+     */
+    private function staleWaybills(ShipmentInterface $shipment, ShipmentRecord $record, string $effective, array $others): array
+    {
+        $tracking = $shipment->getTracking();
+        $waybill = $record->waybills[0] ?? '';
+        if (null === $this->cancellations || ShipmentRecord::STATE_CREATED !== $effective || $record->simulated || '' === $waybill ||
+            null === $tracking || '' === trim($tracking) || $tracking === $waybill ||
+            [] !== ShipmentSubmissionView::trackedWaybillsOf($others)) {
+            return [];
+        }
+
+        return StaleWaybills::among($this->cancellations->cancelledOrdersOf($record->shipmentId, StaleWaybills::HISTORY_LIMIT), $waybill);
     }
 
     /**

@@ -5,6 +5,17 @@ Istotne zmiany pluginu. Format: [Keep a Changelog](https://keepachangelog.com/pl
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+### Dodane
+- Punkt odbioru na koncie klienta i we fragmencie e-maila potwierdzenia zamówienia; po wysłaniu Zlecenia — punkt tego Zlecenia z dopiskiem przy zmianie przez sklep.
+- Automatyczne oznaczanie przesyłki Sylius jako wysłanej według reguły kanału (domyślnie wyłączone; zob. [`UPGRADE.md`](UPGRADE.md)).
+
+### Zmienione
+- Numer listu anulowanego Zlecenia w przesyłce Sylius jest zastępowany numerem nowego Zlecenia (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Minimalna wersja `symfony/http-client` to 7.4.27 (poprawki bezpieczeństwa Symfony; zob. [`UPGRADE.md`](UPGRADE.md)).
+- Minimalne bezpieczne wersje `symfony/ux-live-component` i `symfony/ux-icons` (poprawki bezpieczeństwa Symfony UX).
+
 ## [1.0.0] - 2026-12-15
 
 ### Zmienione

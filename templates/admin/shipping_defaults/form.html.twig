@@ -34,7 +34,7 @@
             <div class="row" data-polkurier-default-services>
                 <div class="col-12">{{ form_row(form.defaultServices) }}</div>
             </div>
-            {# The fields that concern the shop instead of the shipment drafts (ADR-0020, ADR-0025, ADR-0027). #}
+            {# The fields that concern the shop instead of the shipment drafts (ADR-0020, ADR-0025, ADR-0027, ADR-0034). #}
             <div class="row" data-polkurier-carrier-logos>
                 <div class="col-12">{{ form_row(form.carrierLogosEnabled) }}</div>
             </div>
@@ -43,6 +43,11 @@
             </div>
             <div class="row" data-polkurier-customer-status-emails>
                 <div class="col-12">{{ form_row(form.customerStatusEmails) }}</div>
+            </div>
+            {# Order state rule: automatic "ship" of the Sylius shipment (ADR-0034). #}
+            <div class="row" data-polkurier-auto-ship>
+                <div class="col-12 col-md-6">{{ form_row(form.autoShipRule) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(form.autoShipEmail) }}</div>
             </div>
         </div>
     </div>

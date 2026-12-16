@@ -21,6 +21,7 @@ use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
+use Polkurier\SyliusPlugin\Domain\PickupPoint\PickupPoint;
 use Polkurier\SyliusPlugin\Domain\Shipment\InvalidShipmentRequestException;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -303,12 +304,24 @@ final class CreateShipment
                 $this->simulated,
                 $this->clock->now(),
                 SubmissionAccountKey::of($profile),
+                self::sentPoint($draft),
             ));
         } catch (SubmissionConflictException) {
             return $this->refused(CreateShipmentRefusal::Conflict, $log, $environment);
         }
 
         return $this->submit($profile, $environment, $draft, $identity, $log);
+    }
+
+    /**
+     * The pickup point the request sends the parcel to, frozen for the customer (ADR-0035 K17): the draft's point, but
+     * only when the request really carries its id, so the stored point can never differ from what Polkurier received.
+     */
+    private static function sentPoint(ShipmentDraft $draft): ?PickupPoint
+    {
+        $point = $draft->recipientPoint;
+
+        return null !== $point && $point->getId() === $draft->request->getRecipient()->getPointId() ? $point : null;
     }
 
     /**

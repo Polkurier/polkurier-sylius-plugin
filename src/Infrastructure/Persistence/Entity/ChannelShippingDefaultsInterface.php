@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity;
 
+use Polkurier\SyliusPlugin\Domain\Shipment\AutoShipRule;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodReturn;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodSettlement;
 use Polkurier\SyliusPlugin\Domain\Shipment\InsuranceDefaultMode;
@@ -130,4 +131,32 @@ interface ChannelShippingDefaultsInterface extends ResourceInterface, Timestampa
      * When the status list was last changed (ADR-0027 K9); null when the channel e-mails nothing.
      */
     public function getCustomerStatusEmailsSince(): ?\DateTimeImmutable;
+
+    /**
+     * When the plugin marks the Sylius shipment of this channel as shipped (ADR-0034 M1); null = never. Null after
+     * installation and for a channel without a row: an upgrade never ships anything unasked.
+     */
+    public function getAutoShipRule(): ?AutoShipRule;
+
+    /**
+     * Replaces the rule. When it changes, the "since" date moves to $at, so only orders created or statuses changed from
+     * then on are acted upon (M8); null clears it. Saving the same rule again changes nothing.
+     *
+     * @param AutoShipRule|null       $rule the rule chosen by the admin; null = never
+     * @param \DateTimeImmutable|null $at   when the change takes effect; now when null
+     */
+    public function setAutoShipRule(?AutoShipRule $rule, ?\DateTimeImmutable $at = null): void;
+
+    /**
+     * When the rule was last changed (ADR-0034 M8); null while the rule is never.
+     */
+    public function getAutoShipSince(): ?\DateTimeImmutable;
+
+    /**
+     * Whether the automatic ship sends the Sylius shipment confirmation e-mail to the customer (ADR-0034 M3); true by
+     * default, like the "Ship" button of the admin panel. Meaningless while the rule is never.
+     */
+    public function isAutoShipEmail(): bool;
+
+    public function setAutoShipEmail(bool $send): void;
 }

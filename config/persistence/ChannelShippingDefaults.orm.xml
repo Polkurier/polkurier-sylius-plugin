@@ -55,6 +55,15 @@
         <field name="customerStatusEmails" column="customer_status_emails" type="json" nullable="true" />
         <field name="customerStatusEmailsSince" column="customer_status_emails_since" type="datetime_immutable" nullable="true" />
 
+        <!-- Automatic "ship" of the Sylius shipment (ADR-0034 M1, M3, M8): rule NULL = never, since = last rule change. -->
+        <field name="autoShipRule" column="auto_ship_rule" type="string" length="16" nullable="true" enum-type="Polkurier\SyliusPlugin\Domain\Shipment\AutoShipRule" />
+        <field name="autoShipSince" column="auto_ship_since" type="datetime_immutable" nullable="true" />
+        <field name="autoShipEmail" column="auto_ship_email" type="boolean">
+            <options>
+                <option name="default">1</option>
+            </options>
+        </field>
+
         <!-- SET NULL: deleting the template stops the channel default; the admin panel refuses it first (P11a). -->
         <many-to-one field="coverAddress" target-entity="Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\CoverAddressInterface">
             <join-column name="default_cover_address_id" referenced-column-name="id" nullable="true" on-delete="SET NULL" />

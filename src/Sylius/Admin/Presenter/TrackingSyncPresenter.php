@@ -47,7 +47,7 @@ final class TrackingSyncPresenter
         $type = match ($report->outcome) {
             TrackingSyncOutcome::Written, TrackingSyncOutcome::AlreadySet => 'success',
             TrackingSyncOutcome::Failed, TrackingSyncOutcome::Busy => 'error',
-            TrackingSyncOutcome::Secondary => 'info',
+            TrackingSyncOutcome::Secondary, TrackingSyncOutcome::Replaced => 'info',
             default => 'warning',
         };
         $message = $this->translator->trans(self::KEY . $report->outcome->value, $parameters, self::DOMAIN);
@@ -59,12 +59,12 @@ final class TrackingSyncPresenter
     }
 
     /**
-     * Message only when the outcome needs the admin's attention, null otherwise.
+     * Message only when the outcome needs the admin's attention or replaced a stale waybill, null otherwise.
      *
      * @param TrackingSyncReport $report what SyncShipmentTracking ended with after a create or a reconciliation
      */
     public function attention(TrackingSyncReport $report): ?ActionResult
     {
-        return $report->outcome->needsAttention() ? $this->present($report) : null;
+        return $report->outcome->isAnnounced() ? $this->present($report) : null;
     }
 }

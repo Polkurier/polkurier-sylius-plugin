@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Sylius\Console;
 
+use Polkurier\SyliusPlugin\Application\AutoShip\ApplyShipRule;
+use Polkurier\SyliusPlugin\Application\AutoShip\AutoShipRunReport;
+use Polkurier\SyliusPlugin\Application\AutoShip\AutoShipStop;
 use Polkurier\SyliusPlugin\Application\Port\ApiHostGuardInspector;
 use Polkurier\SyliusPlugin\Application\Status\StatusSyncRunReport;
 use Polkurier\SyliusPlugin\Application\Status\StatusSyncStop;
@@ -36,6 +39,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * change the exit code (invariant 4); --dry-run only counts them and --channel narrows them too. Their output holds
  * counters only, never an address.
  *
+ * Between the two the run applies the channels' order state rules (ADR-0034 M7): it marks as shipped the Sylius shipments
+ * whose Polkurier order met the rule (bulk creation, status changes, earlier failures), with the same conditions as the
+ * e-mails. It never calls the API and never changes the exit code; --dry-run only counts them and --channel narrows them,
+ * --environment does not. Its output holds counters only.
+ *
  * @internal
  */
 #[AsCommand(name: self::NAME, description: 'Checks the status of created Polkurier orders whose automatic check is due.')]
@@ -55,6 +63,7 @@ final class SyncShipmentStatusesCommand extends Command
         private readonly SyncDueShipmentStatuses $sync,
         private readonly ?ApiHostGuardInspector $guard = null,
         private readonly ?SendDueStatusEmails $emails = null,
+        private readonly ?ApplyShipRule $autoShip = null,
     ) {
         parent::__construct();
     }
@@ -75,8 +84,9 @@ final class SyncShipmentStatusesCommand extends Command
                 Each order is checked at most hourly (less often as it ages) until it is cancelled, 45 days old, or delivered
                 and confirmed by two more checks (24 h and 72 h later).
 
-                After the checks the run sends the customer e-mails about status changes that are due (chosen per
-                channel in the shipping defaults); they never change the exit code.
+                After the checks the run marks as shipped the Sylius shipments that meet the channel's order state rule,
+                then sends the customer e-mails about status changes that are due (both chosen per channel in the
+                shipping defaults); neither changes the exit code.
 
                 Exit code: 0 for a normal end, 1 when a result could not be stored, 2 for invalid options, 3 when a host
                 or a profile was stopped during the run (rate limit, a series of failures or an authentication failure).
@@ -102,7 +112,11 @@ final class SyncShipmentStatusesCommand extends Command
 
         $report = ($this->sync)($limit, $timeLimit, $dryRun, $channel, $environment);
         $this->print($io, $report);
-        if (null !== $this->emails && !\in_array($report->stop, [StatusSyncStop::StoreFailure, StatusSyncStop::AlreadyRunning], true)) {
+        $followUps = !\in_array($report->stop, [StatusSyncStop::StoreFailure, StatusSyncStop::AlreadyRunning], true);
+        if (null !== $this->autoShip && $followUps) {
+            $this->printAutoShip($io, ($this->autoShip)($channel, $dryRun));
+        }
+        if (null !== $this->emails && $followUps) {
             $this->printEmails($io, ($this->emails)($channel, $dryRun));
         }
 
@@ -166,6 +180,34 @@ final class SyncShipmentStatusesCommand extends Command
             return;
         }
         $io->success($summary);
+    }
+
+    /** The order state rule part of the run (ADR-0034): counters and the stop reason, never an order number. */
+    private function printAutoShip(SymfonyStyle $io, AutoShipRunReport $report): void
+    {
+        $io->section('Order state rules');
+        match ($report->stop) {
+            AutoShipStop::DryRun => $io->text(sprintf('Dry run: %d Sylius shipment(s) due to be marked as shipped; nothing was changed.', $report->due)),
+            AutoShipStop::AlreadyRunning => $io->text('Another run is applying the order state rules; nothing to do.'),
+            default => $io->definitionList(
+                ['Due' => (string) $report->due],
+                ['Shipped' => (string) $report->shipped],
+                ['Refused by Sylius' => (string) $report->refused],
+                ['Busy' => (string) $report->busy],
+                ['Failed' => (string) $report->failed],
+                ['E-mail failed' => (string) $report->emailFailed],
+            ),
+        };
+        if (\in_array($report->stop, [AutoShipStop::DryRun, AutoShipStop::AlreadyRunning], true)) {
+            return;
+        }
+
+        $summary = sprintf('Order state rules %s: %s.', $report->correlationId, $report->stop->value);
+        match ($report->stop) {
+            AutoShipStop::StoreFailure => $io->warning($summary . ' The due shipments could not be read; see the "polkurier" log channel.'),
+            AutoShipStop::ConsecutiveFailures, AutoShipStop::ShipperUnusable => $io->warning($summary . ' Marking shipments as shipped failed; see the "polkurier" log channel.'),
+            default => $io->text($summary),
+        };
     }
 
     /** The customer e-mail part of the run (ADR-0027): counters and the stop reason, never an address. */

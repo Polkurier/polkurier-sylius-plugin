@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity;
 
+use Polkurier\SyliusPlugin\Domain\Shipment\AutoShipRule;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodReturn;
 use Polkurier\SyliusPlugin\Domain\Shipment\CodSettlement;
 use Polkurier\SyliusPlugin\Domain\Shipment\DescriptionTemplate;
@@ -62,6 +63,12 @@ class ChannelShippingDefaults implements ChannelShippingDefaultsInterface
     private ?array $customerStatusEmails = null;
 
     private ?\DateTimeImmutable $customerStatusEmailsSince = null;
+
+    private ?AutoShipRule $autoShipRule = null;
+
+    private ?\DateTimeImmutable $autoShipSince = null;
+
+    private bool $autoShipEmail = true;
 
     public function getId(): ?int
     {
@@ -206,5 +213,34 @@ class ChannelShippingDefaults implements ChannelShippingDefaultsInterface
     public function getCustomerStatusEmailsSince(): ?\DateTimeImmutable
     {
         return $this->customerStatusEmailsSince;
+    }
+
+    public function getAutoShipRule(): ?AutoShipRule
+    {
+        return $this->autoShipRule;
+    }
+
+    public function setAutoShipRule(?AutoShipRule $rule, ?\DateTimeImmutable $at = null): void
+    {
+        if ($rule === $this->autoShipRule) {
+            return;
+        }
+        $this->autoShipRule = $rule;
+        $this->autoShipSince = null === $rule ? null : ($at ?? new \DateTimeImmutable());
+    }
+
+    public function getAutoShipSince(): ?\DateTimeImmutable
+    {
+        return $this->autoShipSince;
+    }
+
+    public function isAutoShipEmail(): bool
+    {
+        return $this->autoShipEmail;
+    }
+
+    public function setAutoShipEmail(bool $send): void
+    {
+        $this->autoShipEmail = $send;
     }
 }

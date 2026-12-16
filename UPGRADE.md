@@ -83,6 +83,73 @@ sprawdzić w panelu Polkurier).
 
 Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANGELOG.md` z odnośnikiem.
 
+### Wersja `1.1.0`
+
+1. **Oznaczanie przesyłki Sylius jako wysłanej (nowa funkcja, domyślnie wyłączona, ADR-0034).** Nowa migracja
+   `Version20261215140000`: kolumny `auto_ship_rule`, `auto_ship_since` i `auto_ship_email` w ustawieniach wysyłki
+   kanału — uruchom `php bin/console doctrine:migrations:migrate`. Nic się nie zmienia, dopóki nie wybierzesz reguły
+   w ustawieniach wysyłki kanału. Zmiany do sprawdzenia:
+   - **`polkurier:shipments:sync-statuses`** po sprawdzeniu statusów, a przed e-mailami o statusie, wykonuje reguły
+     kanałów i wypisuje sekcję „Order state rules”; kody wyjścia bez zmian. Konstruktor polecenia ma nowy, opcjonalny
+     argument.
+   - **Akcje panelu** „Utwórz Zlecenie”, „Sprawdź w Polkurier” i „Odśwież status” przy włączonej regule mogą oznaczyć
+     przesyłkę Sylius jako wysłaną i pokazać dodatkowy komunikat.
+   - **`ChannelShippingDefaultsInterface`** ma nowe metody `getAutoShipRule()`, `setAutoShipRule()`,
+     `getAutoShipSince()`, `isAutoShipEmail()` i `setAutoShipEmail()`; własny szablon
+     `templates/admin/shipping_defaults/form.html.twig` musi renderować pola `autoShipRule` i `autoShipEmail`.
+   - **Nowe porty eksperymentalne** `AutoShipStore` i `SyliusShipmentShipper` (z typami `Port\Result\DueAutoShip` i
+     `Port\Exception\ShipperUnusable`), aliasy usług `polkurier_sylius.auto_ship_store` i
+     `polkurier_sylius.sylius_shipment_shipper`.
+   - **Listenery sklepu podpięte pod „Wyślij”** (faktury, ERP) uruchomią się także z crona, bez żądania HTTP i bez
+     zalogowanego admina.
+   - Środowiska z kopią bazy produkcyjnej, prawdziwym `MAILER_DSN` i włączonym cronem: patrz uwaga w README.
+
+2. **Numer listu anulowanego Zlecenia w przesyłce Sylius jest zastępowany (ADR-0034 S6, ADR-0013 aneks J1–J13).** Bez
+   migracji. Przesyłka Sylius, która po anulowaniu Zlecenia zachowała jego numer (bo była już wysłana), dostaje numer
+   nowego Zlecenia tej przesyłki przy jego utworzeniu, sprawdzeniu, odświeżeniu statusu, w cronie albo przyciskiem
+   **Zastąp numerem z Polkurier**. Zastępowany jest tylko numer identyczny z numerem anulowanego Zlecenia tej przesyłki;
+   numer wpisany ręcznie zostaje. Zmiany do sprawdzenia:
+   - **Port `ShipmentTrackingWriter`** (`@experimental`) ma nową metodę `replaceIfStale()`; własna implementacja portu
+     musi ją dodać.
+   - **Usługa `polkurier_sylius.sync_shipment_tracking`** ma nowy, wymagany szósty argument konstruktora
+     (`ShipmentCancellationStore`); sklep, który ją przedefiniował, musi go dopisać.
+   - Numery sprzed aktualizacji zostają do najbliższej synchronizacji danego Zlecenia albo do kliknięcia przycisku na
+     stronie Zlecenia; migracja danych nie jest potrzebna.
+   - Zmiana numeru trafia do bazy bez zdarzeń Doctrine; integracje (ERP), które skopiowały numer przy „Wyślij”, widzą ją
+     po `updated_at` przesyłki.
+
+3. **Punkt odbioru na koncie klienta (nowa funkcja, widoczna od razu, ADR-0035).** Nowe migracje
+   `Version20261216090000` (kolumna `polkurier_shipment.sent_point` — punkt, do którego wysłano Zlecenie) i
+   `Version20261216090100` (uzupełnienie tej kolumny dla Zleceń wysłanych wcześniej, tylko w przypadkach pewnych) —
+   uruchom `php bin/console doctrine:migrations:migrate`. Bez nowej konfiguracji. Strona zamówienia na koncie klienta
+   pokazuje pod listą przesyłek blok „Punkt odbioru” z punktem, do którego jedzie paczka: wybranym w checkoutcie, a po
+   wysłaniu Zlecenia — punktem tego Zlecenia (z dopiskiem, gdy sklep go zmienił). Zmiany do sprawdzenia:
+   - **Blok jest włączony po aktualizacji** (inaczej niż śledzenie i loga przewoźników). Sklep, który go nie chce,
+     wyłącza hookable `polkurier_pickup_point` pod hookiem
+     `sylius_shop.account.order.show.content.main.summary.statuses.shipments` (`enabled: false` w swoim
+     `sylius_twig_hooks`); motyw nadpisujący kartę przesyłek bloku nie dostanie.
+   - **E-mail potwierdzenia zamówienia** nie zmienia się sam: sklep może dołączyć fragment
+     `@PolkurierSyliusPlugin/shop/email/_pickup_point.html.twig` według przepisu z README.
+   - **Nowy port eksperymentalny** `CustomerPickupPointReader` (z typem `Port\Result\CustomerPickupPoint`), alias
+     usługi `polkurier_sylius.customer_pickup_point_reader`; nowe funkcje Twig `polkurier_sylius_customer_pickup_points`,
+     `polkurier_sylius_customer_pickup_points_for_email` i `polkurier_sylius_customer_pickup_point_brand`.
+   - **Koszt:** jedno dodatkowe, indeksowane zapytanie SQL na stronę zamówienia na koncie klienta.
+   - **`SubmissionClaim`** ma nowy, opcjonalny ostatni argument `recipientPoint`; własna implementacja portu
+     `ShipmentSubmissionStore` powinna zapisać go w `claim()` i traktować `sent_point` jak pozostałe kolumny zgłoszenia.
+   - **Zlecenia wysłane przed aktualizacją**, dla których punkt nie jest pewny (np. Zlecenie odłączone przed aktualizacją
+     albo zapisane żądanie usunięte przez retencję przy punkcie admina), nie pokazują klientowi punktu.
+
+4. **Minimalna wersja `symfony/http-client` to 7.4.27.** Sekcja `conflict` blokuje wersje poniżej 7.4.27 (poprawki
+   bezpieczeństwa Symfony z 2026-12-16; plugin używa klienta HTTP do wywołań Polkurier). Sklep z niższą wersją
+   zaktualizuje ją razem z pluginem: `composer update polkurier/sylius-plugin symfony/http-client --with-dependencies`.
+   Pozostałe pakiety Symfony z tymi poprawkami (m.in. `http-foundation`, `http-kernel`, `security-http`) zaktualizuj
+   według komunikatów `composer audit` sklepu.
+
+5. **Minimalne wersje `symfony/ux-live-component` i `symfony/ux-icons` to 2.36.5 / 3.9.1.** Sekcja `conflict`
+   blokuje starsze wydania (poprawki bezpieczeństwa Symfony UX z 2026-12-16). Sklep z niższą wersją zaktualizuje je
+   razem z pluginem: `composer update polkurier/sylius-plugin symfony/ux-live-component symfony/ux-icons symfony/ux-twig-component`,
+   a potem przebuduje frontend (krok stały 4).
+
 ### Wersja `1.0.0`
 
 Pierwsze stabilne wydanie, bez zmian kodu i działania względem `0.6.0`. Ograniczenie `^0.6` nie obejmuje `1.0.0`:

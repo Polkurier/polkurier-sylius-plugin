@@ -99,6 +99,9 @@ class PolkurierShipment implements PolkurierShipmentInterface
 
     private ?string $refusalText = null;
 
+    /** @var array<string, mixed>|null */
+    private ?array $sentPoint = null;
+
     private ?string $externalApplicationId = null;
 
     private ?string $externalOrderId = null;
@@ -409,6 +412,11 @@ class PolkurierShipment implements PolkurierShipmentInterface
     public function getRefusalText(): ?string
     {
         return $this->refusalText;
+    }
+
+    public function getSentPoint(): ?array
+    {
+        return $this->sentPoint;
     }
 
     public function getServiceCode(): ?string

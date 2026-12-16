@@ -312,6 +312,8 @@ settled on the standard term and returned by bank transfer, no carrier logos at 
   [carrier logo](#carrier-logos-at-checkout) next to the shipping methods on the channel's shipping step and order summary. Off by default.
 - **Shipment tracking in the customer account** — shows the customer the status, waybill number and carrier link on the
   order page; see [Customer shipment tracking](#customer-shipment-tracking). Off by default.
+- **Mark the Sylius shipment as shipped** and **Send the customer the Sylius shipping e-mail** — the channel's order state
+  rule; see [Marking the Sylius shipment as shipped](#marking-the-sylius-shipment-as-shipped). Default: "Never".
 
 ### Pickup point at checkout
 
@@ -362,10 +364,77 @@ show no logo. The logos ship with the plugin (`assets:install`, installation ste
 domain; there is nothing to upload and no CSP change.
 
 The order summary on the last checkout step shows the same logo right after the method name of each shipment (hidden
-there on screens narrower than 576 px, so the name and the pickup point address fit). The customer account order page
-shows no logo: once the order is placed, the method's mapping may have changed and the parcel may have gone with another
-service. A shop theme can hide the logo on the summary by disabling the `polkurier_carrier_logo` hookable under the
+there on screens narrower than 576 px, so the name and the pickup point address fit). The shipment list on the customer
+account shows no logo: once the order is placed, the method's mapping may have changed and the parcel may have gone with
+another service (the network logo next to the [pickup point on the customer account](#pickup-point-on-the-customer-account)
+follows the point, not the mapping). A shop theme can hide the logo on the summary by disabling the `polkurier_carrier_logo` hookable under the
 `sylius_shop.checkout.complete.content.form.summary.statuses.shipments.list` hook (`enabled: false`).
+
+### Pickup point on the customer account
+
+The customer account order page shows a "Pickup point" block below the shipment list with the point the parcel goes
+to: its name (or the point id when Polkurier sends no name) and address, plus a "simulation" badge for a test point or
+a simulated order (`mock` transport). With several shipments that have a point, each point is headed by the shipping method name.
+When the channel has **Carrier logos at checkout** on, the logo of the point's network is shown next to it. The block is
+**visible straight away**, with no channel setting; the page never calls the Polkurier API, it only reads the points
+stored in the database.
+
+- **Which point the customer sees.** Until a Polkurier order is sent for the shipment, the customer sees the point
+  chosen at checkout; changes in the draft of the order (another point, another service) do not affect it. Once an
+  order is sent, the customer sees the point the order was really sent to, stored when it was sent, so also after the
+  order is detached ("Additional parcel") and after data retention. With several orders going to different points the
+  customer sees each of them. A point other than the one chosen at checkout carries the note "The shop changed the
+  pickup point chosen with the order.". An order sent by courier shows no point, and the checkout point does not come
+  back then. An order whose outcome is still unknown counts as sent; once every order is cancelled, the checkout point
+  comes back.
+- **Orders sent before the upgrade:** the migration fills in the point only where it is certain (the stored request
+  names the checkout point or the admin's point, or the slot has no admin point and a service of the point's network).
+  Other such orders show no point, rather than risk a wrong address.
+- The customer **never sees** the environment (sandbox), the cash on delivery information of the point or draft data.
+- **The Twig function `polkurier_sylius_customer_pickup_points(order)` answers only the order's owner** (the logged-in
+  shop customer); for a guest, another customer and outside the shop it returns an empty list without a query.
+- **Guests** see the point only in the e-mail (below): Sylius has no page with shipments for guest orders.
+- **Cost**: one extra, indexed SQL query per account order page, whatever the number of shipments; none at checkout.
+- **Turning it off and themes**: the block is the `polkurier_pickup_point` hookable under the
+  `sylius_shop.account.order.show.content.main.summary.statuses.shipments` hook (between the shipment list and the
+  tracking). A shop turns it off in its own `config/packages/sylius_twig_hooks.yaml`:
+
+  ```yaml
+  sylius_twig_hooks:
+      hooks:
+          'sylius_shop.account.order.show.content.main.summary.statuses.shipments':
+              polkurier_pickup_point:
+                  enabled: false
+  ```
+
+  A theme that overrides the shipments card, or a headless shop, does not get the block without its own template.
+- **winzou adapter**: as in the admin panel, with the winzou adapter a point chosen earlier for a pickup point method may
+  stay with a shipment whose method the customer later changed to a courier one, and show up on the customer account.
+
+#### Pickup point in the order confirmation e-mail
+
+The plugin does not override Sylius e-mail templates. A shop that wants the point in the order confirmation e-mail
+overrides `@SyliusCore/Email/orderConfirmation.html.twig` (file
+`templates/bundles/SyliusCoreBundle/Email/orderConfirmation.html.twig`) and includes the ready fragment after the Sylius
+content:
+
+```twig
+{% extends '@!SyliusCore/Email/orderConfirmation.html.twig' %}
+
+{% block content %}
+    {{ parent() }}
+    {% include '@PolkurierSyliusPlugin/shop/email/_pickup_point.html.twig' %}
+{% endblock %}
+```
+
+The same template serves the confirmation resent from the admin panel. The e-mail sent when the order is placed shows
+the checkout point (no Polkurier order exists yet); a later e-mail shows the point by the rules of the account block,
+with the same note. The fragment has inline styles, shows no logo and renders nothing when no shipment has a point to
+show. The optional `shipment` variable limits it to one shipment (e.g.
+in the "shipment sent" e-mail), `localeCode` picks the label language. It uses
+`polkurier_sylius_customer_pickup_points_for_email(order)`, which does not check the logged-in customer: only for
+e-mails to the order's customer. A failed read of the point stops neither the e-mail nor the checkout: the e-mail goes
+out without the point and the `polkurier` log channel records the exception class only.
 
 ### Customer shipment tracking
 
@@ -448,8 +517,8 @@ follows the order (`localeCode`); the plugin ships Polish and English texts.
   each e-mail. The send log (`polkurier_status_email`) holds no personal data; entries older than 90 days are deleted on
   every run.
 - **"In transit" and the Sylius "shipment shipped" e-mail.** Sylius sends its own e-mail when a shipment is marked as
-  shipped; a shop that does not want two e-mails leaves "In transit" unticked. The plugin never changes the Sylius
-  shipment state.
+  shipped — by hand or by the [channel's rule](#marking-the-sylius-shipment-as-shipped). A shop that does not want two e-mails
+  leaves "In transit" unticked or turns the Sylius e-mail off in the rule.
 - **Copies of the production database.** An environment with a copy of the database, a real `MAILER_DSN` and the cron on
   will e-mail real customers (like any Sylius e-mail); the 48-hour window limits the scale. Set
   `MAILER_DSN=null://null` there or disable the e-mail as below.
@@ -472,6 +541,47 @@ The template gets the variables `order`, `shipment` (may be `null`), `channel`, 
 `trackingUrl` — already checked for the customer, `deliveredAt`). It extends `@SyliusCore/Email/layout.html.twig`, and
 every translation gets `localeCode`, because the e-mail is rendered from the cron without an HTTP request.
 
+### Marking the Sylius shipment as shipped
+
+In the channel's [shipping defaults](#shipping-defaults) the field **Mark the Sylius shipment as shipped** picks the
+moment at which the plugin applies "Ship" to the Sylius shipment, like the button of the admin panel:
+
+- **Never** — the default, also after an upgrade; a channel without shipping defaults behaves the same.
+- **After the order is created with a waybill** — the counterpart of the PrestaShop module rule "after the parcel is sent".
+- **When the parcel is in transit** — on the status "In transit" or "Delivered", whichever comes first. The safer choice:
+  cancelling the order before the courier picks the parcel up does not leave the shipment marked as shipped.
+- **When the parcel is delivered** — on the first "Delivered" status.
+
+The plugin only applies the Sylius `ship` transition through the Sylius state machine, so Sylius still computes the
+order shipping state (`partially_shipped`, `shipped`) and the fulfilment of a paid order (`fulfilled`), and the shop's
+listeners attached to "Ship" (invoices, ERP) run as for the button. It never touches payments, cash on delivery
+included. An empty tracking code of the Sylius shipment gets the waybill number before saving.
+
+- **When.** Right after creating an order, after **Check in Polkurier** and after a manual **Refresh status** in the
+  panel (the panel then shows an extra message); for bulk shipping, for statuses seen by the cron and for retries — in
+  the [`polkurier:shipments:sync-statuses`](#automatic-order-status-checks) run, after the status checks and before the
+  status e-mails. A run marks at most 50 shipments in about 60 s; the next run takes the rest.
+- **No backlog.** Only order creations and status changes after the rule was saved and no older than 7 days count.
+  Turning the rule on therefore does not mark shipments from before, and every change of the rule starts over.
+- **Once, and never over a person.** A shipment already shipped or cancelled (by hand or together with a cancelled
+  order) stays as it is, with no error and no retry. A shipment with several orders (an additional parcel) is marked by
+  the first one that meets the rule.
+- **Irreversible.** The Sylius graph has no transition back from `shipped`; cancelling the order after marking undoes
+  nothing. The waybill of the cancelled order stays in the shipment until a new order is created — then the plugin
+  replaces it (see step 7 in [Working with shipments](#working-with-shipments)); it does not send the shipping e-mail again.
+- **E-mail.** The field **Send the customer the Sylius shipping e-mail** (ticked by default) sends the Sylius shipment
+  confirmation e-mail (`shipment_confirmation`), as after clicking "Ship": at most once, only after the state is saved,
+  to the customer of the order. A failed e-mail does not undo the marking. An e-mail disabled in `sylius_mailer` is not sent.
+- **Simulated orders** (the `mock` transport) never mark a shipment; sandbox works like a regular order, so the rule can
+  be tried before going live.
+- **A failure** of the transition or of a shop listener is written to the `polkurier` log channel (ids and the
+  correlation id, no personal data) and retried by the cron; it changes neither the result of the creation or status
+  refresh nor the command's exit code. The plugin keeps no log table of its own: whether a shipment is already shipped
+  is decided by its state in Sylius.
+- **Copies of the production database.** An environment with a copy of the database, a real `MAILER_DSN` and the cron
+  on will mark shipments and e-mail real customers, running the shop's listeners too; the 7-day window limits the scale.
+  On such environments turn the cron off or set the rule to "Never" before turning it on.
+
 ### Automatic order status checks
 
 The status of created orders (and the waybill number, if Polkurier assigns it later) is checked by the command
@@ -491,6 +601,11 @@ The status of created orders (and the waybill number, if Polkurier assigns it la
   of a paused host or channel do not take the places of the others: the run fetches further orders of the other
   channels and environments instead, so the "Due" counter may then exceed `batch_limit`. Code `3` in every run for the
   same channel usually means wrong account credentials of that channel.
+- After the status checks the same run applies the channels' [order state rules](#marking-the-sylius-shipment-as-shipped)
+  (the "Order state rules" section of the output: counters Due, Shipped, Refused by Sylius, Busy, Failed, E-mail failed)
+  and then sends the [status e-mails](#shipment-status-e-mail). Both phases also run with the status sync disabled,
+  never call the API and never change the exit code; `--dry-run` only counts them, `--channel` narrows them,
+  `--environment` does not.
 - The `status_sync.time_limit` setting accepts 10–3600 s, while the `--time-limit` option accepts 1–3600 s.
 - Options: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=CODE`, `--environment=sandbox|production`,
   `--dry-run` (only counts the orders to check per channel and environment; no API calls and no writes).
@@ -725,9 +840,9 @@ attributed to the Sylius plugin in Polkurier.
    parcel was not sent another way, and for an unpaid order without cash on delivery that the courier collects nothing
    (the draft then shows a red alert with the payment method). After creation the **Polkurier shipment** page shows the order number, waybills,
    price, tracking link and attempts (with the correlation ID). The plugin does not change the state of the shipment or the
-   order in Sylius; it saves the waybill in the Sylius shipment's tracking field only when it is empty and never
-   overwrites it (with a different number the Sylius number stays, and the **Save number in Sylius** button saves the number
-   from Polkurier when the field is empty). When Sylius ships the shipment ("Ship") with an empty tracking field, e.g. from
+   order in Sylius unless the channel has a [rule](#marking-the-sylius-shipment-as-shipped) turned on; it saves the waybill in the Sylius shipment's tracking field only when it is empty and does not
+   overwrite another number (with a different number the Sylius number stays, and the **Save number in Sylius** button saves the number
+   from Polkurier when the field is empty). The only exception is the waybill of a cancelled order of the same shipment — see step 7. When Sylius ships the shipment ("Ship") with an empty tracking field, e.g. from
    a form opened before the order was created, the plugin puts the waybill there before the save, so it also reaches the
    shipment e-mail. A number typed in the form is never changed. With the winzou state machine adapter this works only for
    the form in the admin panel.
@@ -749,7 +864,16 @@ attributed to the Sylius plugin in Polkurier.
    order." and click **Cancel the Polkurier order**. A cancellation in Polkurier may not reach the carrier
    (e.g. the parcel has already been collected), and the funds may not be refunded — check the result in the Polkurier panel. After a
    confirmed cancellation the order goes to the history ("Cancelled Polkurier orders"), and the shipment returns to
-   a draft and can be sent again. Cancelling does not change the shipment state in Sylius.
+   a draft and can be sent again. Cancelling does not change the shipment state in Sylius (nor does it undo a shipment already marked as shipped).
+   The waybill of the cancelled order is removed from the Sylius tracking field at once, unless the shipment is already
+   shipped — then it stays (a shipped shipment does not lose its number), and the new order of the shipment replaces it:
+   at creation, at a check in Polkurier, at a status refresh, in the cron or with the **Replace with the Polkurier number**
+   button (the order page then says "The Sylius shipment holds the waybill of a cancelled order of this shipment"). Only a
+   number identical to the waybill of a cancelled, non-simulated order of this shipment is replaced; a number typed by hand
+   stays. The plugin does not send the Sylius shipping e-mail again; if the customer got it with the old number, send it
+   again with the Sylius icon "Resend the shipment confirmation email" next to the shipment. The change goes to the
+   database without Doctrine events, so integrations that copied the number at "Ship" see it only by the shipment's
+   `updated_at`.
 8. **Uncertain result (order).** After a timeout or an error after the request was sent the plugin does not know whether the order was created:
    the shipment gets the state **Unknown**, and creating it again is blocked. Use **Check in Polkurier**
    (it checks `get_orders`; a found order stays attached to the shipment, the next check is possible after
@@ -1120,8 +1244,10 @@ standard table names (`sylius_*`): the plugin migrations create foreign keys to 
 of the application layer (`Polkurier\SyliusPlugin\Application\Port`) are experimental extension points: you can
 implement them, but their signatures may change in a minor version, which will be described in `CHANGELOG.md`. The types that appear in the signatures of these ports (query and result
 objects) follow the same policy as the ports themselves.
-The shop Twig functions (`polkurier_sylius_order_tracking`, `polkurier_sylius_order_tracking_for_email`), the path of
-the tracking e-mail template (`@PolkurierSyliusPlugin/shop/email/_tracking.html.twig`) and the service ids of the port
+The shop Twig functions (`polkurier_sylius_order_tracking`, `polkurier_sylius_order_tracking_for_email`,
+`polkurier_sylius_customer_pickup_points`, `polkurier_sylius_customer_pickup_points_for_email`,
+`polkurier_sylius_customer_pickup_point_brand`), the paths of the e-mail templates
+(`@PolkurierSyliusPlugin/shop/email/_tracking.html.twig`, `@PolkurierSyliusPlugin/shop/email/_pickup_point.html.twig`) and the service ids of the port
 adapters (e.g. `polkurier_sylius.protocol_provider.http`) are experimental in the same way.
 The text of messages in the panel, in logs and in command output is not part of the API.
 
@@ -1183,7 +1309,8 @@ and **will not be linked automatically**. Proceed in this order:
 
 1. Disable the crons with `polkurier:shipments:sync-statuses` and `polkurier:retention:purge` and any Scheduler task, and set
    `polkurier_sylius.order_submission.enabled: false` (clear the cache), so that no action creates an order on outdated
-   data.
+   data. Shipments marked by the [channel's rule](#marking-the-sylius-shipment-as-shipped) after the backup are back to "ready";
+   the first cron run marks them again (and sends the Sylius e-mail) if the event is within the 7-day window.
 2. In the Polkurier panel review the orders created since the backup was taken and compare them with the shipments in
    **Polkurier → Polkurier shipments**. An order that is not on the list has to be handled in the Polkurier panel; the plugin will not
    recreate it or attach it to a Sylius order.
@@ -1203,6 +1330,7 @@ and **will not be linked automatically**. Proceed in this order:
 | Statuses stop refreshing, the log shows a 429 response or a paused host | The API limit circuit breaker pauses the host for at least 60 s (up to 15 min on consecutive refusals) for all channels of the shop; the Polkurier limit is counted per IP address. Wait; reduce `status_sync.requests_per_minute` if the same IP address serves other systems |
 | The service list in the mapping is empty or "not verified" after clearing the cache | The fetched carrier lists live in the `carrier_catalog.cache_pool` pool (`cache.app` by default), which disappears with the application cache. Click **Fetch services** again; on production point to a durable, shared pool (e.g. Redis) |
 | An entry of `polkurier_status_email` stays in the state `sending` | The process was interrupted between the reservation and recording the result; a `sending` entry is not retried any more, so the e-mail for that status will not go out (the plugin prefers no notification to a duplicate). To inspect: `SELECT id, external_order_id, status_code, attempts, created_at FROM polkurier_status_email WHERE state = 'sending' ORDER BY created_at;`. Do not change the state by hand unless you are sure the e-mail was not sent: changing it to `failed` allows it to be sent again and the customer may receive a duplicate. Entries older than 90 days are deleted by the sync run itself |
+| The Sylius shipment was not marked as shipped despite the channel's rule | Check in turn: the rule and its moment in the shipping defaults of the order's channel; the order created (not simulated) and, for "after the order is created", with a waybill; the event after the rule was saved and no older than 7 days; the Sylius shipment in the "ready" state; a working cron. `bin/console polkurier:shipments:sync-statuses --dry-run --channel=CODE` counts the shipments to mark; the cause of a failure (e.g. an exception of a shop listener) is in the `polkurier` log channel under the correlation id |
 | The connection test is always "success", but nothing reaches Polkurier | The `mock` transport (the default) — results are simulated. Set `polkurier_sylius.transport: http` and clear the cache |
 | Saving a token in the panel ends with an encryption error | The key file is missing or unreadable (`polkurier_sylius.encryption.key_path`, by default `SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH`) or the `sodium` extension is missing. Generate a key: `bin/console sylius:payment:generate-key`; check the read permissions for the application user |
 | Saved tokens cannot be read after a server or key change | A different key was used than the one used when saving. Restore the original key file from the backup or type the tokens again |

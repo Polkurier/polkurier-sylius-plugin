@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentTrackingWriter;
@@ -21,7 +22,8 @@ use Polkurier\SyliusPlugin\Application\Tracking\TrackingWrite;
  * stored tracking text is only compared with the waybill and never returned, logged or put into exceptions.
  * All values are bound parameters. Clearing after a cancelled order (R6b, F14) is the mirror image: one conditional
  * UPDATE that empties the field only when it equals the waybill exactly (plain string comparison, no trimming) and the
- * shipment is not `shipped`. `updated_at` is written in the application's time zone, as Sylius and the plugin's other
+ * shipment is not `shipped`. Replacing the waybill of a cancelled order (ADR-0013, annex 2026-12-15 J4) is one
+ * conditional UPDATE matching the field against the given stale waybills with the same plain comparison. `updated_at` is written in the application's time zone, as Sylius and the plugin's other
  * stores write their dates, whatever the zone of the given time.
  *
  * @internal
@@ -83,6 +85,20 @@ final class DoctrineShipmentTrackingWriter implements ShipmentTrackingWriter
         }
 
         return $row['tracking'] === $waybill && 'shipped' === $row['state'] ? TrackingClear::Shipped : TrackingClear::NotOurs;
+    }
+
+    public function replaceIfStale(int $shipmentId, array $staleWaybills, string $waybill, \DateTimeImmutable $now): bool
+    {
+        if ([] === $staleWaybills) {
+            return false;
+        }
+
+        return $this->connection->executeStatement(
+            'UPDATE ' . self::TABLE . ' SET tracking = :waybill, updated_at = :now'
+            . ' WHERE id = :id AND state IN (\'ready\', \'shipped\') AND tracking IN (:stale)',
+            ['waybill' => $waybill, 'now' => self::stored($now), 'id' => $shipmentId, 'stale' => $staleWaybills],
+            ['waybill' => Types::STRING, 'now' => Types::DATETIME_IMMUTABLE, 'id' => Types::INTEGER, 'stale' => ArrayParameterType::STRING],
+        ) > 0;
     }
 
     /** The time as Sylius stores `updated_at`: wall time in the application's time zone (DBAL does not convert). */
