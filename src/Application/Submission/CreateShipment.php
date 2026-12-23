@@ -17,6 +17,7 @@ use Polkurier\SyliusPlugin\Application\Port\Query\PickupWindowQuery;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEligibilityReader;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
@@ -114,7 +115,7 @@ final class CreateShipment
         try {
             $report = $this->guardedCreate($draft, $channelCode, $confirmation, $adminUserId, $log, $lock);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $log['correlation_id'], $draft->shipmentId);
         }
 
         $this->publishCreated($report, $draft->shipmentId);

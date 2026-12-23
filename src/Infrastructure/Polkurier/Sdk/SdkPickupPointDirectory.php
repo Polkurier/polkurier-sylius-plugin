@@ -71,7 +71,7 @@ final class SdkPickupPointDirectory implements PickupPointDirectory
             return PickupPointLookupResult::rejected(false);
         }
 
-        return PickupPointLookupResult::found($point, false);
+        return PickupPointLookupResult::found($point, false, $answer->send);
     }
 
     /**

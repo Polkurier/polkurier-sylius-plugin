@@ -13,7 +13,8 @@ use Polkurier\SyliusPlugin\Application\Status\StatusSyncHealthCheck;
  * Checks that the automatic status sync is enabled and its cron ran recently (StatusSyncHealthCheck).
  *
  * Disabled sync, no recorded run or a run older than StatusSyncHealthCheck::STALE_AFTER_SECONDS are warnings: the
- * cron entry of polkurier:shipments:sync-statuses is most likely missing. Looks at the runs of the active transport only.
+ * cron entry of polkurier:shipments:sync-statuses is most likely missing. Runs that cannot be read are an error, because
+ * nothing is known about the cron then. Looks at the runs of the active transport only.
  *
  * @internal
  */
@@ -35,6 +36,9 @@ final class StatusSyncCheck implements DiagnosticCheck
         $health = $this->health->check($this->simulated);
         if (!$health->enabled) {
             return [new CheckResult(self::ID, CheckStatus::Warning, 'Automatic status checks are disabled (status_sync.enabled: false); statuses refresh only on demand.')];
+        }
+        if ($health->unreadable) {
+            return [new CheckResult(self::ID, CheckStatus::Error, 'The recorded status sync runs could not be read; see the "polkurier" log channel.')];
         }
         if (null === $health->lastRun) {
             return [new CheckResult(self::ID, CheckStatus::Warning, 'No status sync run is recorded. Schedule "polkurier:shipments:sync-statuses" in cron, e.g. every 15 minutes.')];

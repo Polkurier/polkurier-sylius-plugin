@@ -8,6 +8,8 @@ use Polkurier\SyliusPlugin\Application\BankAccountVerification\VerificationAvail
 use Polkurier\SyliusPlugin\Application\Draft\CompareDraftServices;
 use Polkurier\SyliusPlugin\Application\Draft\DiscardShipmentDraft;
 use Polkurier\SyliusPlugin\Application\Draft\OfferedDraftServices;
+use Polkurier\SyliusPlugin\Application\Draft\OpenRecipientPointMap;
+use Polkurier\SyliusPlugin\Application\PickupPoint\OpenAdminPointsMap;
 use Polkurier\SyliusPlugin\Application\Draft\OverrideRecipientPoint;
 use Polkurier\SyliusPlugin\Application\Draft\QuoteShipmentDraft;
 use Polkurier\SyliusPlugin\Application\Draft\RecipientPointRule;
@@ -23,6 +25,7 @@ use Polkurier\SyliusPlugin\Application\Port\PickupWindows;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentDraftStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Port\SimulatedPickupPointCatalog;
 use Polkurier\SyliusPlugin\Application\Sender\ConfirmSenderPoint;
 use Polkurier\SyliusPlugin\Application\Sender\PointConfirmationScope;
 use Polkurier\SyliusPlugin\Application\Status\StatusSyncHealthCheck;
@@ -31,6 +34,10 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChangeRecipientPointAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ChoosePickupWindowAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\CompareDraftServicesAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ConfirmSenderPointAction;
+use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\SenderPointPresenter;
+use Polkurier\SyliusPlugin\Sylius\Admin\Twig\AdminPointsMapExtension;
+use Polkurier\SyliusPlugin\Sylius\Admin\Twig\AdminPointsMapRuntime;
+use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\SenderPointComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\FetchPickupWindowsAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\QuoteShipmentDraftAction;
 use Polkurier\SyliusPlugin\Sylius\Admin\Controller\ResetShipmentDraftAction;
@@ -51,6 +58,7 @@ use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\RecipientPointChangePresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Presenter\ServiceComparisonPresenter;
 use Polkurier\SyliusPlugin\Sylius\Admin\Security\AdminRequestGuard;
 use Polkurier\SyliusPlugin\Sylius\Admin\Submission\DetachedOrdersProvider;
+use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ShipmentDraftParcelsComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ShipmentDraftPickupComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ShipmentDraftRecipientPointComponent;
 use Polkurier\SyliusPlugin\Sylius\Admin\Twig\Component\ShipmentDraftServiceComparisonComponent;
@@ -88,11 +96,11 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
 
     $services->set(ShipmentDraftType::class)
         ->args([
-            param('polkurier_sylius.model.sender.class'),
-            service('doctrine'),
-            param('polkurier_sylius.model.bank_account.class'),
-            param('polkurier_sylius.model.cover_address.class'),
-            param('polkurier_sylius.model.shipping_defaults.class'),
+            '$senderClass' => param('polkurier_sylius.model.sender.class'),
+            '$doctrine' => service('doctrine'),
+            '$bankAccountClass' => param('polkurier_sylius.model.bank_account.class'),
+            '$coverAddressClass' => param('polkurier_sylius.model.cover_address.class'),
+            '$shippingDefaultsClass' => param('polkurier_sylius.model.shipping_defaults.class'),
         ])
         ->tag('form.type');
 
@@ -104,13 +112,14 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentSubmissionStore::class),
             service(ClockInterface::class),
             service(AvailablePickupWindows::class),
-            param('polkurier_sylius.order_submission.enabled'),
-            service(ShipmentCancellationStore::class),
-            service(OfferedDraftServices::class),
-            service(StatusSyncHealthCheck::class),
-            service(BankAccountVerificationStore::class),
-            service(VerificationAvailability::class),
-            service(DetachedOrdersProvider::class),
+            '$createEnabled' => param('polkurier_sylius.order_submission.enabled'),
+            '$cancellations' => service(ShipmentCancellationStore::class),
+            '$offeredServices' => service(OfferedDraftServices::class),
+            '$statusSyncHealth' => service(StatusSyncHealthCheck::class),
+            '$bankAccountVerifications' => service(BankAccountVerificationStore::class),
+            '$verificationAvailability' => service(VerificationAvailability::class),
+            '$detachedOrders' => service(DetachedOrdersProvider::class),
+            '$pointsMapEnabled' => param('polkurier_sylius.admin_points_map.enabled'),
         ]);
 
     $services->set(ShipmentDraftPageAction::class)
@@ -244,6 +253,20 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             'template' => '@PolkurierSyliusPlugin/admin/shipment_draft/component/pickup.html.twig',
         ]);
 
+    // Live parcel rows of the draft (ADR-0014 W7e): the add and remove buttons re-render the rows only; the actions check
+    // the administrator role and read, store and send nothing. The main form's `parcel_rows` POST stays the fallback.
+    $services->set('polkurier_sylius.twig.component.shipment_draft.parcels', ShipmentDraftParcelsComponent::class)
+        ->args([
+            service('form.factory'),
+            service(AdminRequestGuard::class),
+            service('translator'),
+        ])
+        ->call('setLiveResponder', [service('ux.live_component.live_responder')])
+        ->tag('sylius.live_component.admin', [
+            'key' => 'polkurier_sylius_admin:shipment_draft:parcels',
+            'template' => '@PolkurierSyliusPlugin/admin/shipment_draft/component/parcels.html.twig',
+        ]);
+
     // Live "compare prices" card of the draft (ADR-0014 W6d): the API is called by its LiveAction only, after the same
     // administrator and CSRF checks as CompareDraftServicesAction, which stays the fallback without JavaScript.
     $services->set('polkurier_sylius.twig.component.shipment_draft.service_comparison', ShipmentDraftServiceComparisonComponent::class)
@@ -286,6 +309,23 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set(RecipientPointChangePresenter::class)
         ->args([service('translator')]);
 
+    // Points map of the draft's recipient point (ADR-0012 P3): the admin instance of MapTokens shares the checkout's cached
+    // token and pause, without the checkout's client limiter and shop budget.
+    // Shared with the sender's drop-off point card (ADR-0037).
+    $services->set(OpenAdminPointsMap::class)
+        ->args([
+            service(ApiProfileProvider::class),
+            service('polkurier_sylius.map_tokens.admin'),
+            service('logger'),
+        ])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
+
+    $services->set(OpenRecipientPointMap::class)
+        ->args([
+            service(OpenAdminPointsMap::class),
+            service(PointServiceRegistry::class),
+        ]);
+
     // Live "pickup point" card of the draft (ADR-0014 W7c): the API is called by its LiveAction only, after the same
     // role and CSRF checks as ChangeRecipientPointAction; a saved point reloads the page.
     $services->set('polkurier_sylius.twig.component.shipment_draft.recipient_point', ShipmentDraftRecipientPointComponent::class)
@@ -297,7 +337,12 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(LiveSessionRelease::class),
             service('request_stack'),
             service('router'),
+            service(OpenRecipientPointMap::class),
+            service('polkurier_sylius.checkout.points_map_assets'),
+            service(SimulatedPickupPointCatalog::class)->nullOnInvalid(),
+            '$mapEnabled' => param('polkurier_sylius.admin_points_map.enabled'),
         ])
+        ->call('setLiveResponder', [service('ux.live_component.live_responder')])
         ->tag('sylius.live_component.admin', [
             'key' => 'polkurier_sylius_admin:shipment_draft:recipient_point',
             'template' => '@PolkurierSyliusPlugin/admin/shipment_draft/component/recipient_point.html.twig',
@@ -340,4 +385,40 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(LiveSessionRelease::class),
         ])
         ->tag('controller.service_arguments');
+
+    // Drop-off point card of the sender edit page (ADR-0037): the map shares the admin map core and token pause with
+    // the draft's recipient card; the chosen point is confirmed by ConfirmSenderPoint before it is stored.
+    $services->set(SenderPointPresenter::class)
+        ->args([service('translator')]);
+
+    $services->set('polkurier_sylius.twig.component.sender.point', SenderPointComponent::class)
+        ->args([
+            service(AdminRequestGuard::class),
+            service('polkurier_sylius.repository.sender'),
+            service(ConfirmSenderPoint::class),
+            service(PointConfirmationScope::class),
+            service(ClockInterface::class),
+            service(OpenAdminPointsMap::class),
+            service('polkurier_sylius.checkout.points_map_assets'),
+            service(PointServiceRegistry::class),
+            service(SimulatedPickupPointCatalog::class)->nullOnInvalid(),
+            service(SenderPointPresenter::class),
+            service(LiveSessionRelease::class),
+            service('request_stack'),
+            service('router'),
+            '$mapEnabled' => param('polkurier_sylius.admin_points_map.enabled'),
+        ])
+        ->call('setLiveResponder', [service('ux.live_component.live_responder')])
+        ->tag('sylius.live_component.admin', [
+            'key' => 'polkurier_sylius_admin:sender:point',
+            'template' => '@PolkurierSyliusPlugin/admin/sender/component/point.html.twig',
+        ]);
+
+    // The sender page loads the map driver only with the admin map on (audit SEC-22, ADR-0037 N2).
+    $services->set(AdminPointsMapExtension::class)
+        ->tag('twig.extension');
+
+    $services->set(AdminPointsMapRuntime::class)
+        ->args(['$enabled' => param('polkurier_sylius.admin_points_map.enabled')])
+        ->tag('twig.runtime');
 };

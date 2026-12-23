@@ -54,11 +54,13 @@ final class BuildIntegrationHealthReport
     {
         $now = $this->clock->now();
 
+        $recentRunsAvailable = true;
         $recentRuns = [];
 
         try {
             $recentRuns = $this->runs->recentRuns(self::RECENT_RUNS);
         } catch (\Throwable $exception) {
+            $recentRunsAvailable = false;
             $this->logger->warning('Polkurier status sync runs could not be read.', ['exception_class' => get_debug_type($exception)]);
         }
 
@@ -78,6 +80,7 @@ final class BuildIntegrationHealthReport
             $this->statusSync->check(false),
             $this->statusSync->check(true),
             $recentRuns,
+            $recentRunsAvailable,
             null !== $this->guard,
             $this->hostStates($extraHosts, $now),
             $countersAvailable,

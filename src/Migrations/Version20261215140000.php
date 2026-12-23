@@ -17,8 +17,8 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Migration\AbstractPluginMi
  * - auto_ship_email: whether the Sylius shipment confirmation e-mail goes out with the automatic ship (M3); on by default,
  *   like the "Ship" button of the admin panel. It has no effect while the rule is NULL.
  *
- * Nothing is backfilled: every channel keeps "never" until the admin picks a rule. The existing indexes on
- * polkurier_shipment (state, status_changed_at) serve the due query. down() drops the columns, guarded like the other
+ * Nothing is backfilled: every channel keeps "never" until the admin picks a rule. The due query gets
+ * its index on polkurier_shipment.resolved_at in Version20261222180000. down() drops the columns, guarded like the other
  * settings columns. MySQL/MariaDB only (the base class aborts on other platforms).
  *
  * @internal

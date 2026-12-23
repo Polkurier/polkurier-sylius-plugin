@@ -50,8 +50,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
-            $builder->getParameter('polkurier_sylius.simulated'),
-            param('polkurier_sylius.bulk.max_shipments'),
+            '$simulated' => $builder->getParameter('polkurier_sylius.simulated'),
+            '$maxShipments' => param('polkurier_sylius.bulk.max_shipments'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(FetchProtocolBundle::class, 'polkurier_sylius.fetch_protocol_bundle');

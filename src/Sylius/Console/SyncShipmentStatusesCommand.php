@@ -31,17 +31,20 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * holds counters, channel codes, environments and API hosts only; for a host the run stopped it also shows how long the
  * rate-limit guard keeps blocking it (ApiHostGuardInspector, read-only; absent on the mock transport). Exit code: 0 for
  * every normal end (also a time limit, a disabled sync, a run already in progress or failed checks that stopped
- * nothing), 1 when a result could not be stored, 2 for invalid options, 3 when a host or a profile was stopped (a
- * degraded run, so a cron monitor can alert on it).
+ * nothing), 1 when the due orders could not be read or a result of a status check or the run lock could not be stored,
+ * 2 for invalid options, 3 for a degraded run, so a cron monitor can alert on it: a host or a profile was stopped, or a phase after the checks was cut short by a brake
+ * (AutoShipRunReport::isDegraded(), StatusEmailRunReport::isDegraded()). 1 takes precedence over 3.
  *
  * After the status checks the same run sends the customer e-mails about status changes that are due (ADR-0027 K1, K8):
- * also when the status sync is disabled, but not when another run holds the lock or the store failed. The e-mails never
- * change the exit code (invariant 4); --dry-run only counts them and --channel narrows them too. Their output holds
- * counters only, never an address.
+ * also when the status sync is disabled, but not when another run holds the lock or the store failed. Single failed
+ * sends do not change the exit code; a phase stopped by a store failure or by failures in a row ends it with 3 (also
+ * with --dry-run when the store cannot be read). --dry-run only counts them and --channel narrows them too. Their output
+ * holds counters only, never an address.
  *
  * Between the two the run applies the channels' order state rules (ADR-0034 M7): it marks as shipped the Sylius shipments
  * whose Polkurier order met the rule (bulk creation, status changes, earlier failures), with the same conditions as the
- * e-mails. It never calls the API and never changes the exit code; --dry-run only counts them and --channel narrows them,
+ * e-mails. It never calls the API; single failed ships do not change the exit code, a phase stopped by a store failure,
+ * an unusable shipper or failures in a row ends the run with 3. --dry-run only counts them and --channel narrows them,
  * --environment does not. Its output holds counters only.
  *
  * @internal
@@ -51,7 +54,10 @@ final class SyncShipmentStatusesCommand extends Command
 {
     public const NAME = 'polkurier:shipments:sync-statuses';
 
-    /** Exit code of a degraded run: a host was stopped (429 or a series of failures) or a profile (authentication). */
+    /**
+     * Exit code of a degraded run: a host was stopped (429 or a series of failures) or a profile (authentication), or
+     * the order state rules or the customer e-mails were cut short by a brake.
+     */
     public const EXIT_DEGRADED = 3;
 
     /** Upper bounds of the options, so a typo cannot start a run of hours. */
@@ -86,10 +92,13 @@ final class SyncShipmentStatusesCommand extends Command
 
                 After the checks the run marks as shipped the Sylius shipments that meet the channel's order state rule,
                 then sends the customer e-mails about status changes that are due (both chosen per channel in the
-                shipping defaults); neither changes the exit code.
+                shipping defaults).
 
-                Exit code: 0 for a normal end, 1 when a result could not be stored, 2 for invalid options, 3 when a host
-                or a profile was stopped during the run (rate limit, a series of failures or an authentication failure).
+                Exit code: 0 for a normal end (single failed checks, ships or e-mails included), 1 when the due orders could
+                not be read, a result of a status check could not be stored or the lock store is unavailable, 2 for
+                invalid options, 3 for a degraded run: a host or a profile was stopped (rate limit, a series of failures or an authentication failure), the order state rules stopped (unreadable
+                shipments, unusable shipper or failures in a row) or the customer e-mails stopped (e-mail log failure or
+                failures in a row).
                 HELP);
     }
 
@@ -113,16 +122,21 @@ final class SyncShipmentStatusesCommand extends Command
         $report = ($this->sync)($limit, $timeLimit, $dryRun, $channel, $environment);
         $this->print($io, $report);
         $followUps = !\in_array($report->stop, [StatusSyncStop::StoreFailure, StatusSyncStop::AlreadyRunning], true);
+        $degraded = $report->isDegraded();
         if (null !== $this->autoShip && $followUps) {
-            $this->printAutoShip($io, ($this->autoShip)($channel, $dryRun));
+            $autoShipReport = ($this->autoShip)($channel, $dryRun);
+            $this->printAutoShip($io, $autoShipReport);
+            $degraded = $degraded || $autoShipReport->isDegraded();
         }
         if (null !== $this->emails && $followUps) {
-            $this->printEmails($io, ($this->emails)($channel, $dryRun));
+            $emailReport = ($this->emails)($channel, $dryRun);
+            $this->printEmails($io, $emailReport);
+            $degraded = $degraded || $emailReport->isDegraded();
         }
 
         return match (true) {
             StatusSyncStop::StoreFailure === $report->stop => Command::FAILURE,
-            $report->isDegraded() => self::EXIT_DEGRADED,
+            $degraded => self::EXIT_DEGRADED,
             default => Command::SUCCESS,
         };
     }
@@ -170,7 +184,7 @@ final class SyncShipmentStatusesCommand extends Command
 
         $summary = sprintf('Run %s (%s): %s.', $report->correlationId, $mode, $report->stop->value);
         if (StatusSyncStop::StoreFailure === $report->stop) {
-            $io->error($summary . ' A result could not be stored; see the "polkurier" log channel.');
+            $io->error($summary . ' The due orders could not be read, a result could not be stored or the lock store is unavailable; see the "polkurier" log channel.');
 
             return;
         }
@@ -204,7 +218,7 @@ final class SyncShipmentStatusesCommand extends Command
 
         $summary = sprintf('Order state rules %s: %s.', $report->correlationId, $report->stop->value);
         match ($report->stop) {
-            AutoShipStop::StoreFailure => $io->warning($summary . ' The due shipments could not be read; see the "polkurier" log channel.'),
+            AutoShipStop::StoreFailure => $io->warning($summary . ' The due shipments could not be read or the lock store is unavailable; see the "polkurier" log channel.'),
             AutoShipStop::ConsecutiveFailures, AutoShipStop::ShipperUnusable => $io->warning($summary . ' Marking shipments as shipped failed; see the "polkurier" log channel.'),
             default => $io->text($summary),
         };
@@ -231,7 +245,7 @@ final class SyncShipmentStatusesCommand extends Command
         }
         $summary = sprintf('Customer e-mails %s: %s.', $report->correlationId, $report->stop->value);
         match ($report->stop) {
-            StatusEmailStop::StoreFailure => $io->warning($summary . ' The e-mail log could not be read or written; see the "polkurier" log channel.'),
+            StatusEmailStop::StoreFailure => $io->warning($summary . ' The e-mail log could not be read or written or the lock store is unavailable; see the "polkurier" log channel.'),
             StatusEmailStop::ConsecutiveFailures => $io->warning($summary . ' Sending failed repeatedly; check the mailer and the e-mail template.'),
             default => $io->text($summary),
         };

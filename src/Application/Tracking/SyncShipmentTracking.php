@@ -8,6 +8,7 @@ use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentTrackingWriter;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
 use Psr\Clock\ClockInterface;
@@ -69,7 +70,7 @@ final class SyncShipmentTracking
             try {
                 return $this->guardedSync($shipmentId, $externalOrderId, $correlationId);
             } finally {
-                $lock->release();
+                LockRelease::quietly($lock, $this->logger, $correlationId, $shipmentId);
             }
         } catch (\Throwable $e) {
             $this->logger->critical('Polkurier waybill could not be written to the Sylius shipment.', [

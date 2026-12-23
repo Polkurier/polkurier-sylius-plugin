@@ -15,6 +15,7 @@ use Polkurier\SyliusPlugin\Application\Port\Result\FoundOrder;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentStatusStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
@@ -156,7 +157,7 @@ final class RefreshShipmentStatus implements DueStatusChecker
         try {
             $report = $refresh();
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $log['correlation_id'], $shipmentId);
         }
 
         // Refreshed only after recordStatus() stored the code for the row with this external_order_id.

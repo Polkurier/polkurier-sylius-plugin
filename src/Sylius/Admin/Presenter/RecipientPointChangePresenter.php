@@ -6,6 +6,8 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Presenter;
 
 use Polkurier\SyliusPlugin\Application\Draft\RecipientPointChange;
 use Polkurier\SyliusPlugin\Application\Draft\RecipientPointChangeOutcome;
+use Polkurier\SyliusPlugin\Application\PickupPoint\PointsMapOpening;
+use Polkurier\SyliusPlugin\Application\PickupPoint\PointsMapOutcome;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
@@ -14,7 +16,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * Sylius admin presenter shared by the POST action (ChangeRecipientPointAction, flash after the redirect) and the
  * live recipient point card (ShipmentDraftRecipientPointComponent, message in the card), so both say the same thing.
  * Built from OverrideRecipientPoint's outcome: the point name only on success (a public carrier label), the error
- * category and correlation id on failure. The point id typed by the admin is never echoed.
+ * category and correlation id on failure. The point id typed by the admin is never echoed. Also words why the points
+ * map of the card could not open (OpenRecipientPointMap, ADR-0012); never the map token.
  *
  * @internal
  */
@@ -71,6 +74,31 @@ final class RecipientPointChangePresenter
     public function notEditable(): ActionResult
     {
         return new ActionResult('error', $this->trans('polkurier_sylius.shipment_draft.edit.not_editable'));
+    }
+
+    /**
+     * Message of the card when the points map could not open; the admin can still type the point id.
+     *
+     * @param PointsMapOpening $opening outcome of OpenRecipientPointMap::open() other than Ready
+     */
+    public function mapOpening(PointsMapOpening $opening): ActionResult
+    {
+        return match ($opening->outcome) {
+            PointsMapOutcome::Failed => new ActionResult('error', $this->trans(self::KEY . 'map.failed', [
+                '%message%' => null === $opening->errorCategory ? '' : $this->translator->trans($opening->errorCategory->translationKey()),
+                '%correlation_id%' => $opening->correlationId,
+            ])),
+            PointsMapOutcome::NotPointService => new ActionResult('error', $this->trans(self::KEY . 'map.not_point_service')),
+            PointsMapOutcome::NotConfigured => new ActionResult('error', $this->trans(self::KEY . 'map.not_configured', ['%correlation_id%' => $opening->correlationId])),
+            // A ready opening is never shown; should one get here, "try again" is the honest answer.
+            PointsMapOutcome::CoolingDown, PointsMapOutcome::Ready => new ActionResult('error', $this->trans(self::KEY . 'map.cooling_down')),
+        };
+    }
+
+    /** The points map is switched off (`admin_points_map.enabled`); nothing was asked. */
+    public function mapUnavailable(): ActionResult
+    {
+        return new ActionResult('error', $this->trans(self::KEY . 'map.disabled'));
     }
 
     /** @param array<string, string> $parameters */

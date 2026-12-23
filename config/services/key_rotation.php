@@ -36,9 +36,9 @@ return static function (ContainerConfigurator $container): void {
             service(TokenCipherFactory::class),
             service(StoredTokenStore::class),
             service('logger'),
-            param('polkurier_sylius.encryption.key_path'),
+            '$currentKeyPath' => param('polkurier_sylius.encryption.key_path'),
             // Null when Sylius payment encryption has no key path; only used to warn that the key is shared.
-            '%env(default::resolve:SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH)%',
+            '$paymentKeyPath' => '%env(default::resolve:SYLIUS_PAYMENT_ENCRYPTION_KEY_PATH)%',
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
 

@@ -21,6 +21,17 @@ polkurier_sylius:
             failed: 'Nie udało się potwierdzić punktu. %message% Identyfikator korelacji: %correlation_id%'
             incomplete: 'Ustaw sieć i identyfikator punktu, zapisz nadawcę, a potem potwierdź punkt.'
             changed: 'Punkt nadawcy zmieniono w trakcie sprawdzania, więc nie został potwierdzony. Potwierdź go ponownie.'
+            not_drop_off: 'Ten punkt nie przyjmuje nadań (tylko odbiór przesyłek). Wybierz punkt, w którym można nadać paczkę.'
+            chosen: 'Punkt nadania został sprawdzony w Polkurier i zapisany z potwierdzeniem.'
+            chosen_simulated: 'Punkt nadania zapisano po sprawdzeniu przez symulowany transport (mock); to nie jest prawdziwe sprawdzenie.'
+            chosen_conflict: 'Nadawcę zmienił w międzyczasie ktoś inny, więc punktu nie zapisano. Sprawdź aktualne dane i wybierz punkt ponownie.'
+            invalid: 'Identyfikator punktu ma nieprawidłowy format.'
+            map:
+                disabled: 'Mapa punktów jest wyłączona w konfiguracji. Wpisz identyfikator punktu w formularzu i potwierdź punkt.'
+                network_required: 'Wybierz sieć punktu nadania.'
+                not_configured: 'Kanał nadawcy nie ma skonfigurowanego konta Polkurier. Identyfikator korelacji: %correlation_id%'
+                cooling_down: 'Mapa chwilowo niedostępna po nieudanej próbie. Spróbuj ponownie za kilkadziesiąt sekund.'
+                failed: 'Nie udało się otworzyć mapy punktów. %message% Identyfikator korelacji: %correlation_id%'
     parcel_template:
         create: 'Szablon paczki został zapisany.'
         update: 'Szablon paczki został zaktualizowany.'
@@ -78,6 +89,12 @@ polkurier_sylius:
             unfit: 'Ten punkt nie pasuje do przesyłki (np. leży w innym kraju niż adres dostawy). Nic nie zapisano.'
             failed: 'Nie udało się sprawdzić punktu. %message% Identyfikator korelacji: %correlation_id%'
             invalid: 'Podaj poprawny identyfikator punktu (litery, cyfry, „-” i „_”, do 30 znaków) dla usługi z punktem odbioru.'
+            map:
+                disabled: 'Mapa punktów jest wyłączona w konfiguracji sklepu. Wpisz identyfikator punktu.'
+                not_point_service: 'Usługa tego szkicu nie ma punktu odbioru na mapie. Wpisz identyfikator punktu.'
+                not_configured: 'Mapy nie można otworzyć: konto Polkurier tego kanału nie jest skonfigurowane. Identyfikator korelacji: %correlation_id%'
+                cooling_down: 'Mapa jest chwilowo niedostępna po wcześniejszym błędzie. Spróbuj ponownie za pół minuty albo wpisz identyfikator punktu.'
+                failed: 'Nie udało się otworzyć mapy punktów. %message% Identyfikator korelacji: %correlation_id%'
     shipment_create:
         created: 'Zlecenie Polkurier %number% zostało utworzone (listów przewozowych: %waybills%).'
         unsaved: 'Zlecenie istnieje, ale nie udało się go tu zapisać. Zapisz numer %number% i nie twórz go ponownie.'

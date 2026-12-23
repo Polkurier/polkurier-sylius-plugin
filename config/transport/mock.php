@@ -99,6 +99,7 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(PickupWindows::class, 'polkurier_sylius.pickup_windows.mock');
 
     $services->alias('polkurier_sylius.pickup_point_directory.admin', 'polkurier_sylius.pickup_point_directory.mock');
+    $services->alias('polkurier_sylius.map_token_issuer.admin', 'polkurier_sylius.map_token_issuer.mock');
 
     // Plugin update check (ADR-0023): the mock transport never calls Packagist, so no release is ever known.
     $services->set('polkurier_sylius.plugin_release_source.local', LocalPluginReleaseSource::class);

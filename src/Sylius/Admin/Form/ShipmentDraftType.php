@@ -167,18 +167,7 @@ final class ShipmentDraftType extends AbstractType
                 'choice_label' => static fn (string $value): string => 'polkurier_sylius.shipment_type.' . $value,
                 'invalid_message' => 'polkurier_sylius.shipment_draft_form.invalid',
             ])
-            ->add('parcels', CollectionType::class, [
-                'label' => false,
-                'entry_type' => ShipmentDraftParcelType::class,
-                'entry_options' => ['label' => false],
-                'allow_add' => true,
-                'allow_delete' => true,
-                // Rows are added and removed by the server (UpdateShipmentDraftAction), never by a client-side prototype.
-                'prototype' => false,
-                'by_reference' => false,
-                'error_bubbling' => false,
-                'required' => false,
-            ])
+            ->add('parcels', CollectionType::class, self::parcelsOptions())
             ->add('description', TextType::class, [
                 'label' => 'polkurier_sylius.form.shipment_draft.description',
                 'required' => false,
@@ -357,6 +346,29 @@ final class ShipmentDraftType extends AbstractType
             ]);
         }
         $builder->add($group);
+    }
+
+    /**
+     * Options of the "parcels" collection (ADR-0014 W5). Shared with ShipmentDraftParcelsComponent, which renders the
+     * same collection in a form of the same name, so its fields get the names and ids of the full draft form (W7e).
+     *
+     * @return array<string, mixed>
+     */
+    public static function parcelsOptions(): array
+    {
+        return [
+            'label' => false,
+            'entry_type' => ShipmentDraftParcelType::class,
+            'entry_options' => ['label' => false],
+            'allow_add' => true,
+            'allow_delete' => true,
+            // Rows are added and removed by the server (UpdateShipmentDraftAction, ShipmentDraftParcelsComponent), never by a
+            // client-side prototype.
+            'prototype' => false,
+            'by_reference' => false,
+            'error_bubbling' => false,
+            'required' => false,
+        ];
     }
 
     /**

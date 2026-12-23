@@ -18,11 +18,13 @@ final class StatusSyncHealth
      * @param bool                       $enabled `status_sync.enabled`
      * @param RecordedStatusSyncRun|null $lastRun newest run of the transport; null when none is recorded
      * @param bool                       $stale   enabled, and no run or the newest one ended too long ago
+     * @param bool                       $unreadable the runs could not be read, so neither $lastRun nor $stale says anything
      */
     public function __construct(
         public readonly bool $enabled,
         public readonly ?RecordedStatusSyncRun $lastRun,
         public readonly bool $stale,
+        public readonly bool $unreadable = false,
     ) {
     }
 }

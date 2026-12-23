@@ -92,9 +92,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // stored while the mock transport is active cannot become an SSRF target after switching to http.
     $services->set('polkurier_sylius.api_url_policy', ApiUrlPolicy::class)
         ->args([
-            param('polkurier_sylius.default_urls'),
-            param('polkurier_sylius.additional_allowed_hosts'),
-            param('polkurier_sylius.allow_insecure_http'),
+            '$defaultUrls' => param('polkurier_sylius.default_urls'),
+            '$additionalAllowedHosts' => param('polkurier_sylius.additional_allowed_hosts'),
+            '$allowInsecureHttp' => param('polkurier_sylius.allow_insecure_http'),
         ]);
 
     // Own strict instance: independent of sylius_payment.encryption settings, never returns plain text.
@@ -141,9 +141,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(CarrierCatalog::class),
             service($builder->getParameter('polkurier_sylius.carrier_catalog.cache_pool')),
             service(ClockInterface::class),
-            param('polkurier_sylius.transport'),
-            param('polkurier_sylius.carrier_catalog.stale_after'),
-            service('logger'),
+            '$transport' => param('polkurier_sylius.transport'),
+            '$staleAfterSeconds' => param('polkurier_sylius.carrier_catalog.stale_after'),
+            '$logger' => service('logger'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(CarrierCatalogSnapshots::class, 'polkurier_sylius.carrier_catalog_snapshots');
@@ -211,8 +211,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([
             service('polkurier_sylius.repository.channel_settings'),
             service('form.factory'),
-            param('polkurier_sylius.model.channel_settings.class'),
-            ChannelSettingsType::class,
+            '$resourceClass' => param('polkurier_sylius.model.channel_settings.class'),
+            '$formClass' => ChannelSettingsType::class,
         ])
         ->tag('sylius.live_component.admin', [
             'key' => 'polkurier_sylius_admin:channel_settings:form',
@@ -227,8 +227,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([
             service(MappableServices::class),
             service('polkurier_sylius.repository.channel_settings'),
-            param('polkurier_sylius.model.shipping_method_mapping.class'),
-            param('sylius.model.shipping_method.class'),
+            '$mappingClass' => param('polkurier_sylius.model.shipping_method_mapping.class'),
+            '$shippingMethodClass' => param('sylius.model.shipping_method.class'),
         ])
         ->tag('form.type');
 
@@ -259,11 +259,11 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('validator.constraint_validator');
 
     $services->set(SenderType::class)
-        ->args([param('sylius.model.channel.class'), param('polkurier_sylius.model.sender.class')])
+        ->args(['$channelClass' => param('sylius.model.channel.class'), '$senderClass' => param('polkurier_sylius.model.sender.class')])
         ->tag('form.type');
 
     $services->set(ParcelTemplateType::class)
-        ->args([param('sylius.model.channel.class'), param('polkurier_sylius.model.parcel_template.class')])
+        ->args(['$channelClass' => param('sylius.model.channel.class'), '$parcelTemplateClass' => param('polkurier_sylius.model.parcel_template.class')])
         ->tag('form.type');
 
     $services->set('polkurier_sylius.twig.component.sender.form', ResourceFormComponent::class)
@@ -297,7 +297,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('validator.constraint_validator');
 
     $services->set(BankAccountType::class)
-        ->args([param('sylius.model.channel.class'), param('polkurier_sylius.model.bank_account.class')])
+        ->args(['$channelClass' => param('sylius.model.channel.class'), '$bankAccountClass' => param('polkurier_sylius.model.bank_account.class')])
         ->tag('form.type');
 
     $services->set('polkurier_sylius.twig.component.bank_account.form', ResourceFormComponent::class)
@@ -339,7 +339,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('validator.constraint_validator');
 
     $services->set(CoverAddressType::class)
-        ->args([param('sylius.model.channel.class'), param('polkurier_sylius.model.cover_address.class')])
+        ->args(['$channelClass' => param('sylius.model.channel.class'), '$coverAddressClass' => param('polkurier_sylius.model.cover_address.class')])
         ->tag('form.type');
 
     $services->set('polkurier_sylius.twig.component.cover_address.form', ResourceFormComponent::class)
@@ -364,7 +364,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('validator.constraint_validator');
 
     $services->set(ShippingDefaultsType::class)
-        ->args([param('sylius.model.channel.class'), param('polkurier_sylius.model.shipping_defaults.class'), param('polkurier_sylius.model.cover_address.class')])
+        ->args(['$channelClass' => param('sylius.model.channel.class'), '$shippingDefaultsClass' => param('polkurier_sylius.model.shipping_defaults.class'), '$coverAddressClass' => param('polkurier_sylius.model.cover_address.class')])
         ->tag('form.type');
 
     $services->set('polkurier_sylius.twig.component.shipping_defaults.form', ResourceFormComponent::class)
@@ -383,10 +383,10 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // Payment methods marked as cash on delivery per channel (ADR-0011 D6, slice P7).
     $services->set(CodPaymentMethodType::class)
         ->args([
-            param('sylius.model.channel.class'),
-            param('sylius.model.payment_method.class'),
-            param('polkurier_sylius.model.cod_payment_method.class'),
-            service('sylius.repository.channel'),
+            '$channelClass' => param('sylius.model.channel.class'),
+            '$paymentMethodClass' => param('sylius.model.payment_method.class'),
+            '$codPaymentMethodClass' => param('polkurier_sylius.model.cod_payment_method.class'),
+            '$channelRepository' => service('sylius.repository.channel'),
         ])
         ->tag('form.type');
 

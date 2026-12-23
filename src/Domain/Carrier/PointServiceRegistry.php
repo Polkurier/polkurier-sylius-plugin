@@ -59,6 +59,10 @@ final class PointServiceRegistry
      * provider whose points the sender may use (ADR-0011 P10). Verified in the service code
      * (`MapCouriersServices::getPointsMap()`, the `CourierPoints*::getSupportedProviders()` classes,
      * 2026-11-22). A sender point of another provider is never sent.
+     *
+     * InPost International takes a domestic InPost drop-off point: its own points never accept parcels
+     * (`send` is always false), and the service code sends InPost only the type of the sender's point
+     * (corrected 2026-12-22, ADR-0037; service code and the test API).
      */
     public const SENDER_SERVICES = [
         'POCZTEX_PUNKT' => 'POCZTEX_PUNKT',
@@ -73,7 +77,7 @@ final class PointServiceRegistry
         'INPOST_PACZKOMAT_ALLEGRO' => 'INPOST_PACZKOMAT',
         'INPOST_PACZKOMAT_ECONOMY' => 'INPOST_PACZKOMAT',
         'INPOST_PACZKOMAT_KURIER' => 'INPOST_PACZKOMAT',
-        'INPOST_INTERNATIONAL' => 'INPOST_INTERNATIONAL',
+        'INPOST_INTERNATIONAL' => 'INPOST_PACZKOMAT',
     ];
 
     /** @var array<string, string> */

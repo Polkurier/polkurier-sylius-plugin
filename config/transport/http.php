@@ -64,8 +64,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set('polkurier_sylius.profile_client_factory', ProfileClientFactory::class)
         ->args([
             service('polkurier_sylius.http_client'),
-            param('polkurier_sylius.timeouts.connect'),
-            param('polkurier_sylius.timeouts.total'),
+            '$connectTimeoutSeconds' => param('polkurier_sylius.timeouts.connect'),
+            '$totalTimeoutSeconds' => param('polkurier_sylius.timeouts.total'),
         ]);
 
     $services->set('polkurier_sylius.sdk_webservice_factory', SdkWebserviceFactory::class)
@@ -193,8 +193,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set('polkurier_sylius.checkout_profile_client_factory', ProfileClientFactory::class)
         ->args([
             service('polkurier_sylius.http_client'),
-            param('polkurier_sylius.checkout.timeouts.connect'),
-            param('polkurier_sylius.checkout.timeouts.total'),
+            '$connectTimeoutSeconds' => param('polkurier_sylius.checkout.timeouts.connect'),
+            '$totalTimeoutSeconds' => param('polkurier_sylius.checkout.timeouts.total'),
         ]);
 
     $services->set('polkurier_sylius.checkout_sdk_webservice_factory', SdkWebserviceFactory::class)
@@ -219,6 +219,11 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([service('polkurier_sylius.checkout_sdk_call_executor'), service('logger')])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(MapTokenIssuer::class, 'polkurier_sylius.map_token_issuer.http');
+
+    // Map token of the admin shipment draft (ADR-0012 P3): an admin waits, not a customer, so it uses the admin executor.
+    $services->set('polkurier_sylius.map_token_issuer.admin', SdkMapTokenIssuer::class)
+        ->args([service('polkurier_sylius.sdk_call_executor'), service('logger')])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
 
     // Plugin update check (ADR-0023): one anonymous GET to Packagist per check. Own client again, so application-wide
     // http_client options cannot leak into it; per-request limits are set by PackagistReleaseSource. Not part of the

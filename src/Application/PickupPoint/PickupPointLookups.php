@@ -34,7 +34,9 @@ use Psr\Log\NullLogger;
  * unit of the client's allowance (CheckoutClientLimiter), then of the account's and the shop's API
  * budget. After a network failure or timeout the account pauses for COOLDOWN_SECONDS without calling the
  * API (like MapTokens), so a slow API is not hammered by every click of every customer; the pause is
- * checked before the limiters, so a refused call burns no allowance or budget.
+ * checked before the limiters, so a refused call burns no allowance or budget. The cache does not keep
+ * whether a point accepts parcels from senders (`acceptsParcels`), so its results must never confirm a
+ * sender's drop-off point (ADR-0037 N8); ConfirmSenderPoint asks the uncached admin directory.
  *
  * @internal
  */

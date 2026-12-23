@@ -62,4 +62,33 @@ class SenderRepository extends EntityRepository implements SenderRepositoryInter
 
         return \is_int($affected) && $affected > 0;
     }
+
+    /**
+     * Conditional UPDATE of the point pair with its confirmation, bumping the version (SEC-19), see the interface.
+     */
+    public function storeConfirmedPoint(int $id, int $expectedVersion, string $provider, string $pointId, string $label, \DateTimeImmutable $confirmedAt, string $scope): bool
+    {
+        $affected = $this->getEntityManager()->createQueryBuilder()
+            ->update($this->getEntityName(), 'o')
+            ->set('o.pointProvider', ':provider')
+            ->set('o.pointId', ':pointId')
+            ->set('o.pointLabel', ':label')
+            ->set('o.pointConfirmedAt', ':confirmedAt')
+            ->set('o.pointConfirmedScope', ':scope')
+            ->set('o.updatedAt', ':confirmedAt')
+            ->set('o.version', 'o.version + 1')
+            ->andWhere('o.id = :id')
+            ->andWhere('o.version = :version')
+            ->setParameter('provider', $provider)
+            ->setParameter('pointId', $pointId)
+            ->setParameter('label', $label)
+            ->setParameter('scope', $scope)
+            ->setParameter('confirmedAt', $confirmedAt, Types::DATETIME_IMMUTABLE)
+            ->setParameter('id', $id)
+            ->setParameter('version', $expectedVersion)
+            ->getQuery()
+            ->execute();
+
+        return \is_int($affected) && $affected > 0;
+    }
 }

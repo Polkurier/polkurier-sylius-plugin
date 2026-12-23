@@ -15,6 +15,7 @@ use Polkurier\SyliusPlugin\Application\Port\Query\PayoutAccount;
 use Polkurier\SyliusPlugin\Application\Port\Query\VerificationSubmission;
 use Polkurier\SyliusPlugin\Application\Port\Result\VerificationBudgetDecision;
 use Polkurier\SyliusPlugin\Application\Port\VerificationPinBudget;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
 use Polkurier\SyliusPlugin\Application\Submission\ConfirmationTarget;
@@ -182,7 +183,7 @@ final class ConfirmBankAccountVerification
         }
 
         // Per Polkurier account, like the API's PIN check: two numbers of one account never save at the same time.
-        $lock = $this->lockFactory->createLock(SendVerificationCode::LOCK_PREFIX . $accountKey, SendVerificationCode::LOCK_TTL_SECONDS);
+        $lock = $this->lockFactory->createLock(SendVerificationCode::LOCK_PREFIX . $accountKey, SendVerificationCode::LOCK_TTL_SECONDS, autoRelease: false);
         if (!$lock->acquire(false)) {
             return $this->report(ConfirmVerificationOutcome::Busy, $log, $environment, $flow);
         }
@@ -190,7 +191,7 @@ final class ConfirmBankAccountVerification
         try {
             return $this->confirm(new ConfirmStep($subject, $flow, $profile, $accountKey, $environment, $account, $adminUserId), $flow->challengeId, $code, $pin, $log, $lock);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $log['correlation_id']);
         }
     }
 

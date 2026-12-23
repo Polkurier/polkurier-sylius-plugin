@@ -66,10 +66,10 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(ClockInterface::class),
             service('logger'),
-            param('polkurier_sylius.order_submission.enabled'),
-            param('polkurier_sylius.order_submission.application_id'),
-            $builder->getParameter('polkurier_sylius.simulated'),
-            service(ShipmentEvents::class),
+            '$enabled' => param('polkurier_sylius.order_submission.enabled'),
+            '$applicationId' => param('polkurier_sylius.order_submission.application_id'),
+            '$simulated' => $builder->getParameter('polkurier_sylius.simulated'),
+            '$events' => service(ShipmentEvents::class),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(CreateShipment::class, 'polkurier_sylius.create_shipment');
@@ -149,9 +149,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('twig'),
             service('router'),
             service('translator'),
-            param('polkurier_sylius.order_submission.enabled'),
-            param('polkurier_sylius.transport'),
-            service(DetachedOrdersProvider::class),
+            '$enabled' => param('polkurier_sylius.order_submission.enabled'),
+            '$transport' => param('polkurier_sylius.transport'),
+            '$detachedOrders' => service(DetachedOrdersProvider::class),
         ])
         ->tag('controller.service_arguments');
 

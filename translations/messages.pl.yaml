@@ -182,9 +182,12 @@ polkurier_sylius:
                 stale: 'brak świeżego przebiegu'
                 disabled: 'wyłączone'
                 never: 'nie zapisano jeszcze przebiegu'
+                unreadable: 'nie udało się odczytać'
+                unknown_run: 'nieznany'
             runs:
                 title: 'Ostatnie przebiegi synchronizacji statusów'
                 empty: 'Nie zapisano jeszcze żadnego przebiegu synchronizacji statusów. Upewnij się, że cron uruchamia polecenie polkurier:shipments:sync-statuses.'
+                unavailable: 'Nie udało się odczytać przebiegów synchronizacji statusów. Sprawdź log aplikacji.'
                 started: 'Początek'
                 finished: 'Koniec'
                 transport: 'Tryb'
@@ -201,7 +204,7 @@ polkurier_sylius:
                     disabled: 'wyłączone w konfiguracji'
                     already_running: 'trwał już inny przebieg'
                     time_limit: 'zatrzymany po przekroczeniu limitu czasu'
-                    store_failure: 'zatrzymany: nie udało się zapisać wyniku'
+                    store_failure: 'zatrzymany: błąd odczytu lub zapisu danych'
             guard:
                 title: 'Ochrona hostów API przed przeciążeniem'
                 inactive: 'Nieaktywna przy transporcie „mock”: nie ma ochrony hostów do sprawdzenia.'
@@ -239,6 +242,8 @@ polkurier_sylius:
                     encryption_key: 'Klucz szyfrowania tokenów'
                     status_sync: 'Automatyczna synchronizacja statusów (cron)'
                     status_sync_backlog: 'Zaległość synchronizacji statusów'
+                    auto_ship_backlog: 'Automatyczne oznaczanie jako wysłane'
+                    status_email_backlog: 'E-maile o statusie do klientów'
                     store_lock: 'Magazyn blokad'
                     store_rate_limit_cache: 'Pamięć podręczna limitów zapytań'
                     store_checkout_cache: 'Pamięć podręczna koszyka'
@@ -428,6 +433,13 @@ polkurier_sylius:
             additional: '+%count% więcej'
             shipment: 'Przesyłka #%id%'
             simulated: 'symulacja'
+            filter:
+                label: 'Polkurier'
+                to_send: 'Do nadania'
+                created: 'Zlecenie utworzone'
+                delivered: 'Doręczone'
+                attention: 'Wymaga uwagi'
+                none: 'Bez Zlecenia'
         operation_log:
             started_at: 'Rozpoczęto'
             finished_at: 'Zakończono'
@@ -705,6 +717,10 @@ polkurier_sylius:
                 point_id_help: 'Punkt zostanie sprawdzony w Polkurier w sieci usługi tej przesyłki.'
                 save: 'Sprawdź i zapisz punkt'
                 restore: 'Przywróć punkt klienta'
+                choose_on_map: 'Wybierz na mapie'
+                map_failed: 'Nie udało się załadować mapy punktów. Wpisz identyfikator punktu albo spróbuj ponownie.'
+                simulated: 'symulacja'
+                simulated_help: 'Transport testowy (mock): wybierz jeden z punktów symulowanych zamiast mapy.'
             cover_address:
                 title: 'Adres na etykiecie'
                 address: 'Adres na etykiecie'
@@ -1010,7 +1026,7 @@ polkurier_sylius:
                     stale: 'Od ponad 3 godzin nie zakończyło się żadne automatyczne sprawdzanie statusów. Upewnij się, że cron uruchamia polecenie %command%.'
                     stop:
                         time_limit: 'przerwany po limicie czasu'
-                        store_failure: 'przerwany: nie udało się zapisać wyniku'
+                        store_failure: 'przerwany: błąd odczytu lub zapisu danych'
                 refresh:
                     submit: 'Odśwież status'
                     wait: 'Kolejne odświeżenie będzie możliwe za %seconds% s.'
@@ -1124,6 +1140,12 @@ polkurier_sylius:
             unconfirmed_help: 'Potwierdź punkt, aby przesyłki z usługami z punktem nadania powstawały bez ostrzeżenia. Zapis zmienionego punktu lub sieci zeruje potwierdzenie.'
             confirm: 'Potwierdź punkt'
             confirm_help: 'Sprawdza zapisany punkt w Polkurier. Jeśli zmieniono punkt, najpierw zapisz formularz. Potwierdzenie obowiązuje tylko w transporcie i środowisku, w którym go dokonano.'
+            network: 'Sieć punktu nadania na mapie'
+            choose_on_map: 'Wybierz na mapie'
+            map_failed: 'Nie udało się załadować mapy punktów. Wpisz identyfikator punktu w formularzu powyżej i potwierdź punkt.'
+            saves_at_once: 'Wybrany punkt jest od razu sprawdzany w Polkurier i zapisywany z siecią i potwierdzeniem; strona się przeładuje, a niezapisane zmiany w formularzu powyżej przepadną.'
+            simulated: 'Symulacja'
+            simulated_help: 'Transport mock: zamiast mapy lista symulowanych punktów tej sieci.'
             scope:
                 mock_sandbox: 'symulacja mock, sandbox'
                 mock_production: 'symulacja mock, produkcja'

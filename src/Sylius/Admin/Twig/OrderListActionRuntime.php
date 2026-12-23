@@ -6,13 +6,14 @@ namespace Polkurier\SyliusPlugin\Sylius\Admin\Twig;
 
 use Polkurier\SyliusPlugin\Application\OrderList\OrderListTarget;
 use Polkurier\SyliusPlugin\Application\Port\OrderShipmentStatesReader;
+use Psr\Clock\ClockInterface;
 use Sylius\Component\Core\Model\OrderInterface;
 use Symfony\Contracts\Service\ResetInterface;
 use Twig\Extension\RuntimeExtensionInterface;
 
 /**
  * Data of the quick action in the rows of the Sylius admin order list (ADR-0026): the Polkurier shipments of a row's
- * order worth opening.
+ * order worth opening, with the effective state (ADR-0038 K5).
  *
  * The first row of a page reads the states of every order of the page with ONE call of OrderShipmentStatesReader and
  * memoises them, so the other rows cost nothing (invariant 2). Never touches the ORM relations of the order (no lazy
@@ -28,8 +29,10 @@ final class OrderListActionRuntime implements RuntimeExtensionInterface, ResetIn
     /** @var array<int, list<OrderListTarget>> Sylius order id => its targets (empty list: nothing to show) */
     private array $memo = [];
 
-    public function __construct(private readonly OrderShipmentStatesReader $reader)
-    {
+    public function __construct(
+        private readonly OrderShipmentStatesReader $reader,
+        private readonly ClockInterface $clock,
+    ) {
     }
 
     /**
@@ -74,10 +77,11 @@ final class OrderListActionRuntime implements RuntimeExtensionInterface, ResetIn
         }
 
         $states = $this->reader->forOrders(array_values($ids));
+        $now = $this->clock->now();
         foreach ($ids as $id) {
             $targets = [];
             foreach ($states[$id] ?? [] as $state) {
-                $target = OrderListTarget::of($state);
+                $target = OrderListTarget::of($state, $now);
                 if (null !== $target) {
                     $targets[] = $target;
                 }

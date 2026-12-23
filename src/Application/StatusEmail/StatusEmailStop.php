@@ -32,6 +32,6 @@ enum StatusEmailStop: string
     /** StatusEmailPolicy::MAX_CONSECUTIVE_FAILURES sends failed in a row; the mailer is probably down. */
     case ConsecutiveFailures = 'consecutive_failures';
 
-    /** The log could not be read or written. */
+    /** The log could not be read or written, or the run lock could not be taken because its store is unavailable. */
     case StoreFailure = 'store_failure';
 }

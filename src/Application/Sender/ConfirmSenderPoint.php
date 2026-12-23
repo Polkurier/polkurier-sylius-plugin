@@ -33,7 +33,7 @@ final class ConfirmSenderPoint
     }
 
     /**
-     * Asks the directory whether the point exists.
+     * Asks the directory whether the point exists and accepts parcels from senders.
      *
      * A provider that no service takes as a sender point (PointServiceRegistry::SENDER_SERVICES) is
      * rejected without a call. API and configuration failures are a confirmation without an outcome,
@@ -72,6 +72,7 @@ final class ConfirmSenderPoint
             $result->simulated,
             CorrelationId::generate(),
             environment: $environment,
+            acceptsParcels: PickupPointLookupOutcome::Found === $result->outcome && $result->acceptsParcels,
         );
         $this->log($confirmation, $channelCode, $provider, $environment);
 
@@ -87,6 +88,7 @@ final class ConfirmSenderPoint
             'outcome' => $confirmation->outcome?->value,
             'category' => $confirmation->errorCategory?->value,
             'simulated' => $confirmation->simulated,
+            'accepts_parcels' => $confirmation->acceptsParcels,
             'correlation_id' => $confirmation->correlationId,
         ];
         if (null === $confirmation->errorCategory) {

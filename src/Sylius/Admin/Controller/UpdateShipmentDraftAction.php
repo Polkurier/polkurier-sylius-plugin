@@ -11,8 +11,7 @@ use Polkurier\SyliusPlugin\Application\Draft\DraftSection;
 use Polkurier\SyliusPlugin\Application\Draft\InvalidDraftEditException;
 use Polkurier\SyliusPlugin\Application\Draft\SaveShipmentDraft;
 use Polkurier\SyliusPlugin\Domain\Carrier\Carrier;
-use Polkurier\SyliusPlugin\Domain\Shipment\PackType;
-use Polkurier\SyliusPlugin\Domain\Shipment\WireLimits;
+use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ParcelRowLayout;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftPageRenderer;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftProvider;
 use Polkurier\SyliusPlugin\Sylius\Admin\Draft\ShipmentDraftQuoter;
@@ -187,8 +186,8 @@ final class UpdateShipmentDraftAction
     /**
      * Adds or removes a parcel row of the submitted form and shows the page again (ADR-0014 W5-D1): the submitted values
      * are kept, the row layout changes, and nothing is saved, so the version and the stored draft stay as they are and no
-     * API is called. A new row has empty dimensions and weight, amount 1 and the pack type of the last row (W5-D6); a row
-     * is not added at the limit (an error at the parcel list instead), and the only row is not removed. A form whose CSRF
+     * API is called. The new layout comes from ParcelRowLayout, shared with the live island ShipmentDraftParcelsComponent
+     * (W7e); at the row limit the parcel list shows an error instead of a new row. A form whose CSRF
      * token is invalid, and a form rendered from values that changed since (G1), are refused like a save.
      *
      * @param array<string, mixed> $parameters the POST parameters, untrusted
@@ -202,21 +201,9 @@ final class UpdateShipmentDraftAction
         }
 
         // Bounded before anything else, as the form's own PRE_SUBMIT listener does, so a huge list costs nothing here.
-        $rows = is_array($payload['parcels'] ?? null) ? array_values(array_slice($payload['parcels'], 0, WireLimits::PARCEL_MAX_ROWS + 1)) : [];
-        $limitReached = false;
-        $focusRow = null;
-        if (null === $remove) {
-            if (count($rows) >= WireLimits::PARCEL_MAX_ROWS) {
-                $limitReached = true;
-            } else {
-                $rows[] = self::newParcelRow($rows);
-                $focusRow = count($rows) - 1;
-            }
-        } elseif (count($rows) > 1 && array_key_exists($remove, $rows)) {
-            unset($rows[$remove]);
-            $rows = array_values($rows);
-        }
-        $payload['parcels'] = $rows;
+        $rows = ParcelRowLayout::bounded($payload['parcels'] ?? null);
+        $layout = null === $remove ? ParcelRowLayout::add($rows) : ParcelRowLayout::remove($rows, $remove);
+        $payload['parcels'] = $layout->rows;
 
         $form->submit($payload);
         foreach ($form->getErrors() as $error) {
@@ -232,32 +219,11 @@ final class UpdateShipmentDraftAction
             return $refusal;
         }
 
-        if ($limitReached && $form->has('parcels')) {
-            $max = ['%max%' => (string) WireLimits::PARCEL_MAX_ROWS];
-            $form->get('parcels')->addError(new FormError(
-                $this->translator->trans('polkurier_sylius.shipment_draft_form.parcels_too_many', $max, 'validators'),
-                'polkurier_sylius.shipment_draft_form.parcels_too_many',
-                $max,
-            ));
+        if ($layout->limitReached && $form->has('parcels')) {
+            $form->get('parcels')->addError(ParcelRowLayout::limitError($this->translator));
         }
 
-        return $this->renderer->render($shipment, $form, Response::HTTP_OK, parcelRowsChanged: true, focusParcelRow: $focusRow);
-    }
-
-    /**
-     * The submitted values of a new parcel row (W5-D6): dimensions and weight empty, amount 1, the pack type of the last
-     * row (the standard one when there is none or it is not a string; the form refuses an unknown value).
-     *
-     * @param list<mixed> $rows the submitted rows, untrusted
-     *
-     * @return array<string, string>
-     */
-    private static function newParcelRow(array $rows): array
-    {
-        $last = [] === $rows ? null : $rows[count($rows) - 1];
-        $packType = is_array($last) && is_string($last['packType'] ?? null) ? $last['packType'] : PackType::Standard->value;
-
-        return ['lengthCm' => '', 'widthCm' => '', 'heightCm' => '', 'weight' => '', 'amount' => '1', 'packType' => $packType];
+        return $this->renderer->render($shipment, $form, Response::HTTP_OK, parcelRowsChanged: true, focusParcelRow: $layout->focusRow);
     }
 
     /**

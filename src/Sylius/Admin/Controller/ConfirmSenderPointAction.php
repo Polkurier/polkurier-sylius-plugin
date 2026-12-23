@@ -102,7 +102,9 @@ final class ConfirmSenderPointAction
         }
 
         return match ($confirmation->outcome) {
-            PickupPointLookupOutcome::Found => $this->confirmed($id, $provider, $pointId, $confirmation),
+            PickupPointLookupOutcome::Found => $confirmation->isConfirmed()
+                ? $this->confirmed($id, $provider, $pointId, $confirmation)
+                : ['error', $this->flash('not_drop_off')],
             PickupPointLookupOutcome::NotFound => ['error', $this->flash('not_found')],
             PickupPointLookupOutcome::Rejected => ['error', $this->flash('rejected')],
         };

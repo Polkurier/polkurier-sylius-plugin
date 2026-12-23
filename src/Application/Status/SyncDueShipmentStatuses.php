@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Application\Status;
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentStatusStore;
 use Polkurier\SyliusPlugin\Application\Port\StatusSyncRunStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Tracking\SyncShipmentTracking;
 use Polkurier\SyliusPlugin\Domain\Api\ApiEnvironment;
 use Psr\Log\LoggerInterface;
@@ -81,7 +82,8 @@ final class SyncDueShipmentStatuses
     /**
      * Checks the due orders once, within the limits, and reports what happened.
      *
-     * Never throws: a failure to store a result ends the run (StoreFailure) after the use case logged it.
+     * An unreadable list of due orders (also in a dry run), a failure to store a result (after the use case logged it) or
+     * an unavailable lock store ends the run as StoreFailure; the counters of the work done until then stay in the report.
      *
      * @param int|null            $limit            at most this many due orders; null for the configured batch limit
      * @param int|null            $timeLimitSeconds stop after this many seconds; null for the configured time limit
@@ -101,22 +103,38 @@ final class SyncDueShipmentStatuses
         $limit ??= $this->batchLimit;
         $timeLimitSeconds ??= $this->timeLimitSeconds;
         if ($dryRun) {
-            $due = $this->statuses->dueForStatusSync($this->clock->now(), $this->simulated, $limit, $channelCode, $environment);
+            try {
+                $due = $this->statuses->dueForStatusSync($this->clock->now(), $this->simulated, $limit, $channelCode, $environment);
+            } catch (\Throwable $exception) {
+                $this->logUnreadableList($exception, $correlationId);
+
+                return new StatusSyncRunReport(StatusSyncStop::StoreFailure, $correlationId, $this->simulated);
+            }
 
             return new StatusSyncRunReport(StatusSyncStop::DryRun, $correlationId, $this->simulated, \count($due), dueByProfile: self::byProfile($due));
         }
 
-        $lock = $this->lockFactory->createLock(self::LOCK_NAME, $timeLimitSeconds + self::LOCK_MARGIN_SECONDS);
-        if (!$lock->acquire(false)) {
-            $this->logger->info('Polkurier status sync run skipped: another run is in progress.', ['correlation_id' => $correlationId]);
+        $lock = $this->lockFactory->createLock(self::LOCK_NAME, $timeLimitSeconds + self::LOCK_MARGIN_SECONDS, autoRelease: false);
 
-            return new StatusSyncRunReport(StatusSyncStop::AlreadyRunning, $correlationId, $this->simulated);
+        try {
+            if (!$lock->acquire(false)) {
+                $this->logger->info('Polkurier status sync run skipped: another run is in progress.', ['correlation_id' => $correlationId]);
+
+                return new StatusSyncRunReport(StatusSyncStop::AlreadyRunning, $correlationId, $this->simulated);
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->critical('Polkurier status sync run stopped: the lock store is unavailable.', [
+                'correlation_id' => $correlationId,
+                'exception_class' => get_debug_type($exception),
+            ]);
+
+            return new StatusSyncRunReport(StatusSyncStop::StoreFailure, $correlationId, $this->simulated);
         }
 
         try {
             return $this->run($correlationId, $limit, $timeLimitSeconds, $channelCode, $environment);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $correlationId);
         }
     }
 
@@ -124,17 +142,20 @@ final class SyncDueShipmentStatuses
     {
         $startedAt = $this->clock->now();
         $state = new StatusSyncRunState($this->now() + $timeLimitSeconds);
-        $due = $this->listDue($state, $startedAt, $limit, $channelCode, $environment);
-        $this->logger->info('Polkurier status sync run started.', [
-            'correlation_id' => $correlationId,
-            'simulated' => $this->simulated,
-            'due' => \count($due),
-            'limit' => $limit,
-            'time_limit' => $timeLimitSeconds,
-        ]);
+        $due = $this->listDue($state, $correlationId, $startedAt, $limit, $channelCode, $environment);
+        if (null !== $due) {
+            $this->logger->info('Polkurier status sync run started.', [
+                'correlation_id' => $correlationId,
+                'simulated' => $this->simulated,
+                'due' => \count($due),
+                'limit' => $limit,
+                'time_limit' => $timeLimitSeconds,
+            ]);
+        }
 
-        $listed = $due;
-        while (true) {
+        $stop = StatusSyncStop::StoreFailure;
+        $listed = $due ?? [];
+        while (null !== $due) {
             $stop = $this->walk($state, $due, $correlationId);
             if (StatusSyncStop::Completed !== $stop || 0 === $state->freedSlots || $this->now() >= $state->deadline) {
                 break;
@@ -142,7 +163,12 @@ final class SyncDueShipmentStatuses
             // Orders skipped because of a stop gave their slots away: list that many more, without the profiles set
             // aside, as of the same time, so a stopped account never starves the others.
             $freed = $state->freedSlots;
-            $due = $this->listDue($state, $startedAt, $freed, $channelCode, $environment, array_values($state->setAsideProfiles));
+            $due = $this->listDue($state, $correlationId, $startedAt, $freed, $channelCode, $environment, array_values($state->setAsideProfiles));
+            if (null === $due) {
+                $stop = StatusSyncStop::StoreFailure;
+
+                break;
+            }
             if ([] === $due) {
                 break;
             }
@@ -193,12 +219,20 @@ final class SyncDueShipmentStatuses
      *
      * @param list<array{string, ApiEnvironment}> $exceptProfiles
      *
-     * @return list<DueStatusCheck>
+     * @return list<DueStatusCheck>|null null when the store could not be read (logged)
      */
-    private function listDue(StatusSyncRunState $state, \DateTimeImmutable $now, int $limit, ?string $channelCode, ?ApiEnvironment $environment, array $exceptProfiles = []): array
+    private function listDue(StatusSyncRunState $state, string $correlationId, \DateTimeImmutable $now, int $limit, ?string $channelCode, ?ApiEnvironment $environment, array $exceptProfiles = []): ?array
     {
+        try {
+            $due = $this->statuses->dueForStatusSync($now, $this->simulated, $limit, $channelCode, $environment, $exceptProfiles);
+        } catch (\Throwable $exception) {
+            $this->logUnreadableList($exception, $correlationId);
+
+            return null;
+        }
+
         $new = [];
-        foreach ($this->statuses->dueForStatusSync($now, $this->simulated, $limit, $channelCode, $environment, $exceptProfiles) as $check) {
+        foreach ($due as $check) {
             if (!isset($state->seen[$check->externalOrderId])) {
                 $state->seen[$check->externalOrderId] = true;
                 $new[] = $check;
@@ -206,6 +240,15 @@ final class SyncDueShipmentStatuses
         }
 
         return $new;
+    }
+
+    /** Logs a failed read of the due orders by its class only: the message may hold SQL values. */
+    private function logUnreadableList(\Throwable $exception, string $correlationId): void
+    {
+        $this->logger->critical('Polkurier status sync run stopped: the due orders could not be read.', [
+            'correlation_id' => $correlationId,
+            'exception_class' => get_debug_type($exception),
+        ]);
     }
 
     /**

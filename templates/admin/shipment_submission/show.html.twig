@@ -181,7 +181,7 @@
                                                 {{ (status_t ~ '.none')|trans }}
                                             {%- endif -%}
                                         </dd>
-                                        {% if sync_health is not null %}
+                                        {% if sync_health is not null and not sync_health.unreadable %}
                                             <dt class="col-sm-4 text-secondary">{{ (status_t ~ '.sync.last_run')|trans }}</dt>
                                             <dd class="col-sm-8" data-polkurier-status-sync-last-run="{{ sync_health.lastRun.stop.value ?? (sync_health.enabled ? 'none' : 'disabled') }}">
                                                 {%- if not sync_health.enabled -%}

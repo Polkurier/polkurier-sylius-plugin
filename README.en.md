@@ -108,8 +108,9 @@ development repository does the same in `tests/TestApplication/config`; the Comp
    only for the selected method.
 
 7. Interactive admin panel components. The plugin requires `symfony/ux-live-component` (and `symfony/ux-icons`) in version
-   at least 2.36.3 or 3.8.1 — older releases also served the admin panel components through the default
-   `/_components` route, outside the admin panel access rule. Composer refuses to install with an older version. If the shop
+   at least 2.36.5 or 3.9.1 (Symfony UX security fixes of 2026-12-16). Releases older than 2.36.3 and 3.8.1 also served
+   the admin panel components through the default `/_components` route, outside the admin panel access rule. Composer
+   refuses to install with a version older than required. If the shop
    imports the default `/_components` route (`@LiveComponentBundle/config/routes.php`) and does not use live components
    outside the Sylius admin panel and shop, you can remove that import — Sylius has its own component routes
    for the admin panel and the shop. After every update of `symfony/ux-live-component` rebuild the shop's frontend assets
@@ -159,8 +160,10 @@ filtered by channel.
 - deleting a channel deletes its Polkurier settings together with the tokens;
 - changes of the environment and of the credentials go to the log on the `polkurier` channel (without the values).
 
-The panel is interactive (Symfony UX Live Components from the Sylius admin panel build; the panel does not use the plugin's own
-JavaScript, and the plugin requires no rebuild of the admin panel or shop frontend):
+The panel is interactive (Symfony UX Live Components from the Sylius admin panel build; the plugin requires no rebuild of
+the admin panel or shop frontend). The plugin's own scripts are static files without inline code, loaded only on the
+shipment draft page and, with the points map switched on, on the sender edit page (see "Admin panel pages" in
+[Installation settings](#installation-settings)):
 
 - choosing production immediately shows a warning and the confirmation field, and going back to sandbox shows a notice; nothing
   is saved before you click "Save", and the typed login, address and token are neither sent when the form is
@@ -197,8 +200,8 @@ and `sylius_admin.order.show.content.sections.shipments.item.general`; a shop ca
    and services immediately narrows to that channel. The list has two groups. **Pickup point services** — on the list
    of at least one account of the channel and with a points map known to the plugin (the built-in table or
    `additional_point_services`). **Courier services** — every channel account that lists them describes them
-   as delivered to an address, without a recipient and sender point. Services that require a drop-off point (e.g. `POCZTEX_PUNKT`)
-   are not available yet. Courier services appear only on a list fetched by a plugin version with
+   as delivered to an address, without a recipient and sender point. A service that requires a drop-off point of a known
+   network (e.g. `POCZTEX_PUNKT`) can be mapped too; the drop-off point then comes from the channel's [sender](#senders). Courier services appear only on a list fetched by a plugin version with
    service options (COD, insurance) — an older list has to be fetched again. The service code is not typed
    by hand.
 3. Save. One method has at most one mapping in a given channel; after saving you can change the service, but not the
@@ -230,7 +233,16 @@ choose another sender of the same channel. A channel without a sender gives a dr
   Polkurier. A confirmation counts only in the transport and environment it was made in (e.g. "Polkurier API,
   sandbox"), and saving a changed point or network resets it; a confirmation in `mock` mode is a simulation. The point
   goes into the order only with a service that takes a drop-off point of that network — with any other the plugin
-  leaves it out. An unconfirmed point gives a draft warning that does not block.
+  leaves it out. An unconfirmed point gives a draft warning that does not block. Only a point where a parcel can be
+  dropped off (the `send` flag in Polkurier) can be confirmed; a collection-only point is rejected. The
+  `INPOST_INTERNATIONAL` service takes a drop-off point of the InPost network (domestic parcel lockers).
+- **Choosing on the map** (off by default, switched on by `admin_points_map.enabled: true`; see "Admin panel pages" in
+  [Installation settings](#installation-settings)). In the **Drop-off point** card choose the network and click **Choose on the map**: the
+  Polkurier map shows only points of that network where a parcel can be dropped off. The plugin checks the chosen point
+  with Polkurier at once and saves it with its network and confirmation, and the page reloads — unsaved changes in the
+  sender form are lost. If someone saved the sender in the meantime, the point is not saved. In `mock` mode the card
+  lists simulated points instead of the map (also only with the map switched on). Typing the ID in
+  the form and **Confirm point** always work. The map is available for a saved sender — save a new one first.
 
 ### Parcel templates
 
@@ -345,7 +357,10 @@ Limitations:
 
 - there is no separate API endpoint for choosing a point — a headless shop cannot choose a point, and completing through the API
   an order with a pickup point method ends with a 422 response;
-- the chosen point is not shown in e-mails or on the order page in the customer account;
+- the chosen point is shown on the [order page in the customer account](#pickup-point-on-the-customer-account) (at once)
+  and in the [order confirmation e-mail](#pickup-point-in-the-order-confirmation-e-mail) once the shop includes the
+  fragment; it is not shown on the order thank-you page, on the order page under the token address (also for guests), in
+  the shop API or in the shipment status e-mail;
 - the completion safeguard (refusing the `complete` transition for an order with a pickup point method without a valid point)
   and the removal of shipment points that the final method does not require work only with the
   `symfony_workflow` state machine adapter (the Sylius default); with the winzou adapter the validation of the shipping step
@@ -433,7 +448,8 @@ with the same note. The fragment has inline styles, shows no logo and renders no
 show. The optional `shipment` variable limits it to one shipment (e.g.
 in the "shipment sent" e-mail), `localeCode` picks the label language. It uses
 `polkurier_sylius_customer_pickup_points_for_email(order)`, which does not check the logged-in customer: only for
-e-mails to the order's customer. A failed read of the point stops neither the e-mail nor the checkout: the e-mail goes
+e-mails to the order's customer. Do not use it on shop pages: it would show the pickup point of someone else's order to
+anyone who opens its URL. A failed read of the point stops neither the e-mail nor the checkout: the e-mail goes
 out without the point and the `polkurier` log channel records the exception class only.
 
 ### Customer shipment tracking
@@ -462,7 +478,8 @@ yet the block shows "Being prepared for dispatch" plus the number and link, if t
   shop customer (`sylius.context.customer`) whose id matches the order's customer. For a guest, another customer, or
   wherever no customer is logged in (admin panel, CLI, worker, webhook) it returns an empty list without a query. The
   e-mail fragment uses a separate function, `polkurier_sylius_order_tracking_for_email(order)`, without this check —
-  use it only in an e-mail to the order's customer, never on a page that can be pointed at an arbitrary order.
+  use it only in an e-mail to the order's customer, never on a page that can be pointed at an arbitrary order. A read
+  error does not stop the e-mail: the block is empty and the `polkurier` log channel gets a warning.
 - **Headless and themes**: the block is the hookable `polkurier_tracking` under the hook
   `sylius_shop.account.order.show.content.main.summary.statuses.shipments`. A theme that overrides the shipments card or
   a headless shop does not get the block without its own template; a theme can disable it (`enabled: false`).
@@ -499,17 +516,23 @@ follows the order (`localeCode`); the plugin ships Polish and English texts.
 
 - **The status cron sends it**: [`polkurier:shipments:sync-statuses`](#automatic-order-status-checks), after the status
   checks, in the same run. The manual "Refresh status" in the admin sends nothing; the e-mail goes out with the next cron
-  run. No cron, no e-mails. Sending takes at most about 60 s and covers up to 100 e-mails per run, so the whole run can
-  take `status_sync.time_limit` + 60 s; set a longer cron interval.
+  run. No cron, no e-mails. Sending takes at most about 60 s and covers up to 100 e-mails per run, and the
+  [order state rule](#marking-the-sylius-shipment-as-shipped) before it can take up to about 60 s, so the whole run can
+  take `status_sync.time_limit` + about 120 s; set a longer cron interval. The status sync lock is released before these
+  phases and each phase has its own lock, so an overlapping run does not repeat their work.
 - **Once per parcel and status.** Every Polkurier order (an additional parcel too) gets its own e-mail with its own
   waybill number; after "Delivered" or "Returned to sender" nothing more is sent for that parcel. A status that comes
   back (e.g. "In transit" after "Delivery problem") does not repeat the e-mail.
 - **No backlog.** Only status changes observed after the status list was saved and no older than 48 hours are sent, for
   orders of the last 60 days. Turning the feature on therefore sends nothing about earlier shipments, and every change of
   the status list starts counting again.
-- **A failed send** (SMTP, template error) does not change the result or the exit code of the sync. The e-mail is retried
-  in the following runs, up to 3 attempts in total; three failures in a row end the sending for that run. A process
-  killed while sending loses that one e-mail — the plugin prefers no notification to a duplicate.
+- **A failed send** (SMTP, template error) does not change the result of the sync. The e-mail is retried in the following
+  runs, up to 3 attempts in total; three failures in a row end the sending for that run. A single failure does not change
+  the command's exit code; three failures in a row or a failure of the send log give
+  [code `3`](#automatic-order-status-checks). A process killed while sending loses that one e-mail — the plugin prefers
+  no notification to a duplicate. `polkurier:diagnose` and "Integration health" warn (`status_email.backlog`) when an
+  e-mail has waited for more than 3 hours or when at least 3 e-mails were given up after 3 attempts within 24 hours. The
+  backlog warning ends by itself once the status change is 48 hours old: that e-mail will not be sent any more.
 - **Simulated orders** (`mock` transport) never get e-mails; sandbox orders are treated like any other order.
 - **Guests get the e-mail too**: the recipient is the order's customer address, as in Sylius e-mails. The address never
   reaches the logs, the send log or the command output.
@@ -575,9 +598,14 @@ included. An empty tracking code of the Sylius shipment gets the waybill number 
 - **Simulated orders** (the `mock` transport) never mark a shipment; sandbox works like a regular order, so the rule can
   be tried before going live.
 - **A failure** of the transition or of a shop listener is written to the `polkurier` log channel (ids and the
-  correlation id, no personal data) and retried by the cron; it changes neither the result of the creation or status
-  refresh nor the command's exit code. The plugin keeps no log table of its own: whether a shipment is already shipped
-  is decided by its state in Sylius.
+  correlation id, no personal data) and retried by the cron; it does not change the result of the creation or status
+  refresh. A shipment that could not be marked, or that Sylius refused, goes to the end of the queue, so it does not block
+  the others; it is retried within the 7-day window and is never excluded from it. Single failures do not change the
+  command's exit code, a phase that was cut short gives [code `3`](#automatic-order-status-checks). The plugin keeps no log
+  table of its own: whether a shipment is already shipped is decided by its state in Sylius. `polkurier:diagnose` and
+  "Integration health" warn (`auto_ship.backlog`) when a shipment has waited to be marked for more than 3 hours, also when
+  the shop blocks "Ship" on purpose (e.g. until the order is paid). The warning ends by itself 7 days after the event:
+  the shipment must then be marked by hand.
 - **Copies of the production database.** An environment with a copy of the database, a real `MAILER_DSN` and the cron
   on will mark shipments and e-mail real customers, running the shop's listeners too; the 7-day window limits the scale.
   On such environments turn the cron off or set the rule to "Never" before turning it on.
@@ -599,20 +627,31 @@ The status of created orders (and the waybill number, if Polkurier assigns it la
 - A 429 response or five consecutive connection errors pause calls to the given API host until the end of the run;
   an authentication error pauses the given channel and environment (check the account credentials in the panel). Orders
   of a paused host or channel do not take the places of the others: the run fetches further orders of the other
-  channels and environments instead, so the "Due" counter may then exceed `batch_limit`. Code `3` in every run for the
-  same channel usually means wrong account credentials of that channel.
+  channels and environments instead, so the "Due" counter may then exceed `batch_limit`. Code `3` in every run with a
+  warning about the same channel usually means wrong account credentials of that channel.
 - After the status checks the same run applies the channels' [order state rules](#marking-the-sylius-shipment-as-shipped)
   (the "Order state rules" section of the output: counters Due, Shipped, Refused by Sylius, Busy, Failed, E-mail failed)
   and then sends the [status e-mails](#shipment-status-e-mail). Both phases also run with the status sync disabled,
-  never call the API and never change the exit code; `--dry-run` only counts them, `--channel` narrows them,
-  `--environment` does not.
+  never call the API; single failures do not change the exit code, a phase that was cut short gives code `3` (below).
+  `--dry-run` only counts them, `--channel` narrows them, `--environment` does not.
 - The `status_sync.time_limit` setting accepts 10–3600 s, while the `--time-limit` option accepts 1–3600 s.
 - Options: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=CODE`, `--environment=sandbox|production`,
   `--dry-run` (only counts the orders to check per channel and environment; no API calls and no writes).
 - Exit code: `0` for every ordinary finish (also a time limit, disabled synchronisation, a run in progress),
-  `1` when the result could not be saved in the database (details on the `polkurier` log channel), `2` for invalid options,
-  `3` when the run stopped a host (429 rate limit or a series of failures) or a channel profile (authentication failure) —
-  orders of that host or profile were not checked. Single failed checks keep the code `0`.
+  `1` when the list of orders to check could not be read from the database (also with `--dry-run`), the result of a status
+  check could not be saved or the lock store is unavailable (details on the `polkurier` log channel), `2`
+  for invalid options, `3` for an incomplete run:
+  - the run stopped a host (429 rate limit or a series of failures) or a channel profile (authentication failure) —
+    orders of that host or profile were not checked;
+  - the order state rule phase was cut short: the list of shipments could not be read, marking can no longer work in this
+    process (closed entity manager) or there were 3 failures in a row;
+  - the status e-mail phase was cut short: a failure of the send log or 3 failures in a row;
+  - the lock store was unavailable at the start of one of these two phases.
+
+  Single failed checks, markings and e-mails keep the code `0`. On `3` from the rule or e-mail phase look at its section
+  of the output and at the `polkurier` log channel. Permanently failing shipments (e.g. a shop listener throws) that cut
+  the phase short — 3 failures in a row or a closed entity manager — keep signalling `3` at each run for up to 7 days,
+  until you mark them as shipped by hand or fix the listener.
 - Every run is saved in the `polkurier_status_sync_run` table (time, reason for ending, counters,
   paused hosts; rows older than 30 days are deleted on the next write). The order status card in the panel
   shows the last run and warns when no run has finished for 3 hours — this usually means there is no cron.
@@ -622,7 +661,7 @@ The status of created orders (and the waybill number, if Polkurier assigns it la
 - Instead of cron you can use the Symfony Scheduler: the task `RecurringMessage::every('15 minutes', new RunCommandMessage('polkurier:shipments:sync-statuses --no-interaction'))`
   in the shop application's schedule (requires `symfony/scheduler` and a running `messenger:consume`). The plugin does not
   register a schedule of its own. `RunCommandMessage` throws by default on a non-zero exit code, also on `3`; if a
-  stopped host should not fail the message, use `new RunCommandMessage('…', throwOnFailure: false)`.
+  an incomplete run should not fail the message, use `new RunCommandMessage('…', throwOnFailure: false)`.
 
 #### Capacity
 
@@ -711,6 +750,8 @@ polkurier_sylius:
             script: 'https://maps.polkurier.pl/assets/dist/points-map.bundle.js'
             stylesheet: 'https://maps.polkurier.pl/assets/dist/points-map.css'
             base_url: 'https://maps.polkurier.pl'
+    admin_points_map:             # points map in the admin: shipment draft (ADR-0012) and sender (ADR-0037)
+        enabled: false            # true: "Choose on the map" at the draft's recipient point and the sender's drop-off point (map host script in the admin session); false: typing the point id only
 ```
 <!-- polkurier-config-reference:end -->
 
@@ -758,19 +799,21 @@ configuration, fix both places.
   http only with `allow_insecure_http`). The widget files have no version in the name and send no CORS headers,
   so the plugin loads them without `integrity` (SRI). The widget appears only on the `http` transport; the `mock` transport
   shows simulated points instead.
-- **Content Security Policy:** if the shop sends a CSP header, allow for the checkout page (the map host is
+- **Content Security Policy:** if the shop sends a CSP header, allow for the checkout page and — with `admin_points_map`
+  switched on — for the shipment draft and sender edit pages (the map host is
   `maps.polkurier.pl` or `maps-sandbox.polkurier.pl`, depending on the environment):
 
   | Directive | Sources |
   |---|---|
-  | `script-src` | map host |
+  | `script-src` | map host (or only `'self'` when the widget files are hosted by the shop) |
   | `style-src` | map host, `https://fonts.googleapis.com` (the widget adds the Roboto font); possibly also `'unsafe-inline'` |
   | `font-src` | `https://fonts.gstatic.com` |
   | `connect-src` | map host (the points query with cookies, preceded by a CORS preflight) |
   | `img-src` | `https://tile.openstreetmap.org`, `https://www.polkurier.pl` (icons), `data:` |
 
   `'unsafe-inline'` in `style-src` and `data:` in `img-src` are not yet confirmed by Polkurier — check the
-  browser console after enabling the policy. The plugin's checkout script uses no inline code. Carrier logos come
+  browser console after enabling the policy. The plugin's scripts use no inline code and come from the shop's own
+  domain (`script-src 'self'`). Carrier logos come
   from the shop's own domain (`img-src 'self'`).
 - **Privacy:** after the **Choose a point on the map** click the customer's browser connects directly to the Polkurier
   map host (which sees the client's IP address and the typed search phrase) and to the OpenStreetMap servers
@@ -794,8 +837,19 @@ configuration, fix both places.
   requests to the Polkurier API (with the token in the body) go through that proxy; TLS is established end-to-end (CONNECT),
   but the proxy sees the destination host and the request times. Add the API hosts to `NO_PROXY` if the traffic should not go through it.
 - **Admin panel pages:** the plugin sends no CSP header of its own on admin panel pages (except `sandbox` for the downloaded
-  PDF label). The templates use no `|raw` or inline scripts, so the CSP policy of the shop's admin panel, if you use one,
-  needs no exceptions for the plugin.
+  PDF label). The templates use no `|raw` or inline scripts. Static plugin files from the shop domain are loaded by two
+  pages only: the shipment draft (`bundles/polkuriersyliusplugin/admin-shipment-draft.js` for the parcel-row focus,
+  always; `checkout-pickup-point.js` for the points map, with a pickup-point service and the map switched on) and the
+  sender edit page (`checkout-pickup-point.js`, only with the map switched on).
+  **The points map in the admin is off by default** (`admin_points_map.enabled: false`). Once it is on, a click on
+  **Choose on the map** loads the widget script from the Polkurier map host into the admin page, without `integrity`
+  (SRI) — that code runs in the administrator's session. A compromised map host or a replaced file would get access to
+  the admin panel (CWE-829), so switching the map on is a deliberate decision. Limit the risk: keep the map off (a point
+  is typed by its id and confirmed with the button), host the widget files in the shop (`points_map.*.script` and
+  `stylesheet` as a path), or send the CSP header from the table above on the admin pages. With a strict CSP the map
+  does not open, the card shows a message and typing the point id still works. The map host sees the admin's IP
+  address; the map script loads only after the click (ADR-0012, ADR-0037). In checkout the map cannot be switched off —
+  it is the customer's only way to choose a point; there the risk is limited to the checkout page.
 
 ## Working with shipments
 
@@ -820,7 +874,10 @@ attributed to the Sylius plugin in Polkurier.
 2. **Editing.** The draft form lets you change, among others, the service, sender, recipient street, parcels (**Add parcel**),
    cash on delivery, insurance, additional services and carrier fields, the [label address](#label-addresses) and courier pickup
    (**Fetch pickup windows**, **Save pickup**) and the recipient's pickup point (**Check and save point**; the point is
-   checked with Polkurier). **Save draft** saves the changes; **Restore** (next to a section) and **Reset to order values**
+   checked with Polkurier). With a pickup-point service, **Choose on the map** opens the Polkurier points map (the same
+   widget as in checkout); the chosen point is checked and saved like a typed one. On the `mock` transport a list of
+   simulated points replaces the map. The map (and the simulated list) is off by default; `admin_points_map.enabled: true`
+   switches it on (see "Admin panel pages" in [Installation settings](#installation-settings)). **Save draft** saves the changes; **Restore** (next to a section) and **Reset to order values**
    go back to the order data. Changed sections are marked "Edited". The additional (paid) services are: two recipient
    SMS notifications (after dispatch and when out for delivery; both need a Polish mobile number and are not available
    for UPS), courier brings the label, weekend delivery (InPost parcel locker only, from Thursday 18:00 to Friday 18:00),
@@ -912,7 +969,7 @@ attributed to the Sylius plugin in Polkurier.
     status and cancellation; the status cron refreshes every live order with a separate `get_orders`. The tracking
     field of the Sylius shipment (`tracking`) keeps the number of the oldest live, non-simulated order and is not
     promoted after that order is cancelled; the numbers of the other orders are visible in the panel (state "other
-    number"), and the customer gets them only through [tracking in the customer account](#tracking-in-the-customer-account)
+    number"), and the customer gets them only through [tracking in the customer account](#customer-shipment-tracking)
     if you enable it.
 
     Alternative when the carrier has **not yet picked up** the shipment: cancel the order (step 7) and send it again with
@@ -948,12 +1005,53 @@ use Sylius\Component\Grid\Attribute\AsGridMutator;
 use Sylius\Component\Grid\Builder\GridBuilderInterface;
 use Sylius\Component\Grid\Mutator\GridMutatorInterface;
 
-#[AsGridMutator(grid: 'sylius_admin_order')]
+#[AsGridMutator(grid: 'sylius_admin_order', priority: -10)] // negative priority: after the plugin's mutator
 final class RemovePolkurierOrderListAction implements GridMutatorInterface
 {
     public function __invoke(GridBuilderInterface $gridBuilder): void
     {
         $gridBuilder->removeAction(OrderListShipmentActionMutator::ACTION, 'item');
+    }
+}
+```
+
+### "Polkurier" filter on the order list
+
+**Sales → Orders** (and the order list of a customer) has a **Polkurier** filter (ADR-0038). There is no separate
+column — the truck icon in the actions column shows the shipment state.
+
+- Filter values (`criteria[polkurier]=…`):
+
+  | Value | Orders |
+  |---|---|
+  | To send (`to_send`) | a draft: new order, ready shipment, method mapped in the channel or a draft exists, nothing sent yet |
+  | Order created (`created`) | at least one created Polkurier order not cancelled by Polkurier (delivered ones included) |
+  | Delivered (`delivered`) | a Polkurier order with the carrier status "delivered" |
+  | Needs attention (`attention`) | uncertain result, stalled sending or cancelling, order cancelled by Polkurier, delivery problem, return |
+  | No order (`none`) | no shipment of the order has a live Polkurier order |
+
+  With several shipments one matching shipment is enough. The filter does not tell sandbox from production.
+- The state is the effective one, as on the shipment page: sending or cancelling stalled for more than 2 minutes is an
+  uncertain result. The truck icon uses the same state: red — order cancelled by Polkurier or unreadable state,
+  orange — uncertain result, delivery problem, return.
+- Cost: the filter adds only an `EXISTS` condition to the grid query's `WHERE` — no joins, sorting and pagination
+  untouched — and only once a value is chosen.
+
+To remove the filter (the action stays), add a grid mutator to the shop with a negative priority, so it runs after the
+plugin's mutator:
+
+```php
+use Polkurier\SyliusPlugin\Sylius\Admin\Grid\OrderListShipmentFilterMutator;
+use Sylius\Component\Grid\Attribute\AsGridMutator;
+use Sylius\Component\Grid\Builder\GridBuilderInterface;
+use Sylius\Component\Grid\Mutator\GridMutatorInterface;
+
+#[AsGridMutator(grid: 'sylius_admin_order', priority: -10)]
+final class RemovePolkurierOrderListFilter implements GridMutatorInterface
+{
+    public function __invoke(GridBuilderInterface $gridBuilder): void
+    {
+        $gridBuilder->removeFilter(OrderListShipmentFilterMutator::FILTER);
     }
 }
 ```
@@ -1081,7 +1179,8 @@ on production check, in order:
    CORS headers, so the widget code comes from the Polkurier map host (a TLS connection) without hash verification. If the
    shop sends a CSP header, allow the map host and the other sources from the table in the "Content Security Policy" item
    of the section [Installation settings](#installation-settings). You can also host the widget files on your own server
-   (`points_map.*.script` and `stylesheet` as a path on the shop host), remembering to update them.
+   (`points_map.*.script` and `stylesheet` as a path on the shop host), remembering to update them. The admin map
+   (`admin_points_map.enabled`) is off by default: switching it on loads the same script into the administrator's session.
 10. **Address on the label.** On the label of the first order of each carrier, check the street with the house and flat
     number (the plugin sends separate `street`, `housenumber` and `flatnumber` fields; how each carrier composes them
     is not confirmed). With the first order also download the protocol (**Download protocol (PDF)**) and check that it
@@ -1112,7 +1211,7 @@ Run the commands as the application user (like `www-data`); messages and logs ar
 | Command | Purpose |
 |---|---|
 | `polkurier:shipments:sync-statuses` | checking order statuses from cron (options and exit codes: [Automatic order status checks](#automatic-order-status-checks)) |
-| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty), the payment methods marked as cash on delivery in each channel (`cod.<CHANNEL>`, a warning when there are none) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors; with `--fail-on-warning` also on warnings (an "unknown" result does not count). On a fresh installation, before the first `sync-statuses` run, the status sync check is a warning; a status sync backlog (`status_sync.backlog`, see "Capacity") is also a warning. The `bulk.request_time` check reports the longest time of a bulk send request and reminds about the proxy and PHP-FPM limits; it warns only in a web request, when `max_execution_time` is above zero, lower than that time and cannot be raised. The `plugin.version` check reports the installed and the latest known version from the cache (no network traffic) and is always OK, so it never breaks `--fail-on-warning` |
+| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | a check of the installation configuration, including the kind of lock stores and cache pools (local / shared / unknown), the `framework.trusted_proxies` setting (a warning when empty), the payment methods marked as cash on delivery in each channel (`cod.<CHANNEL>`, a warning when there are none) and whether the saved tokens are readable with the current key (`encryption.tokens`). With `--require-shared-stores` a local store is an error — use it on an installation with several application servers. Exit code `0` or `1` on errors; with `--fail-on-warning` also on warnings (an "unknown" result does not count). On a fresh installation, before the first `sync-statuses` run, the status sync check is a warning; a status sync backlog (`status_sync.backlog`, see "Capacity"), overdue marking of shipments as shipped (`auto_ship.backlog`) and overdue or given up status e-mails (`status_email.backlog`) are also warnings. When the sync runs or these counters cannot be read, the check is an error. The `bulk.request_time` check reports the longest time of a bulk send request and reminds about the proxy and PHP-FPM limits; it warns only in a web request, when `max_execution_time` is above zero, lower than that time and cannot be raised. The `plugin.version` check reports the installed and the latest known version from the cache (no network traffic) and is always OK, so it never breaks `--fail-on-warning` |
 | `polkurier:connection:test --channel=CODE [--environment=sandbox\|production]` | a connection test of the channel's saved profile (`heartbeat`, `test_auth_api` — read-only); without `--environment` the channel's active environment. On the `mock` transport the result is marked as a simulation. Exit code `0` (success), `1` (test failed), `2` (invalid options, unknown channel or a channel without Polkurier settings) |
 | `polkurier:retention:purge [--days=N] [--dry-run]` | retention of recipient data and read attempts (see [Data retention](#data-retention)) |
 | `polkurier:encryption:rotate-key --new-key=PATH [--dry-run]` | re-encrypting the tokens with a new key (see [Encryption key and rotation](#encryption-key-and-rotation)) |
@@ -1135,7 +1234,8 @@ monolog:
             channels: ['polkurier']
 ```
 
-For alerts it is enough to watch: a non-zero exit code of the `polkurier:shipments:sync-statuses` cron (`1` or `3`),
+For alerts it is enough to watch: a non-zero exit code of the `polkurier:shipments:sync-statuses` cron (`1` or
+[`3`](#automatic-order-status-checks)),
 `polkurier:diagnose --fail-on-warning` run periodically, and entries from the `warning` level on the `polkurier` channel
 (e.g. a separate Monolog handler with `level: warning` and `channels: ['polkurier']` that sends a notification).
 

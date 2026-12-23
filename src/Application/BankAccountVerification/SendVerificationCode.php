@@ -13,6 +13,7 @@ use Polkurier\SyliusPlugin\Application\Port\Query\PayoutAccount;
 use Polkurier\SyliusPlugin\Application\Port\Result\VerificationBudgetDecision;
 use Polkurier\SyliusPlugin\Application\Port\TwoFactorChallenges;
 use Polkurier\SyliusPlugin\Application\Port\VerificationCodeBudget;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\ConfirmationTarget;
 use Polkurier\SyliusPlugin\Application\Submission\SubmissionAccountKey;
@@ -124,7 +125,7 @@ final class SendVerificationCode
             return $this->report(SendCodeOutcome::NotAccepted, $log, $environment, $flow);
         }
 
-        $lock = $this->lockFactory->createLock(self::LOCK_PREFIX . $accountKey, self::LOCK_TTL_SECONDS);
+        $lock = $this->lockFactory->createLock(self::LOCK_PREFIX . $accountKey, self::LOCK_TTL_SECONDS, autoRelease: false);
         if (!$lock->acquire(false)) {
             // The flow as loaded: a step that did nothing must not overwrite what the other request stores.
             return $this->report(SendCodeOutcome::Busy, $log, $environment, $flow);
@@ -138,7 +139,7 @@ final class SendVerificationCode
                 ? $this->resend($flow, $profile, $accountKey, $environment, $account, $log)
                 : $this->register($flow, $profile, $accountKey, $environment, $account, $log);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $log['correlation_id']);
         }
     }
 

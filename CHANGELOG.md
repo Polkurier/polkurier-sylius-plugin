@@ -3,7 +3,29 @@
 Istotne zmiany pluginu. Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), wersjonowanie:
 [Semantic Versioning](https://semver.org/lang/pl/). Kroki przy zmianach niekompatybilnych: [`UPGRADE.md`](UPGRADE.md).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-23
+
+### Dodane
+- Wybór punktu odbioru na mapie w szkicu Zlecenia w panelu (domyślnie wyłączony; włącza `admin_points_map.enabled: true`; zob. [`UPGRADE.md`](UPGRADE.md)).
+- Mapa punktu nadania na stronie nadawcy (wymaga `admin_points_map.enabled: true`): wybrany punkt jest od razu sprawdzany w Polkurier i zapisywany z potwierdzeniem (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Filtr „Polkurier” na liście zamówień w panelu (do nadania, utworzone, doręczone, wymaga uwagi, bez Zlecenia; zob. [`UPGRADE.md`](UPGRADE.md)).
+- `polkurier:diagnose` i „Stan integracji” ostrzegają o zaległym oznaczaniu przesyłek jako wysłane i o zaległych lub porzuconych e-mailach o statusie (zob. [`UPGRADE.md`](UPGRADE.md)).
+
+### Zmienione
+- „Dodaj paczkę” i „Usuń” w szkicu działają bez przeładowania strony (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Skalarne argumenty usług pluginu deklarowane po nazwie (zob. [`UPGRADE.md`](UPGRADE.md)).
+- `polkurier:shipments:sync-statuses` kończy się kodem `3`, gdy faza reguł wysyłki lub e-maili została przerwana (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Punkt nadania musi przyjmować nadania, a InPost International nadaje w paczkomatach krajowych, także przy wyłączonej mapie (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Ikona przesyłki na liście zamówień wyróżnia zawieszone operacje, problemy z doręczeniem, zwroty i anulowanie przez Polkurier (zob. [`UPGRADE.md`](UPGRADE.md)).
+- Wymagane `polkurier/polkurier-sdk` `~2.2.0` (zob. [`UPGRADE.md`](UPGRADE.md)).
+- [`UPGRADE.md`](UPGRADE.md): tabela migracji do cofnięcia lub pozostawienia przy powrocie do starszej wersji.
+
+### Naprawione
+- Nieudana przesyłka nie blokuje już automatycznego oznaczania pozostałych jako wysłane (nowa migracja; zob. [`UPGRADE.md`](UPGRADE.md)).
+- Błąd odczytu trackingu nie zatrzymuje już e-maila do klienta.
+- Błąd zwolnienia blokady (np. niedostępny Redis) nie zastępuje już wyniku zakończonej operacji i nie gubi e-maila o wysyłce.
+- Nieudany odczyt przebiegów synchronizacji nie wygląda już na „Stanie integracji” i w `polkurier:diagnose` jak działająca synchronizacja.
+- Błąd odczytu listy Zleceń do sprawdzenia kończy `polkurier:shipments:sync-statuses` kodem `1` zamiast wyjątkiem.
 
 ## [1.1.0] - 2026-12-16
 

@@ -9,7 +9,8 @@ use Polkurier\SyliusPlugin\Application\Port\Result\PickupPointLookupResult;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
 
 /**
- * Read-only lookup of one recipient pickup point by its id (`get_courier_point`, ADR-0009, decision 3).
+ * Read-only lookup of one pickup point by its id (`get_courier_point`, ADR-0009, decision 3): the
+ * recipient's point in the checkout and the draft, and a sender's drop-off point (ADR-0011 P10, ADR-0037).
  *
  * Port implemented by the SDK adapter (transport `http`) and the simulated mock directory. The shop
  * receives only a point id from the browser; everything stored about the point (address, country,

@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Sylius\Shop\Twig;
 
 use Polkurier\SyliusPlugin\Application\Port\CustomerTrackingReader;
 use Polkurier\SyliusPlugin\Application\Tracking\CustomerOrderTracking;
+use Psr\Log\LoggerInterface;
 use Sylius\Component\Core\Model\OrderInterface;
 use Sylius\Component\Customer\Context\CustomerContextInterface;
 use Symfony\Contracts\Service\ResetInterface;
@@ -19,8 +20,8 @@ use Twig\Extension\RuntimeExtensionInterface;
  * shipments in one query and later calls in the same request are answered from memory, which kernel.reset clears
  * between requests. It never calls the Polkurier API (invariant 1). The shop variant answers only the logged-in shop
  * customer who owns the order, as told by Sylius' customer context (invariant 6); the e-mail variant skips that check,
- * because e-mails are rendered from the admin panel, CLI or webhooks with nobody logged in. Called by
- * OrderTrackingExtension.
+ * because e-mails are rendered from the admin panel, CLI or webhooks with nobody logged in, and it never throws: a failed
+ * read must not stop an e-mail of the shop. Called by OrderTrackingExtension.
  *
  * @internal
  */
@@ -32,6 +33,7 @@ final class OrderTrackingRuntime implements RuntimeExtensionInterface, ResetInte
     public function __construct(
         private readonly CustomerTrackingReader $reader,
         private readonly CustomerContextInterface $customerContext,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -62,12 +64,15 @@ final class OrderTrackingRuntime implements RuntimeExtensionInterface, ResetInte
      *
      * Exists for the shipment e-mail fragment, which is rendered where no shop customer is logged in (admin panel, CLI,
      * webhooks) and is sent to the order's customer anyway. Use it only where the order is already authorised, i.e. in
-     * e-mails to the order's customer; never on a page a visitor can reach with an arbitrary order.
+     * e-mails to the order's customer; never on a page a visitor can reach with an arbitrary order. A failed read is
+     * logged by class only and answered with an empty list, so the e-mail goes out without the block; the next call reads
+     * again.
      *
      * @param OrderInterface|null $order order the e-mail is about; an unsaved order or null costs no query
      *
      * @return array<int, list<CustomerOrderTracking>> Sylius shipment id => its live orders, oldest first; empty when
-     *                                                 the channel has tracking off or nothing was sent yet
+     *                                                 the channel has tracking off, nothing was sent yet or the
+     *                                                 read failed
      */
     public function trackingForEmailOf(?OrderInterface $order): array
     {
@@ -76,7 +81,15 @@ final class OrderTrackingRuntime implements RuntimeExtensionInterface, ResetInte
             return [];
         }
 
-        return $this->orders[$orderId] ??= $this->reader->liveOrdersOfOrder($orderId);
+        try {
+            return $this->orders[$orderId] ??= $this->reader->liveOrdersOfOrder($orderId);
+        } catch (\Throwable $exception) {
+            $this->logger->warning('Tracking of the order could not be read for an e-mail; the e-mail is sent without it.', [
+                'exception_class' => $exception::class,
+            ]);
+
+            return [];
+        }
     }
 
     public function reset(): void

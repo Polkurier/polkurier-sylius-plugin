@@ -11,6 +11,12 @@
  * The script loads the widget files named in that event once, opens the map dialog and, when the
  * customer confirms a point, passes its id to the block's hidden selectPoint button, so the server
  * confirms and stores the point. The script builds no HTML and sends no request of its own.
+ *
+ * The admin shipment draft page loads the same file for the recipient point card (ADR-0012): the card
+ * sends the same event with the method code "draft" and has the same hidden select button and failure
+ * message; it has no method sections, so the section toggling finds nothing to do there. The sender's
+ * drop-off point card (ADR-0037) sends the method code "sender" and the point functions ['send'] in the
+ * event; without them the map shows only points where a parcel can be collected.
  */
 (() => {
     'use strict';
@@ -56,6 +62,13 @@
 
     const isText = (value) => typeof value === 'string' && value !== '';
 
+    const DEFAULT_FUNCTIONS = ['collect'];
+    const KNOWN_FUNCTIONS = ['collect', 'send'];
+
+    const functionsOf = (detail) => (Array.isArray(detail.functions) && detail.functions.length > 0 && detail.functions.every((value) => KNOWN_FUNCTIONS.includes(value))
+        ? detail.functions
+        : DEFAULT_FUNCTIONS);
+
     const sectionElement = (block, attribute, methodCode) => block.querySelector(`[${attribute}="${CSS.escape(methodCode)}"]`);
 
     const showFailure = (block, methodCode) => {
@@ -82,12 +95,13 @@
             widgets.set(block, new Map());
         }
         const known = widgets.get(block);
-        const key = [detail.methodCode, detail.provider, detail.baseUrl, detail.token].join('\n');
+        const functions = functionsOf(detail);
+        const key = [detail.methodCode, detail.provider, functions.join(','), detail.baseUrl, detail.token].join('\n');
         if (!known.has(key)) {
             const options = {
                 token: detail.token,
                 baseUrl: detail.baseUrl,
-                functions: ['collect'],
+                functions: [...functions],
                 providers: [detail.provider],
             };
             if (isText(detail.country)) {

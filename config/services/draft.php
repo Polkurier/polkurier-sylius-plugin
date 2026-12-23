@@ -73,8 +73,8 @@ return static function (ContainerConfigurator $container): void {
     $services->set('polkurier_sylius.credential_gaps', DoctrineCredentialGaps::class)
         ->args([
             service('polkurier_sylius.entity_manager'),
-            param('polkurier_sylius.model.shipping_method_mapping.class'),
-            param('polkurier_sylius.model.channel_settings.class'),
+            '$mappingClass' => param('polkurier_sylius.model.shipping_method_mapping.class'),
+            '$settingsClass' => param('polkurier_sylius.model.channel_settings.class'),
         ]);
     $services->alias(CredentialGaps::class, 'polkurier_sylius.credential_gaps');
 

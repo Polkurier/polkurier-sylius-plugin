@@ -107,8 +107,9 @@ w repozytorium deweloperskim pluginu, `tests/TestApplication/config`; katalogu `
    tylko dla zaznaczonej metody.
 
 7. Komponenty interaktywne panelu. Plugin wymaga `symfony/ux-live-component` (i `symfony/ux-icons`) w wersji
-   co najmniej 2.36.3 lub 3.8.1 — starsze wydania obsługiwały komponenty panelu także przez domyślną trasę
-   `/_components`, poza regułą dostępu do panelu. Composer odmówi instalacji ze starszą wersją. Jeśli sklep
+   co najmniej 2.36.5 lub 3.9.1 (poprawki bezpieczeństwa Symfony UX z 2026-12-16). Wydania starsze niż 2.36.3 i 3.8.1
+   obsługiwały dodatkowo komponenty panelu przez domyślną trasę `/_components`, poza regułą dostępu do panelu.
+   Composer odmówi instalacji ze starszą wersją niż wymagana. Jeśli sklep
    importuje domyślną trasę `/_components` (`@LiveComponentBundle/config/routes.php`), a nie używa komponentów
    na żywo poza panelem i sklepem Syliusa, możesz ten import usunąć — Sylius ma własne trasy komponentów
    panelu i sklepu. Po każdej aktualizacji `symfony/ux-live-component` przebuduj zasoby frontendu sklepu
@@ -156,8 +157,10 @@ musi być unikalna w kanale (do 64 znaków). Listy tych ekranów filtruje się p
 - usunięcie kanału usuwa jego ustawienia Polkurier razem z tokenami;
 - zmiany środowiska i poświadczeń trafiają do logu na kanale `polkurier` (bez wartości).
 
-Panel jest interaktywny (Symfony UX Live Components z buildu panelu Sylius; panel nie używa własnego JavaScriptu
-pluginu, a plugin nie wymaga przebudowy frontu panelu ani sklepu):
+Panel jest interaktywny (Symfony UX Live Components z buildu panelu Sylius; plugin nie wymaga przebudowy frontu
+panelu ani sklepu). Własne skrypty pluginu to statyczne pliki bez kodu inline, ładowane tylko na stronie szkicu
+Zlecenia i, przy włączonej mapie punktów, na stronie edycji nadawcy (zob. „Strony panelu” w
+[Ustawieniach instalacji](#ustawienia-instalacji)):
 
 - wybór produkcji od razu pokazuje ostrzeżenie i pole potwierdzenia, a powrót na sandbox — informację; nic nie
   jest zapisywane przed kliknięciem „Zapisz”, a wpisany login, adres i token nie są wysyłane przy odświeżeniu
@@ -194,8 +197,8 @@ i `sylius_admin.order.show.content.sections.shipments.item.general`; sklep może
    i usług od razu zawęża się do tego kanału. Lista ma dwie grupy. **Usługi z punktem odbioru** — na liście
    co najmniej jednego konta kanału i z mapą punktów znaną pluginowi (wbudowana tabela albo
    `additional_point_services`). **Usługi kurierskie** — każde konto kanału, które je wymienia, opisuje je jako
-   doręczane pod adres, bez punktu odbiorcy i nadawcy. Usługi wymagające punktu nadania (np. `POCZTEX_PUNKT`)
-   nie są jeszcze dostępne. Usługi kurierskie pojawiają się dopiero na liście pobranej wtyczką od wersji z
+   doręczane pod adres, bez punktu odbiorcy i nadawcy. Usługę wymagającą punktu nadania znanej sieci (np. `POCZTEX_PUNKT`)
+   też można zmapować; punkt nadania pochodzi wtedy od [nadawcy](#nadawcy) kanału. Usługi kurierskie pojawiają się dopiero na liście pobranej wtyczką od wersji z
    opcjami usług (pobranie, ubezpieczenie) — starszą listę trzeba pobrać ponownie. Kodu usługi nie wpisuje się
    ręcznie.
 3. Zapisz. Jedna metoda ma w danym kanale najwyżej jedno mapowanie; po zapisie można zmienić usługę, ale nie
@@ -227,7 +230,16 @@ nadawcę tego samego kanału. Kanał bez nadawcy daje w szkicu błąd, który bl
   zapisany punkt w Polkurier. Potwierdzenie obowiązuje tylko w transporcie i środowisku, w którym go dokonano
   (np. „API Polkurier, sandbox”), a zapis zmienionego punktu lub sieci je zeruje; potwierdzenie w trybie `mock`
   jest symulacją. Punkt trafia do Zlecenia tylko przy usłudze, która przyjmuje punkt nadania tej sieci — przy innej
-  plugin go pomija. Niepotwierdzony punkt daje w szkicu ostrzeżenie, które nie blokuje.
+  plugin go pomija. Niepotwierdzony punkt daje w szkicu ostrzeżenie, które nie blokuje. Potwierdzić można tylko
+  punkt, w którym da się nadać paczkę (flaga `send` w Polkurier); punkt tylko do odbioru jest odrzucany. Usługa
+  `INPOST_INTERNATIONAL` przyjmuje punkt nadania z sieci InPost (paczkomaty krajowe).
+- **Wybór na mapie** (domyślnie wyłączony, włącza go `admin_points_map.enabled: true`; zob. „Strony panelu” w
+  [Ustawieniach instalacji](#ustawienia-instalacji)). W karcie **Punkt nadania** wybierz sieć i kliknij **Wybierz na mapie**: mapa Polkurier pokazuje
+  tylko punkty tej sieci, w których można nadać paczkę. Wybrany punkt plugin od razu sprawdza w Polkurier i zapisuje
+  razem z siecią i potwierdzeniem, a strona się przeładowuje — niezapisane zmiany w formularzu nadawcy przepadają.
+  Jeśli w międzyczasie ktoś zapisał nadawcę, punkt nie zostanie zapisany. W trybie `mock` zamiast mapy karta pokazuje
+  listę punktów symulowanych (także tylko przy włączonej mapie). Wpisanie identyfikatora w formularzu
+  i **Potwierdź punkt** działają zawsze. Mapa jest dostępna dla zapisanego nadawcy — nowego najpierw zapisz.
 
 ### Szablony paczek
 
@@ -342,7 +354,10 @@ Ograniczenia:
 
 - brak osobnego endpointu API do wyboru punktu — sklep headless nie wybierze punktu, a finalizacja przez API
   zamówienia z metodą punktową kończy się odpowiedzią 422;
-- wybrany punkt nie jest pokazywany w e-mailach ani na stronie zamówienia w koncie klienta;
+- wybrany punkt widać na [stronie zamówienia w koncie klienta](#punkt-odbioru-na-koncie-klienta) (od razu) i w
+  [e-mailu potwierdzenia zamówienia](#punkt-odbioru-w-e-mailu-potwierdzenia-zamówienia) po dołączeniu fragmentu przez
+  sklep; nie ma go na stronie podziękowania za zamówienie, na stronie zamówienia pod adresem z tokenem (także dla
+  gościa), w API sklepu ani w e-mailu o statusie przesyłki;
 - zabezpieczenie finalizacji (odmowa przejścia `complete` dla zamówienia z metodą punktową bez ważnego punktu)
   i usuwanie punktów przesyłek, których ostateczna metoda punktu nie wymaga, działają tylko z adapterem maszyny
   stanów `symfony_workflow` (domyślnym w Sylius); z adapterem winzou działa walidacja kroku dostawy
@@ -427,7 +442,8 @@ dopiskiem. Fragment ma style inline, nie pokazuje logo i nic nie wypisuje, gdy �
 pokazania. Opcjonalna zmienna `shipment` zawęża go do jednej przesyłki
 (np. w e-mailu „przesyłka wysłana”), `localeCode` wybiera język etykiet. Używa funkcji
 `polkurier_sylius_customer_pickup_points_for_email(order)` bez kontroli zalogowanego klienta — wyłącznie do e-maili do
-klienta zamówienia. Błąd odczytu punktu nie zatrzymuje e-maila (ani składania zamówienia): e-mail wychodzi bez punktu,
+klienta zamówienia. Nie używaj jej na stronach sklepu: pokazałaby punkt odbioru z cudzego zamówienia każdemu, kto poda
+jego adres URL. Błąd odczytu punktu nie zatrzymuje e-maila (ani składania zamówienia): e-mail wychodzi bez punktu,
 a log kanału `polkurier` zapisuje samą klasę wyjątku.
 
 ### Śledzenie na koncie klienta
@@ -457,7 +473,8 @@ pokazuje „Przygotowywana do nadania” oraz numer i link, jeśli już są.
   klientowi i tam, gdzie nie ma zalogowanego klienta (panel admina, CLI, worker, webhook), zwraca pustą listę bez
   zapytania. Fragment e-maila używa osobnej funkcji `polkurier_sylius_order_tracking_for_email(order)` bez tej
   kontroli — wolno jej używać wyłącznie w e-mailu do klienta zamówienia, nigdy na stronie, na którą da się wskazać
-  dowolne zamówienie.
+  dowolne zamówienie. Błąd odczytu nie zatrzymuje e-maila: blok jest pusty, a kanał logów `polkurier` dostaje
+  ostrzeżenie.
 - **Headless i motywy**: blok jest hookable `polkurier_tracking` pod hookiem
   `sylius_shop.account.order.show.content.main.summary.statuses.shipments`. Motyw nadpisujący kartę przesyłek albo
   sklep headless bloku nie dostanie bez własnego szablonu; motyw może go wyłączyć (`enabled: false`).
@@ -494,16 +511,24 @@ zamówienia (`localeCode`); plugin ma treści po polsku i angielsku.
 - **Wysyła go cron statusów** [`polkurier:shipments:sync-statuses`](#automatyczne-sprawdzanie-statusów-zleceń), po
   sprawdzeniu statusów, w tym samym przebiegu. Ręczne „Odśwież status” w panelu niczego nie wysyła; e-mail wyjdzie przy
   najbliższym przebiegu crona. Bez crona e-maili nie ma. Wysyłka trwa najwyżej około 60 s i obejmuje do 100 e-maili
-  na przebieg, więc cały przebieg może trwać `status_sync.time_limit` + 60 s; odstęp crona ustaw dłuższy.
+  na przebieg, a przed nią do około 60 s może trwać [reguła stanów zamówienia](#oznaczanie-przesyłki-sylius-jako-wysłanej),
+  więc cały przebieg może trwać `status_sync.time_limit` + około 120 s; odstęp crona ustaw dłuższy. Blokada
+  synchronizacji statusów jest zwalniana przed tymi fazami, a każda faza ma własną blokadę, więc nakładający się
+  przebieg nie powtarza ich pracy.
 - **Raz na paczkę i status.** Każde Zlecenie Polkurier (także dodatkowa paczka) dostaje osobny e-mail z własnym numerem
   listu; po e-mailu „Doręczona” albo „Zwrot do nadawcy” dla tej paczki nie wychodzi już nic. Status, który wraca (np.
   „W drodze” po „Problemie z doręczeniem”), nie powtarza e-maila.
 - **Bez zaległości.** Wysyłane są tylko zmiany statusu zaobserwowane po zapisaniu listy statusów i nie starsze niż
   48 godzin, dla Zleceń z ostatnich 60 dni. Włączenie funkcji nie wyśle więc e-maili o przesyłkach sprzed włączenia, a
   każda zmiana listy statusów liczy od nowa.
-- **Awaria wysyłki** (SMTP, błąd szablonu) nie zmienia wyniku ani kodu wyjścia synchronizacji. E-mail jest ponawiany w
-  kolejnych przebiegach, łącznie do 3 prób; trzy porażki z rzędu kończą wysyłkę w danym przebiegu. Proces przerwany w
-  trakcie wysyłki gubi ten jeden e-mail — wtyczka woli brak powiadomienia niż duplikat.
+- **Awaria wysyłki** (SMTP, błąd szablonu) nie zmienia wyniku synchronizacji. E-mail jest ponawiany w kolejnych
+  przebiegach, łącznie do 3 prób; trzy porażki z rzędu kończą wysyłkę w danym przebiegu. Pojedyncza porażka nie zmienia
+  kodu wyjścia polecenia; trzy porażki z rzędu albo błąd dziennika wysyłek dają
+  [kod `3`](#automatyczne-sprawdzanie-statusów-zleceń). Proces przerwany w trakcie wysyłki gubi ten jeden e-mail —
+  wtyczka woli brak powiadomienia niż duplikat. `polkurier:diagnose` i „Stan integracji” ostrzegają
+  (`status_email.backlog`), gdy e-mail czeka dłużej niż 3 godziny albo gdy w ciągu 24 godzin co najmniej 3 e-maile
+  przepadły po 3 próbach. Ostrzeżenie o zaległości gaśnie samo, gdy zmiana statusu ma 48 godzin: e-mail nie zostanie
+  już wysłany.
 - **Zlecenia symulowane** (transport `mock`) nigdy nie dostają e-maili; sandbox traktowany jest jak zwykłe Zlecenie.
 - **Goście też dostają e-mail**: odbiorcą jest adres klienta zamówienia, jak w e-mailach Sylius. Adres nie trafia do
   logów, dziennika wysyłek ani wyjścia polecenia.
@@ -570,9 +595,14 @@ rusza. Pusty numer śledzenia przesyłki Sylius dostaje numer listu przed zapise
 - **Zlecenia symulowane** (transport `mock`) nigdy nie oznaczają przesyłki; sandbox działa jak zwykłe Zlecenie, więc
   regułę można sprawdzić przed startem produkcji.
 - **Awaria** przejścia albo listenera sklepu jest zapisywana w logu kanału `polkurier` (identyfikatory i identyfikator
-  korelacji, bez danych osobowych) i ponawiana przez cron; nie zmienia wyniku utworzenia, odświeżenia statusu ani kodu
-  wyjścia polecenia. Plugin nie prowadzi osobnego dziennika: o tym, że przesyłka jest już wysłana, decyduje jej stan w
-  Sylius.
+  korelacji, bez danych osobowych) i ponawiana przez cron; nie zmienia wyniku utworzenia ani odświeżenia statusu.
+  Przesyłka, której nie udało się oznaczyć albo której Sylius odmówił, trafia na koniec kolejki, więc nie blokuje
+  pozostałych; jest ponawiana w 7-dniowym oknie i nie jest z niego wykluczana. Pojedyncze porażki nie zmieniają kodu
+  wyjścia polecenia, przerwana faza daje [kod `3`](#automatyczne-sprawdzanie-statusów-zleceń). Plugin nie prowadzi
+  osobnego dziennika: o tym, że przesyłka jest już wysłana, decyduje jej stan w Sylius. `polkurier:diagnose` i „Stan
+  integracji” ostrzegają (`auto_ship.backlog`), gdy przesyłka czeka na oznaczenie dłużej niż 3 godziny, także wtedy, gdy
+  sklep celowo blokuje „Wyślij” (np. do opłacenia zamówienia). Ostrzeżenie gaśnie samo po 7 dniach od zdarzenia:
+  przesyłkę trzeba wtedy oznaczyć ręcznie.
 - **Kopia bazy produkcyjnej.** Środowisko z kopią bazy, prawdziwym `MAILER_DSN` i włączonym cronem oznaczy przesyłki
   i wyśle e-maile do prawdziwych klientów, uruchamiając przy tym listenery sklepu; okno 7 dni ogranicza skalę. Na takich
   środowiskach wyłącz cron albo ustaw regułę na „Nigdy” przed jego włączeniem.
@@ -594,20 +624,31 @@ Status utworzonych Zleceń (i numer listu przewozowego, jeśli Polkurier nada go
 - Odpowiedź 429 albo pięć kolejnych błędów połączenia wstrzymuje wywołania do danego hosta API do końca przebiegu;
   błąd uwierzytelnienia wstrzymuje dany kanał i środowisko (sprawdź dane konta w panelu). Zlecenia wstrzymanego
   hosta lub kanału nie zajmują miejsc pozostałym: przebieg dobiera w ich miejsce kolejne Zlecenia innych kanałów
-  i środowisk, więc licznik „Due” może wtedy przekroczyć `batch_limit`. Kod `3` w każdym przebiegu przy tym samym
-  kanale zwykle oznacza błędne dane konta tego kanału.
+  i środowisk, więc licznik „Due” może wtedy przekroczyć `batch_limit`. Kod `3` w każdym przebiegu z ostrzeżeniem
+  o tym samym kanale zwykle oznacza błędne dane konta tego kanału.
 - Po sprawdzeniu statusów ten sam przebieg wykonuje [reguły stanów zamówienia](#oznaczanie-przesyłki-sylius-jako-wysłanej)
   kanałów (sekcja „Order state rules” w wyjściu: liczniki Due, Shipped, Refused by Sylius, Busy, Failed, E-mail failed),
   a potem wysyła [e-maile o statusie](#e-mail-o-statusie-przesyłki). Obie fazy działają także przy wyłączonej
-  synchronizacji statusów, nigdy nie wołają API i nie zmieniają kodu wyjścia; `--dry-run` tylko je liczy, `--channel`
-  je zawęża, `--environment` nie.
+  synchronizacji statusów i nigdy nie wołają API; pojedyncze porażki nie zmieniają kodu wyjścia, a przerwana faza daje
+  kod `3` (niżej). `--dry-run` tylko je liczy, `--channel` je zawęża, `--environment` nie.
 - Ustawienie `status_sync.time_limit` przyjmuje 10–3600 s, a opcja `--time-limit` 1–3600 s.
 - Opcje: `--limit=N` (1–1000), `--time-limit=S` (1–3600), `--channel=KOD`, `--environment=sandbox|production`,
   `--dry-run` (tylko liczy Zlecenia do sprawdzenia per kanał i środowisko; bez wywołań API i zapisów).
 - Kod wyjścia: `0` przy każdym zwykłym zakończeniu (także limit czasu, wyłączona synchronizacja, trwający przebieg),
-  `1` gdy wyniku nie udało się zapisać w bazie (szczegóły na kanale logów `polkurier`), `2` przy błędnych opcjach,
-  `3` gdy przebieg wstrzymał host (limit 429 albo seria błędów) lub profil kanału (błąd uwierzytelnienia) — Zlecenia
-  tego hosta lub profilu nie zostały sprawdzone. Pojedyncze nieudane sprawdzenia nie zmieniają kodu `0`.
+  `1` gdy nie udało się odczytać z bazy listy Zleceń do sprawdzenia (także z `--dry-run`) albo zapisać wyniku sprawdzenia
+  statusu, albo magazyn blokad jest niedostępny (szczegóły na kanale logów `polkurier`), `2` przy
+  błędnych opcjach, `3` przy przebiegu niepełnym:
+  - przebieg wstrzymał host (limit 429 albo seria błędów) lub profil kanału (błąd uwierzytelnienia) — Zlecenia tego
+    hosta lub profilu nie zostały sprawdzone;
+  - faza reguł stanów zamówienia przerwała się: nie dało się odczytać listy przesyłek, oznaczanie nie może dalej działać
+    w tym procesie (zamknięty menedżer encji) albo wystąpiły 3 porażki z rzędu;
+  - faza e-maili o statusie przerwała się: błąd dziennika wysyłek albo 3 porażki z rzędu;
+  - magazyn blokad był niedostępny przy rozpoczęciu jednej z tych dwóch faz.
+
+  Pojedyncze nieudane sprawdzenia, oznaczenia i e-maile nie zmieniają kodu `0`. Przy `3` z fazy reguł lub e-maili
+  zajrzyj do jej sekcji w wyjściu i do logu kanału `polkurier`. Trwale nieudane przesyłki (np. listener sklepu rzuca
+  wyjątek), które przerywają fazę — 3 porażki z rzędu albo zamknięty menedżer encji — sygnalizują `3` w każdym przebiegu
+  nawet przez 7 dni, aż oznaczysz je jako wysłane ręcznie albo naprawisz listener.
 - Każdy przebieg jest zapisywany w tabeli `polkurier_status_sync_run` (czas, powód zakończenia, liczniki,
   wstrzymane hosty; wiersze starsze niż 30 dni są usuwane przy kolejnym zapisie). Karta statusu Zlecenia w panelu
   pokazuje ostatni przebieg i ostrzega, gdy od 3 godzin żaden się nie zakończył — zwykle oznacza to brak crona.
@@ -617,7 +658,7 @@ Status utworzonych Zleceń (i numer listu przewozowego, jeśli Polkurier nada go
 - Zamiast crona można użyć Symfony Scheduler: zadanie `RecurringMessage::every('15 minutes', new RunCommandMessage('polkurier:shipments:sync-statuses --no-interaction'))`
   w harmonogramie aplikacji sklepu (wymaga `symfony/scheduler` i działającego `messenger:consume`). Plugin nie
   rejestruje własnego harmonogramu. `RunCommandMessage` domyślnie rzuca wyjątek przy niezerowym kodzie wyjścia, także
-  przy `3`; jeśli wstrzymany host nie ma kończyć się błędem wiadomości, użyj `new RunCommandMessage('…', throwOnFailure: false)`.
+  przy `3`; jeśli niepełny przebieg nie ma kończyć się błędem wiadomości, użyj `new RunCommandMessage('…', throwOnFailure: false)`.
 
 #### Pojemność
 
@@ -706,6 +747,8 @@ polkurier_sylius:
             script: 'https://maps.polkurier.pl/assets/dist/points-map.bundle.js'
             stylesheet: 'https://maps.polkurier.pl/assets/dist/points-map.css'
             base_url: 'https://maps.polkurier.pl'
+    admin_points_map:             # mapa punktów w panelu: szkic Zlecenia (ADR-0012) i nadawca (ADR-0037)
+        enabled: false            # true: „Wybierz na mapie” przy punkcie odbiorcy w szkicu i punkcie nadania nadawcy (skrypt hosta map w sesji admina); false: tylko wpisanie identyfikatora
 ```
 <!-- polkurier-config-reference:end -->
 
@@ -753,19 +796,21 @@ konfigurację, popraw oba miejsca.
   http wyłącznie z `allow_insecure_http`). Pliki widżetu nie mają wersji w nazwie i nie wysyłają nagłówków CORS,
   więc plugin ładuje je bez `integrity` (SRI). Widżet pojawia się tylko na transporcie `http`; transport `mock`
   pokazuje zamiast niego punkty symulowane.
-- **Content Security Policy:** jeżeli sklep wysyła nagłówek CSP, dopuść dla strony checkoutu (host map to
+- **Content Security Policy:** jeżeli sklep wysyła nagłówek CSP, dopuść dla strony checkoutu i — przy włączonym
+  `admin_points_map` — dla stron szkicu Zlecenia i edycji nadawcy (host map to
   `maps.polkurier.pl` albo `maps-sandbox.polkurier.pl`, zależnie od środowiska):
 
   | Dyrektywa | Źródła |
   |---|---|
-  | `script-src` | host map |
+  | `script-src` | host map (albo tylko `'self'`, jeśli pliki widżetu są hostowane w sklepie) |
   | `style-src` | host map, `https://fonts.googleapis.com` (widżet dodaje czcionkę Roboto); możliwe, że także `'unsafe-inline'` |
   | `font-src` | `https://fonts.gstatic.com` |
   | `connect-src` | host map (zapytanie o punkty z ciasteczkami, poprzedzone CORS preflight) |
   | `img-src` | `https://tile.openstreetmap.org`, `https://www.polkurier.pl` (ikony), `data:` |
 
   `'unsafe-inline'` w `style-src` i `data:` w `img-src` nie są jeszcze potwierdzone przez Polkurier — sprawdź
-  konsolę przeglądarki po włączeniu polityki. Skrypt checkoutu wtyczki nie używa kodu inline. Loga przewoźników
+  konsolę przeglądarki po włączeniu polityki. Skrypty wtyczki nie używają kodu inline i pochodzą z domeny sklepu
+  (`script-src 'self'`). Loga przewoźników
   pochodzą z domeny sklepu (`img-src 'self'`).
 - **Prywatność:** po kliknięciu **Wybierz punkt na mapie** przeglądarka klienta łączy się bezpośrednio z hostem
   map Polkurier (który widzi adres IP klienta i wpisaną frazę wyszukiwania) oraz z serwerami OpenStreetMap
@@ -789,8 +834,19 @@ konfigurację, popraw oba miejsca.
   żądania do API Polkurier (z tokenem w treści) idą przez to proxy; TLS jest zestawiany end-to-end (CONNECT),
   ale proxy widzi host docelowy i czas żądań. Dodaj hosty API do `NO_PROXY`, jeśli ruch nie powinien przez nie iść.
 - **Strony panelu:** plugin nie wysyła własnego nagłówka CSP na stronach panelu (poza `sandbox` dla pobieranej
-  etykiety PDF). Szablony nie używają `|raw` ani skryptów inline, więc polityka CSP panelu sklepu, jeśli ją
-  stosujesz, nie wymaga wyjątków dla pluginu.
+  etykiety PDF). Szablony nie używają `|raw` ani skryptów inline. Statyczne pliki pluginu z domeny sklepu ładują
+  tylko dwie strony: szkic Zlecenia (`bundles/polkuriersyliusplugin/admin-shipment-draft.js` — fokus wierszy paczek,
+  zawsze; `checkout-pickup-point.js` — mapa punktów, przy usłudze punktowej i włączonej mapie) i edycja nadawcy
+  (`checkout-pickup-point.js`, tylko przy włączonej mapie).
+  **Mapa punktów w panelu jest domyślnie wyłączona** (`admin_points_map.enabled: false`). Po jej włączeniu kliknięcie
+  **Wybierz na mapie** ładuje do strony panelu skrypt widżetu z hosta map Polkurier, bez `integrity` (SRI) — kod ten
+  działa w sesji administratora. Przejęcie hosta map albo podmiana pliku dałaby mu dostęp do panelu (CWE-829), więc
+  włączenie mapy to świadoma decyzja. Ogranicz to ryzyko: zostaw mapę wyłączoną (punkt wpisuje się identyfikatorem
+  i potwierdza przyciskiem), hostuj pliki widżetu w sklepie (`points_map.*.script` i `stylesheet` jako ścieżka)
+  albo wyślij na stronach panelu nagłówek CSP z tabeli wyżej. Przy ścisłym CSP mapa się nie otworzy, karta pokaże
+  komunikat, a wpisanie identyfikatora punktu działa dalej. Host map widzi adres IP admina; skrypt mapy ładuje się
+  dopiero po kliknięciu (ADR-0012, ADR-0037). W checkoutcie mapy nie da się wyłączyć — to jedyny sposób wyboru
+  punktu przez klienta; ryzyko jest tam ograniczone do strony checkoutu.
 
 ## Praca z przesyłkami
 
@@ -814,7 +870,10 @@ w Polkurier przypisane do wtyczki Sylius.
 2. **Edycja.** Formularz szkicu pozwala zmienić m.in. usługę, nadawcę, ulicę odbiorcy, paczki (**Dodaj paczkę**),
    pobranie, ubezpieczenie, usługi dodatkowe i pola przewoźnika, [adres na etykiecie](#adresy-na-etykiecie) oraz odbiór przez kuriera
    (**Pobierz terminy odbioru**, **Zapisz odbiór**) i punkt odbioru odbiorcy (**Sprawdź i zapisz punkt**; punkt jest
-   sprawdzany w Polkurier). **Zapisz szkic** zapisuje zmiany; **Przywróć** (przy sekcji) i **Przywróć wartości z zamówienia**
+   sprawdzany w Polkurier). Przy usłudze punktowej **Wybierz na mapie** otwiera mapę punktów Polkurier (ten sam
+   widżet co w checkoutcie); wybrany punkt jest sprawdzany i zapisywany tak samo jak wpisany ręcznie. Na transporcie
+   `mock` zamiast mapy jest lista punktów symulowanych. Mapa (i lista symulowana) jest domyślnie wyłączona; włącza ją
+   `admin_points_map.enabled: true` (zob. „Strony panelu” w [Ustawieniach instalacji](#ustawienia-instalacji)). **Zapisz szkic** zapisuje zmiany; **Przywróć** (przy sekcji) i **Przywróć wartości z zamówienia**
    wracają do danych zamówienia. Zmienione sekcje są oznaczone „Edytowany”. Usługi dodatkowe (płatne) to: dwa SMS-y
    do odbiorcy (po nadaniu i przy wydaniu do doręczenia; oba wymagają polskiego numeru komórkowego i nie są dostępne
    dla UPS), kurier z etykietą, dostawa weekendowa (tylko Paczkomat InPost, od czwartku 18:00 do piątku 18:00), zwrot
@@ -939,12 +998,53 @@ use Sylius\Component\Grid\Attribute\AsGridMutator;
 use Sylius\Component\Grid\Builder\GridBuilderInterface;
 use Sylius\Component\Grid\Mutator\GridMutatorInterface;
 
-#[AsGridMutator(grid: 'sylius_admin_order')]
+#[AsGridMutator(grid: 'sylius_admin_order', priority: -10)] // ujemny priorytet: po mutatorze wtyczki
 final class RemovePolkurierOrderListAction implements GridMutatorInterface
 {
     public function __invoke(GridBuilderInterface $gridBuilder): void
     {
         $gridBuilder->removeAction(OrderListShipmentActionMutator::ACTION, 'item');
+    }
+}
+```
+
+### Filtr „Polkurier” na liście zamówień
+
+Lista **Sprzedaż → Zamówienia** (i lista zamówień w karcie klienta) ma filtr **Polkurier** (ADR-0038). Osobnej
+kolumny nie ma — stan przesyłki pokazuje ikona ciężarówki w kolumnie akcji.
+
+- Wartości filtra (`criteria[polkurier]=…`):
+
+  | Wartość | Zamówienia |
+  |---|---|
+  | Do nadania (`to_send`) | szkic: zamówienie nowe, przesyłka gotowa, metoda zmapowana w kanale albo szkic istnieje, nic jeszcze nie nadano |
+  | Zlecenie utworzone (`created`) | co najmniej jedno utworzone Zlecenie nieanulowane przez Polkurier (z doręczonymi) |
+  | Doręczone (`delivered`) | Zlecenie ze statusem przewoźnika „doręczone” |
+  | Wymaga uwagi (`attention`) | wynik niepewny, zawieszone wysyłanie lub anulowanie, Zlecenie anulowane przez Polkurier, problem z doręczeniem, zwrot |
+  | Bez Zlecenia (`none`) | żadna przesyłka zamówienia nie ma żywego Zlecenia |
+
+  Przy kilku przesyłkach wystarczy, że jedna spełnia warunek. Filtr nie rozróżnia sandboksa i produkcji.
+- Stan jest efektywny, jak na stronie przesyłki: wysyłanie albo anulowanie zawieszone dłużej niż 2 minuty to wynik
+  niepewny. Tak samo liczy go ikona ciężarówki: czerwona — Zlecenie anulowane przez Polkurier albo stan nieczytelny,
+  pomarańczowa — wynik niepewny, problem z doręczeniem, zwrot.
+- Koszt: filtr dokłada do zapytania siatki tylko warunek `EXISTS` w `WHERE` — bez złączeń, bez zmiany sortowania
+  i paginacji — i tylko po wybraniu wartości.
+
+Usunięcie filtra (akcja zostaje) — mutator siatki w sklepie, z ujemnym priorytetem, żeby wykonał się po mutatorze
+wtyczki:
+
+```php
+use Polkurier\SyliusPlugin\Sylius\Admin\Grid\OrderListShipmentFilterMutator;
+use Sylius\Component\Grid\Attribute\AsGridMutator;
+use Sylius\Component\Grid\Builder\GridBuilderInterface;
+use Sylius\Component\Grid\Mutator\GridMutatorInterface;
+
+#[AsGridMutator(grid: 'sylius_admin_order', priority: -10)]
+final class RemovePolkurierOrderListFilter implements GridMutatorInterface
+{
+    public function __invoke(GridBuilderInterface $gridBuilder): void
+    {
+        $gridBuilder->removeFilter(OrderListShipmentFilterMutator::FILTER);
     }
 }
 ```
@@ -1072,7 +1172,8 @@ na produkcji sprawdź kolejno:
    nagłówków CORS, więc kod widżetu pochodzi z hosta map Polkurier (połączenie TLS) bez weryfikacji skrótu. Jeżeli
    sklep wysyła nagłówek CSP, dopuść host map i pozostałe źródła z tabeli w punkcie „Content Security Policy”
    sekcji [Ustawienia instalacji](#ustawienia-instalacji). Możesz też hostować pliki widżetu na własnym serwerze
-   (`points_map.*.script` i `stylesheet` jako ścieżka na hoście sklepu), pamiętając o ich aktualizacji.
+   (`points_map.*.script` i `stylesheet` jako ścieżka na hoście sklepu), pamiętając o ich aktualizacji. Mapa w panelu
+   (`admin_points_map.enabled`) jest domyślnie wyłączona: jej włączenie ładuje ten sam skrypt do sesji administratora.
 10. **Adres na etykiecie.** Na etykiecie pierwszego Zlecenia każdego przewoźnika sprawdź ulicę z numerem domu i lokalu
     (wtyczka wysyła osobne pola `street`, `housenumber` i `flatnumber`; sposób składania ich przez każdego przewoźnika
     nie jest potwierdzony). Przy pierwszym Zleceniu pobierz też protokół (**Pobierz protokół (PDF)**) i sprawdź, czy
@@ -1102,7 +1203,7 @@ Polecenia uruchamiaj jako użytkownik aplikacji (jak `www-data`); komunikaty i l
 | Polecenie | Cel |
 |---|---|
 | `polkurier:shipments:sync-statuses` | sprawdzanie statusów Zleceń z crona (opcje i kody wyjścia: [Automatyczne sprawdzanie statusów Zleceń](#automatyczne-sprawdzanie-statusów-zleceń)) |
-| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | kontrola konfiguracji instalacji, m.in. rodzaju magazynów blokad i pul cache (lokalny / współdzielony / nieznany), ustawienia `framework.trusted_proxies` (ostrzeżenie, gdy puste), metod płatności oznaczonych jako pobranie w każdym kanale (`cod.<KANAŁ>`, ostrzeżenie, gdy brak) i czytelności zapisanych tokenów aktualnym kluczem (`encryption.tokens`). Z `--require-shared-stores` magazyn lokalny jest błędem — użyj na instalacji z kilkoma serwerami aplikacji. Kod wyjścia `0` albo `1` przy błędach; z `--fail-on-warning` także przy ostrzeżeniach (wynik „nieznany” się nie liczy). Na świeżej instalacji, przed pierwszym przebiegiem `sync-statuses`, sprawdzenie synchronizacji statusów jest ostrzeżeniem; zaległość synchronizacji statusów (`status_sync.backlog`, zob. „Pojemność”) też jest ostrzeżeniem. Kontrola `bulk.request_time` podaje najdłuższy czas żądania wysyłki masowej i przypomina o limitach proxy i PHP-FPM; ostrzega tylko w żądaniu webowym, gdy `max_execution_time` jest większy od zera, mniejszy od tego czasu i nie da się go podnieść. Kontrola `plugin.version` podaje wersję zainstalowaną i znaną najnowszą z cache (bez ruchu sieciowego) i jest zawsze OK, więc nie psuje `--fail-on-warning` |
+| `polkurier:diagnose [--require-shared-stores] [--fail-on-warning]` | kontrola konfiguracji instalacji, m.in. rodzaju magazynów blokad i pul cache (lokalny / współdzielony / nieznany), ustawienia `framework.trusted_proxies` (ostrzeżenie, gdy puste), metod płatności oznaczonych jako pobranie w każdym kanale (`cod.<KANAŁ>`, ostrzeżenie, gdy brak) i czytelności zapisanych tokenów aktualnym kluczem (`encryption.tokens`). Z `--require-shared-stores` magazyn lokalny jest błędem — użyj na instalacji z kilkoma serwerami aplikacji. Kod wyjścia `0` albo `1` przy błędach; z `--fail-on-warning` także przy ostrzeżeniach (wynik „nieznany” się nie liczy). Na świeżej instalacji, przed pierwszym przebiegiem `sync-statuses`, sprawdzenie synchronizacji statusów jest ostrzeżeniem; zaległość synchronizacji statusów (`status_sync.backlog`, zob. „Pojemność”), zaległe oznaczanie przesyłek jako wysłane (`auto_ship.backlog`) oraz zaległe lub porzucone e-maile o statusie (`status_email.backlog`) też są ostrzeżeniami. Gdy przebiegów synchronizacji albo tych liczników nie da się odczytać, kontrola jest błędem. Kontrola `bulk.request_time` podaje najdłuższy czas żądania wysyłki masowej i przypomina o limitach proxy i PHP-FPM; ostrzega tylko w żądaniu webowym, gdy `max_execution_time` jest większy od zera, mniejszy od tego czasu i nie da się go podnieść. Kontrola `plugin.version` podaje wersję zainstalowaną i znaną najnowszą z cache (bez ruchu sieciowego) i jest zawsze OK, więc nie psuje `--fail-on-warning` |
 | `polkurier:connection:test --channel=KOD [--environment=sandbox\|production]` | test połączenia zapisanego profilu kanału (`heartbeat`, `test_auth_api` — tylko odczyt); bez `--environment` aktywne środowisko kanału. Na transporcie `mock` wynik jest oznaczony jako symulacja. Kod wyjścia `0` (sukces), `1` (test nieudany), `2` (błędne opcje, nieznany kanał lub kanał bez ustawień Polkurier) |
 | `polkurier:retention:purge [--days=N] [--dry-run]` | retencja danych odbiorców i prób odczytu (patrz [Retencja danych](#retencja-danych)) |
 | `polkurier:encryption:rotate-key --new-key=ŚCIEŻKA [--dry-run]` | ponowne szyfrowanie tokenów nowym kluczem (patrz [Klucz szyfrowania i rotacja](#klucz-szyfrowania-i-rotacja)) |
@@ -1125,7 +1226,8 @@ monolog:
             channels: ['polkurier']
 ```
 
-Do alertów wystarczą: niezerowy kod wyjścia crona `polkurier:shipments:sync-statuses` (`1` lub `3`),
+Do alertów wystarczą: niezerowy kod wyjścia crona `polkurier:shipments:sync-statuses` (`1` lub
+[`3`](#automatyczne-sprawdzanie-statusów-zleceń)),
 `polkurier:diagnose --fail-on-warning` uruchamiane okresowo oraz wpisy od poziomu `warning` na kanale `polkurier`
 (np. osobny handler Monolog z `level: warning` i `channels: ['polkurier']` wysyłający powiadomienie).
 

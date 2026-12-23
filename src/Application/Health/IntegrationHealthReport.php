@@ -25,6 +25,7 @@ final class IntegrationHealthReport
      * @param StatusSyncHealth            $realStatusSync     health of the automatic checks against the real API
      * @param StatusSyncHealth            $simulatedStatusSync health of the automatic checks of the mock transport
      * @param list<RecordedStatusSyncRun> $recentRuns         the newest runs of both transports, newest first
+     * @param bool                        $recentRunsAvailable false when the runs could not be read
      * @param bool                        $hostGuardAvailable false when no breaker exists (the mock transport), so no host state is known
      * @param list<HostGuardHealth>       $hosts              breaker state per API host, ordered by host
      * @param bool                        $countersAvailable  false when the counters could not be read
@@ -36,6 +37,7 @@ final class IntegrationHealthReport
         public readonly StatusSyncHealth $realStatusSync,
         public readonly StatusSyncHealth $simulatedStatusSync,
         public readonly array $recentRuns,
+        public readonly bool $recentRunsAvailable,
         public readonly bool $hostGuardAvailable,
         public readonly array $hosts,
         public readonly bool $countersAvailable,
@@ -56,6 +58,7 @@ final class IntegrationHealthReport
             $this->realStatusSync,
             $this->simulatedStatusSync,
             $this->recentRuns,
+            $this->recentRunsAvailable,
             $this->hostGuardAvailable,
             $this->hosts,
             $this->countersAvailable,

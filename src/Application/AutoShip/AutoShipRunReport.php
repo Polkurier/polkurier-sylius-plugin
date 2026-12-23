@@ -34,4 +34,14 @@ final class AutoShipRunReport
         public readonly int $emailFailed = 0,
     ) {
     }
+
+    /**
+     * Whether a brake cut the run short: the due shipments could not be read, the shipper became unusable or too many
+     * ships failed in a row. Such a run left shipments unshipped for a reason a cron monitor should see; single failed
+     * ships and the ordinary batch and time limits do not count.
+     */
+    public function isDegraded(): bool
+    {
+        return \in_array($this->stop, [AutoShipStop::StoreFailure, AutoShipStop::ShipperUnusable, AutoShipStop::ConsecutiveFailures], true);
+    }
 }

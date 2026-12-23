@@ -15,6 +15,7 @@ use Polkurier\SyliusPlugin\Application\Port\Query\LabelTarget;
 use Polkurier\SyliusPlugin\Application\Port\Result\LabelDocument;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentLabelStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
@@ -107,7 +108,7 @@ final class ShipmentDocumentFetch
         try {
             return $this->guardedFetch($shipmentId, $channelCode, $postedExternalOrderId, $adminUserId, $log);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $log['correlation_id'], $shipmentId);
         }
     }
 

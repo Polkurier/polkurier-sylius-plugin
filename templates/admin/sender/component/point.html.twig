@@ -1,0 +1,92 @@
+{# Rendered by the live component "polkurier_sylius_admin:sender:point" (ADR-0037): the drop-off point card under the
+   sender form. The "Confirm point" button is a plain POST form (ConfirmSenderPointAction) and works without JavaScript;
+   the network select, the map button and the simulated points run the component's live actions. #}
+<div {{ attributes }}>
+    {% set sender = this.sender %}
+    {% if sender is not null and sender.id is not null %}
+        {% set token = csrf_token(this.tokenId) %}
+        {% set rt = 'polkurier_sylius.ui.sender_point' %}
+        {% set map_key = constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Twig\\Component\\SenderPointComponent::MAP_KEY') %}
+        <div class="container-xl">
+            <div class="card mt-3" data-sender-point>
+                <div class="card-header">
+                    <h3 class="card-title">{{ (rt ~ '.title')|trans }}</h3>
+                </div>
+                <div class="card-body">
+                    {{ include('@PolkurierSyliusPlugin/admin/shared/action_result.html.twig', {result}) }}
+                    {% if sender.pointId is null %}
+                        <p class="text-secondary" data-sender-point-status="none">{{ (rt ~ '.none')|trans }}</p>
+                    {% else %}
+                        {% if sender.pointConfirmed %}
+                            <p class="mb-3" data-sender-point-status="confirmed">
+                                <span class="badge bg-green-lt">{{ (rt ~ '.confirmed')|trans }}</span>
+                                {{ (rt ~ '.confirmed_detail')|trans({'%label%': sender.pointLabel, '%date%': sender.pointConfirmedAt|date('Y-m-d H:i'), '%scope%': (rt ~ '.scope.' ~ (sender.pointConfirmedScope ?? 'unknown')|replace({':': '_'}))|trans}) }}
+                            </p>
+                        {% else %}
+                            <p class="mb-3" data-sender-point-status="unconfirmed">
+                                <span class="badge bg-orange-lt">{{ (rt ~ '.unconfirmed')|trans }}</span>
+                                {{ (rt ~ '.unconfirmed_help')|trans }}
+                            </p>
+                        {% endif %}
+                        <form method="post" action="{{ path('polkurier_sylius_admin_sender_confirm_point', {id: sender.id}) }}">
+                            <input type="hidden" name="_csrf_token" value="{{ token }}">
+                            <button type="submit" class="btn" data-confirm-sender-point>{{ (rt ~ '.confirm')|trans }}</button>
+                            <span class="form-hint ms-2">{{ (rt ~ '.confirm_help')|trans }}</span>
+                        </form>
+                    {% endif %}
+
+                    {% if this.mapOffered %}
+                        <div class="mt-3 pt-3 border-top" data-sender-point-map>
+                            <div class="row g-2 align-items-end">
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label" for="polkurier-sender-point-network">{{ (rt ~ '.network')|trans }}</label>
+                                    <select class="form-select" id="polkurier-sender-point-network" data-model="provider" data-sender-point-network>
+                                        <option value="">{{ 'polkurier_sylius.form.sender.pointProvider_none'|trans }}</option>
+                                        {% for network in this.networks %}
+                                            <option value="{{ network }}"{% if network == provider %} selected{% endif %}>{{ ('polkurier_sylius.ui.point_provider.' ~ network)|trans }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                            </div>
+                            <p class="form-hint mt-2">{{ (rt ~ '.saves_at_once')|trans }}</p>
+                            {% if provider is not empty %}
+                                {% set points = this.simulatedPoints %}
+                                {% if points is not empty %}
+                                    <p class="form-hint mb-2">{{ (rt ~ '.simulated_help')|trans }}</p>
+                                    <div class="d-flex flex-column gap-2">
+                                        {% for point in points %}
+                                            <button type="button" class="btn btn-outline-primary text-start"
+                                                    data-polkurier-simulated-point="{{ point.id }}"
+                                                    data-action="live#action"
+                                                    data-live-action-param="choose"
+                                                    data-live-point-id-param="{{ point.id }}"
+                                                    data-live-token-param="{{ token }}"
+                                                    data-loading="addAttribute(disabled)">
+                                                <span class="badge bg-secondary-lt me-1">{{ (rt ~ '.simulated')|trans }}</span>
+                                                {{ point.displayName }} — {{ point.addressParts|join(', ') }}
+                                            </button>
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    <button type="button" class="btn btn-outline-primary"
+                                            data-polkurier-map-open="{{ map_key }}"
+                                            data-action="live#action"
+                                            data-live-action-param="openMap"
+                                            data-live-token-param="{{ token }}"
+                                            data-loading="addAttribute(disabled)">{{ (rt ~ '.choose_on_map')|trans }}</button>
+                                    <button type="button" hidden tabindex="-1"
+                                            data-polkurier-map-select="{{ map_key }}"
+                                            data-action="live#action"
+                                            data-live-action-param="choose"
+                                            data-live-point-id-param=""
+                                            data-live-token-param="{{ token }}"></button>
+                                    <p class="text-danger mt-2 mb-0" role="alert" hidden data-polkurier-map-failed="{{ map_key }}">{{ (rt ~ '.map_failed')|trans }}</p>
+                                {% endif %}
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    {% endif %}
+</div>

@@ -14,7 +14,8 @@ use Symfony\Component\Lock\SharedLockInterface;
  * cancel, refresh, tracking, additional order) takes the operation lock; label downloads take the separate label
  * lock, so a label download neither blocks nor is blocked by an operation. The keys are shared by all processes of
  * an installation, which is why the literals are pinned by a test. Collaborates with the Symfony LockFactory that
- * each consumer already injects; does not import any use case, so it adds no dependency cycle.
+ * each consumer already injects; does not import any use case, so it adds no dependency cycle. The locks are not released
+ * by their destructor: the caller releases them in a `finally` with LockRelease (audit ARCH-25).
  *
  * @internal
  */
@@ -52,7 +53,7 @@ final class ShipmentLocks
      */
     public static function operation(LockFactory $factory, int $shipmentId): SharedLockInterface
     {
-        return $factory->createLock(self::OPERATION_PREFIX . $shipmentId, self::OPERATION_TTL_SECONDS);
+        return $factory->createLock(self::OPERATION_PREFIX . $shipmentId, self::OPERATION_TTL_SECONDS, autoRelease: false);
     }
 
     /**
@@ -63,7 +64,7 @@ final class ShipmentLocks
      */
     public static function label(LockFactory $factory, int $shipmentId): SharedLockInterface
     {
-        return $factory->createLock(self::LABEL_PREFIX . $shipmentId, self::LABEL_TTL_SECONDS);
+        return $factory->createLock(self::LABEL_PREFIX . $shipmentId, self::LABEL_TTL_SECONDS, autoRelease: false);
     }
 
     /**
@@ -75,6 +76,6 @@ final class ShipmentLocks
      */
     public static function protocol(LockFactory $factory, int $shipmentId): SharedLockInterface
     {
-        return $factory->createLock(self::PROTOCOL_PREFIX . $shipmentId, self::PROTOCOL_TTL_SECONDS);
+        return $factory->createLock(self::PROTOCOL_PREFIX . $shipmentId, self::PROTOCOL_TTL_SECONDS, autoRelease: false);
     }
 }

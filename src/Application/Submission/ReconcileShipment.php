@@ -16,6 +16,7 @@ use Polkurier\SyliusPlugin\Application\Port\Result\FoundOrders;
 use Polkurier\SyliusPlugin\Application\Port\Result\SubmittedOrder;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Domain\Api\ApiProfile;
@@ -103,7 +104,7 @@ final class ReconcileShipment
         try {
             $report = $this->guardedReconcile($shipmentId, $channelCode, $postedExternalOrderId, $adminUserId, $log);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $log['correlation_id'], $shipmentId);
         }
 
         // Reconciled only after the guard matched the row's external_order_id to the posted one.

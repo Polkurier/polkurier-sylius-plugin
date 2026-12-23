@@ -9,6 +9,7 @@ use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentDetached;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEligibilityReader;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
@@ -80,7 +81,7 @@ final class StartAdditionalOrder
         try {
             $report = $this->guardedStart($shipmentId, $postedExternalOrderId, $confirmed, $adminUserId, $correlationId);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $correlationId, $shipmentId);
         }
 
         if ($report->isStarted() && null !== $report->externalOrderId && null !== $report->environment) {

@@ -1,0 +1,51 @@
+{#
+ # Rendered by the live component "polkurier_sylius_admin:shipment_draft:parcels" (ADR-0014 W7e) inside the main draft form.
+ #
+ # The fields keep the names and ids of the full draft form, so the intent buttons save them as before; `data-model` with
+ # `norender` only keeps the component's copy of the typed values. The row buttons stay submit buttons of the main form
+ # (`parcel_rows`, W5-D1): with JavaScript the live controller runs the component action instead (`live#action:prevent`),
+ # without it the button posts the whole form to UpdateShipmentDraftAction. After a live action the browser event
+ # `polkurier:draft:parcel-rows` moves the focus (public/admin-shipment-draft.js); `autofocus` serves the full page render.
+ #}
+{% set t = 'polkurier_sylius.ui.shipment_draft' %}
+{% set parcels = this.parcelsView %}
+{% form_theme parcels '@SyliusAdmin/shared/form_theme.html.twig' %}
+{% set row_limit = this.rowLimit %}
+{% set row_count = parcels|length %}
+{% set focus_row = changed ? focusRow : null %}
+<div {{ attributes }} data-polkurier-draft-parcels>
+    {% if changed %}
+        <div class="alert alert-info" role="status" data-polkurier-draft-parcels-unsaved>{{ (t ~ '.parcels.unsaved')|trans }}</div>
+    {% endif %}
+    {{ form_errors(parcels) }}
+    {% for row in parcels %}
+        {% set index = loop.index0 %}
+        {% set number = loop.index %}
+        {% set attrs = {} %}
+        {% for field in ['lengthCm', 'widthCm', 'heightCm', 'weight', 'amount', 'packType'] %}
+            {% set attr = row[field].vars.attr|merge({'data-model': 'norender|rows[' ~ index ~ '][' ~ field ~ ']'}) %}
+            {% if field == 'lengthCm' and index is same as(focus_row) %}{% set attr = attr|merge({autofocus: 'autofocus'}) %}{% endif %}
+            {% set attrs = attrs|merge({(field): attr}) %}
+        {% endfor %}
+        <div class="border rounded p-3 mb-3" data-polkurier-draft-parcel-row="{{ index }}">
+            <div class="d-flex align-items-center mb-2">
+                <div class="fw-bold">{{ (t ~ '.parcels.row')|trans({'%number%': number}) }}</div>
+                <button type="submit" name="parcel_rows" value="remove:{{ index }}" formnovalidate data-turbo="false" class="btn btn-sm btn-ghost-danger ms-auto" aria-label="{{ (t ~ '.parcels.remove')|trans({'%number%': number}) }}" data-polkurier-draft-parcel-remove="{{ index }}" data-action="live#action:prevent" data-live-action-param="removeRow" data-live-index-param="{{ index }}" data-loading="addAttribute(disabled)"{% if row_count <= 1 %} hidden disabled{% endif %}>&times;</button>
+            </div>
+            <div class="row">
+                <div class="col-6 col-md-3">{{ form_row(row.lengthCm, {attr: attrs.lengthCm}) }}</div>
+                <div class="col-6 col-md-3">{{ form_row(row.widthCm, {attr: attrs.widthCm}) }}</div>
+                <div class="col-6 col-md-3">{{ form_row(row.heightCm, {attr: attrs.heightCm}) }}</div>
+                <div class="col-6 col-md-3">{{ form_row(row.weight, {attr: attrs.weight}) }}</div>
+            </div>
+            <div class="row">
+                <div class="col-12 col-md-6">{{ form_row(row.amount, {attr: attrs.amount}) }}</div>
+                <div class="col-12 col-md-6">{{ form_row(row.packType, {attr: attrs.packType}) }}</div>
+            </div>
+        </div>
+    {% endfor %}
+    {% if row_count < row_limit %}
+        <button type="submit" name="parcel_rows" value="add" formnovalidate data-turbo="false" class="btn btn-outline-primary" data-polkurier-draft-parcel-add data-action="live#action:prevent" data-live-action-param="addRow" data-loading="addAttribute(disabled)"{% if changed and focus_row is null %} autofocus{% endif %}>{{ (t ~ '.parcels.add')|trans }}</button>
+    {% endif %}
+    <div class="form-hint mt-2" data-polkurier-draft-parcels-help>{{ (t ~ '.parcels.help')|trans({'%max%': row_limit}) }}</div>
+</div>

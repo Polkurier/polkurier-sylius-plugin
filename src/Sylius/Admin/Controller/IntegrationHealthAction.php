@@ -50,6 +50,8 @@ final class IntegrationHealthAction
         'encryption.key' => 'encryption_key',
         'status_sync.cron' => 'status_sync',
         'status_sync.backlog' => 'status_sync_backlog',
+        'auto_ship.backlog' => 'auto_ship_backlog',
+        'status_email.backlog' => 'status_email_backlog',
         'store.lock' => 'store_lock',
         'store.rate_limit_cache' => 'store_rate_limit_cache',
         'store.checkout_cache' => 'store_checkout_cache',

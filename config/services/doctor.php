@@ -6,11 +6,13 @@ namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use Polkurier\SyliusPlugin\Application\Doctor\ChannelSettingsOverview;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\ApiUrlPolicyCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\AutoShipBacklogCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\BulkRequestTimeCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\ChannelSettingsCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\CodMappingCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\EncryptionKeyCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\PluginVersionCheck;
+use Polkurier\SyliusPlugin\Application\Doctor\Check\StatusEmailBacklogCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\StatusSyncBacklogCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\StatusSyncCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\Check\StoreCheck;
@@ -20,7 +22,10 @@ use Polkurier\SyliusPlugin\Application\Doctor\Check\TrustedProxiesCheck;
 use Polkurier\SyliusPlugin\Application\Doctor\CodMappingOverview;
 use Polkurier\SyliusPlugin\Application\Doctor\RunDiagnostics;
 use Polkurier\SyliusPlugin\Application\Doctor\StoreClassifier;
+use Polkurier\SyliusPlugin\Application\Port\AutoShipBacklogReader;
 use Polkurier\SyliusPlugin\Application\Port\CredentialGaps;
+use Polkurier\SyliusPlugin\Application\Port\CustomerStatusMailer;
+use Polkurier\SyliusPlugin\Application\Port\StatusEmailBacklogReader;
 use Polkurier\SyliusPlugin\Application\Port\StatusSyncBacklogReader;
 use Polkurier\SyliusPlugin\Application\Port\StatusSyncRunStore;
 use Polkurier\SyliusPlugin\Application\Port\StoredTokenStore;
@@ -59,14 +64,14 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
 
     $services->set('polkurier_sylius.doctor.transport_mode', TransportModeCheck::class)
         ->args([
-            param('polkurier_sylius.transport'),
-            param('polkurier_sylius.order_submission.enabled'),
+            '$transport' => param('polkurier_sylius.transport'),
+            '$orderSubmissionEnabled' => param('polkurier_sylius.order_submission.enabled'),
         ]);
     $services->set('polkurier_sylius.doctor.api_url_policy', ApiUrlPolicyCheck::class)
         ->args([
-            param('polkurier_sylius.default_urls'),
-            param('polkurier_sylius.additional_allowed_hosts'),
-            param('polkurier_sylius.allow_insecure_http'),
+            '$defaultUrls' => param('polkurier_sylius.default_urls'),
+            '$additionalAllowedHosts' => param('polkurier_sylius.additional_allowed_hosts'),
+            '$allowInsecureHttp' => param('polkurier_sylius.allow_insecure_http'),
         ]);
     $services->set('polkurier_sylius.doctor.encryption_key', EncryptionKeyCheck::class)
         ->args([
@@ -98,8 +103,19 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(StatusSyncBacklogReader::class),
             service(StatusSyncRunStore::class),
             service(ClockInterface::class),
-            param('polkurier_sylius.status_sync.enabled'),
-            $builder->getParameter('polkurier_sylius.simulated'),
+            '$enabled' => param('polkurier_sylius.status_sync.enabled'),
+            '$simulated' => $builder->getParameter('polkurier_sylius.simulated'),
+        ]);
+    $services->set('polkurier_sylius.doctor.auto_ship_backlog', AutoShipBacklogCheck::class)
+        ->args([
+            service(AutoShipBacklogReader::class),
+            service(ClockInterface::class),
+        ]);
+    $services->set('polkurier_sylius.doctor.status_email_backlog', StatusEmailBacklogCheck::class)
+        ->args([
+            service(StatusEmailBacklogReader::class),
+            service(CustomerStatusMailer::class),
+            service(ClockInterface::class),
         ]);
     $services->set('polkurier_sylius.doctor.trusted_proxies', TrustedProxiesCheck::class);
     // Remembered result of the update check only (ADR-0023): the diagnosis never reads the release source.
@@ -108,9 +124,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     // Worst bulk request time (ARCH-17): the guard wait comes from the Infrastructure guard, which the check must not import.
     $services->set('polkurier_sylius.doctor.bulk_request_time', BulkRequestTimeCheck::class)
         ->args([
-            param('polkurier_sylius.bulk.time_budget'),
-            param('polkurier_sylius.timeouts.total'),
-            CacheApiHostGuard::MAX_LOCK_WAIT_SECONDS,
+            '$timeBudgetSeconds' => param('polkurier_sylius.bulk.time_budget'),
+            '$totalTimeoutSeconds' => param('polkurier_sylius.timeouts.total'),
+            '$guardWaitSeconds' => CacheApiHostGuard::MAX_LOCK_WAIT_SECONDS,
         ]);
 
     $serviceIdOf = static function (string $parameter) use ($builder): string {
@@ -131,7 +147,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     foreach ($stores as $name => [$id, $label, $serviceId]) {
         $storeChecks[$name] = service('polkurier_sylius.doctor.' . $name);
         $services->set('polkurier_sylius.doctor.' . $name, StoreCheck::class)
-            ->args([$id, $label, service($serviceId), service(StoreClassifier::class)]);
+            ->args(['$id' => $id, '$label' => $label, '$store' => service($serviceId), '$classifier' => service(StoreClassifier::class)]);
     }
 
     $services->set(RunDiagnostics::class)
@@ -144,6 +160,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             'cod_mapping' => service('polkurier_sylius.doctor.cod_mapping'),
             'status_sync' => service('polkurier_sylius.doctor.status_sync'),
             'status_sync_backlog' => service('polkurier_sylius.doctor.status_sync_backlog'),
+            'auto_ship_backlog' => service('polkurier_sylius.doctor.auto_ship_backlog'),
+            'status_email_backlog' => service('polkurier_sylius.doctor.status_email_backlog'),
             'trusted_proxies' => service('polkurier_sylius.doctor.trusted_proxies'),
             'plugin_version' => service('polkurier_sylius.doctor.plugin_version'),
             'bulk_request_time' => service('polkurier_sylius.doctor.bulk_request_time'),

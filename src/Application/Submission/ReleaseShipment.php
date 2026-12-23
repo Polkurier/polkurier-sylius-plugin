@@ -6,6 +6,7 @@ namespace Polkurier\SyliusPlugin\Application\Submission;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -61,7 +62,7 @@ final class ReleaseShipment
         try {
             return $this->guardedRelease($shipmentId, $postedExternalOrderId, $acknowledged, $declared, $adminUserId, $correlationId);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $correlationId, $shipmentId);
         }
     }
 

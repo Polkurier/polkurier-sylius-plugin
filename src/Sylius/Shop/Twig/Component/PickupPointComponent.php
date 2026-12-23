@@ -6,10 +6,10 @@ namespace Polkurier\SyliusPlugin\Sylius\Shop\Twig\Component;
 
 use Polkurier\SyliusPlugin\Application\Port\SimulatedPickupPointCatalog;
 use Polkurier\SyliusPlugin\Domain\PickupPoint\PickupPoint;
+use Polkurier\SyliusPlugin\Sylius\PickupPoint\PointsMapAssets;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\CartPickupPointSelector;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PickupPointActionOutcome;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PickupPointRequirement;
-use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PointsMapAssets;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\ShipmentPointCheck;
 use Polkurier\SyliusPlugin\Sylius\Twig\Component\LiveSessionRelease;
 use Sylius\Component\Core\Model\OrderInterface;
@@ -58,7 +58,7 @@ final class PickupPointComponent
     public const CSRF_TOKEN_PREFIX = 'polkurier_pickup_point_';
 
     /** Browser event (bubbling from the block) asking the checkout script to open the map widget. */
-    public const MAP_EVENT = 'polkurier:pickup-point:map';
+    public const MAP_EVENT = PointsMapAssets::MAP_EVENT;
 
     /** Shipment of the customer's cart; checked against the cart on every request. */
     #[LiveProp]

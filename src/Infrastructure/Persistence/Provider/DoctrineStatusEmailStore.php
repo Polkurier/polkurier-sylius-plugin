@@ -8,6 +8,8 @@ use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
+use Polkurier\SyliusPlugin\Application\Port\Result\StatusEmailBacklog;
+use Polkurier\SyliusPlugin\Application\Port\StatusEmailBacklogReader;
 use Polkurier\SyliusPlugin\Application\Port\StatusEmailStore;
 use Polkurier\SyliusPlugin\Application\StatusEmail\DueStatusEmail;
 use Polkurier\SyliusPlugin\Application\StatusEmail\StatusEmailPolicy;
@@ -18,7 +20,7 @@ use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentInterface;
 
 /**
- * StatusEmailStore over `polkurier_shipment`, `sylius_shipment`, `sylius_order`, `sylius_channel`,
+ * StatusEmailStore and StatusEmailBacklogReader over `polkurier_shipment`, `sylius_shipment`, `sylius_order`, `sylius_channel`,
  * `polkurier_channel_shipping_defaults` and the log `polkurier_status_email` (ADR-0027).
  *
  * Infrastructure adapter on the DBAL connection, like the other plugin stores. due() and countDue() are one SELECT each:
@@ -31,7 +33,7 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentIn
  *
  * @internal
  */
-final class DoctrineStatusEmailStore implements StatusEmailStore
+final class DoctrineStatusEmailStore implements StatusEmailStore, StatusEmailBacklogReader
 {
     private const LOG = 'polkurier_status_email';
 
@@ -107,6 +109,46 @@ final class DoctrineStatusEmailStore implements StatusEmailStore
         );
 
         return is_numeric($count) ? (int) $count : 0;
+    }
+
+    public function measure(\DateTimeImmutable $now, int $overdueAfterSeconds, int $recentSeconds): StatusEmailBacklog
+    {
+        $overdueBefore = self::stored($now->modify(sprintf('-%d seconds', $overdueAfterSeconds)));
+        [$parameters, $types] = $this->dueParameters($now, null);
+        // The plain bound on status_changed_at follows from the GREATEST() of DUE_FROM, but only it can use the index.
+        $queue = $this->connection->fetchAssociative(
+            'SELECT COUNT(*) AS due, SUM(p.status_changed_at < CAST(:overdue_before AS DATETIME)) AS overdue, MIN(p.status_changed_at) AS oldest_change_at'
+            . self::DUE_FROM . ' AND p.status_changed_at >= CAST(:fresh AS DATETIME)',
+            $parameters + ['overdue_before' => $overdueBefore],
+            $types,
+        );
+        // An entry keeps its created_at when a failed send is retried, which can go on for FRESHNESS_SECONDS.
+        $log = $this->connection->fetchAssociative(
+            'SELECT SUM(l.state = :failed AND l.attempts >= :max AND l.finished_at >= CAST(:recent AS DATETIME)) AS given_up,'
+            . ' SUM(l.state = :sending AND l.created_at < CAST(:overdue_before AS DATETIME)) AS unsettled'
+            . ' FROM ' . self::LOG . ' l WHERE l.created_at >= CAST(:logged_after AS DATETIME)',
+            [
+                'failed' => StatusEmailState::Failed->value,
+                'max' => StatusEmailPolicy::MAX_ATTEMPTS,
+                'recent' => self::stored($now->modify(sprintf('-%d seconds', $recentSeconds))),
+                'sending' => StatusEmailState::Sending->value,
+                'overdue_before' => $overdueBefore,
+                'logged_after' => self::stored($now->modify(sprintf('-%d seconds', $recentSeconds + StatusEmailPolicy::FRESHNESS_SECONDS))),
+            ],
+            ['max' => ParameterType::INTEGER],
+        );
+        if (false === $queue || false === $log) {
+            throw new \UnexpectedValueException('A status e-mail backlog query returned no row.');
+        }
+
+        // SUM over no rows is NULL.
+        return new StatusEmailBacklog(
+            RowValue::integer($queue['due']),
+            RowValue::integerOrNull($queue['overdue']) ?? 0,
+            self::date($queue['oldest_change_at']),
+            RowValue::integerOrNull($log['given_up']) ?? 0,
+            RowValue::integerOrNull($log['unsettled']) ?? 0,
+        );
     }
 
     public function claim(DueStatusEmail $due, string $correlationId, \DateTimeImmutable $now): bool

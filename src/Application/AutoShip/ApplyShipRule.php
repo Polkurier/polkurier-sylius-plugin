@@ -9,6 +9,7 @@ use Polkurier\SyliusPlugin\Application\Port\AutoShipStore;
 use Polkurier\SyliusPlugin\Application\Port\Exception\ShipperUnusable;
 use Polkurier\SyliusPlugin\Application\Port\Result\DueAutoShip;
 use Polkurier\SyliusPlugin\Application\Port\SyliusShipmentShipper;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -22,13 +23,16 @@ use Symfony\Component\Lock\LockFactory;
  *    lock and the transaction of that action, the way SyncShipmentTracking runs;
  *  - __invoke(): the phase of `polkurier:shipments:sync-statuses` after the status pass, which covers bulk shipping,
  *    status changes seen by the cron and the retries; one run at a time (a non-blocking lock in the shared lock store),
- *    at most AutoShipPolicy::BATCH_LIMIT shipments, oldest event first, within AutoShipPolicy::TIME_LIMIT_SECONDS.
+ *    at most AutoShipPolicy::BATCH_LIMIT shipments, never attempted first, then least recently attempted, each oldest
+ *    event first, within AutoShipPolicy::TIME_LIMIT_SECONDS.
  *
  * For each shipment it takes the per-shipment operation lock without waiting (a busy shipment waits for a later run),
  * re-checks under the lock that the shipment is still due (AutoShipStore::dueFor) and asks the SyliusShipmentShipper to
  * apply `ship`. Sylius refusing the transition (shipped or cancelled meanwhile, by hand or otherwise) ends as Refused:
  * the plugin never overrides a person (invariant 3). The confirmation e-mail goes out only after a successful ship and
- * only when the channel asks for it (M3); its failure never undoes the ship. Never throws; the store and the shipper are
+ * only when the channel asks for it (M3); its failure never undoes the ship. An attempt that ends as Failed or Refused,
+ * or with an unusable shipper, is remembered (AutoShipStore::markAttempted), so that such shipments cannot block the
+ * newer ones; Busy, NotDue, Shipped and a dry run are not. Never throws; the store and the shipper are
  * the only collaborators that touch the database. Logs (channel `polkurier`) carry ids, the channel and the outcome; never
  * customer data.
  *
@@ -72,10 +76,14 @@ final class ApplyShipRule
             }
 
             [$outcome, $emailSent] = $this->shipLocked($shipmentId, $correlationId);
+            if (AutoShipOutcome::Refused === $outcome) {
+                $this->markAttempted($shipmentId, $correlationId);
+            }
 
             return new AutoShipReport($outcome, $correlationId, $emailSent);
         } catch (\Throwable $exception) {
             $this->logFailure($shipmentId, $correlationId, $exception);
+            $this->markAttempted($shipmentId, $correlationId);
 
             return new AutoShipReport(AutoShipOutcome::Failed, $correlationId);
         }
@@ -103,17 +111,27 @@ final class ApplyShipRule
             }
         }
 
-        $lock = $this->lockFactory->createLock(self::LOCK_NAME, AutoShipPolicy::TIME_LIMIT_SECONDS + self::LOCK_MARGIN_SECONDS);
-        if (!$lock->acquire(false)) {
-            $this->logger->info('Polkurier automatic ship run skipped: another run is in progress.', ['correlation_id' => $correlationId]);
+        $lock = $this->lockFactory->createLock(self::LOCK_NAME, AutoShipPolicy::TIME_LIMIT_SECONDS + self::LOCK_MARGIN_SECONDS, autoRelease: false);
 
-            return new AutoShipRunReport(AutoShipStop::AlreadyRunning, $correlationId);
+        try {
+            if (!$lock->acquire(false)) {
+                $this->logger->info('Polkurier automatic ship run skipped: another run is in progress.', ['correlation_id' => $correlationId]);
+
+                return new AutoShipRunReport(AutoShipStop::AlreadyRunning, $correlationId);
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->critical('Polkurier automatic ship run stopped: the lock store is unavailable.', [
+                'correlation_id' => $correlationId,
+                'exception_class' => get_debug_type($exception),
+            ]);
+
+            return new AutoShipRunReport(AutoShipStop::StoreFailure, $correlationId);
         }
 
         try {
             return $this->run($correlationId, $channelCode);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $correlationId);
         }
     }
 
@@ -143,6 +161,7 @@ final class ApplyShipRule
             } catch (ShipperUnusable $exception) {
                 ++$failed;
                 $this->logFailure($entry->shipmentId, $correlationId, $exception);
+                $this->markAttempted($entry->shipmentId, $correlationId);
                 $stop = AutoShipStop::ShipperUnusable;
 
                 break;
@@ -150,6 +169,10 @@ final class ApplyShipRule
                 $outcome = AutoShipOutcome::Failed;
                 $emailFailedNow = false;
                 $this->logFailure($entry->shipmentId, $correlationId, $exception);
+            }
+
+            if (AutoShipOutcome::Failed === $outcome || AutoShipOutcome::Refused === $outcome) {
+                $this->markAttempted($entry->shipmentId, $correlationId);
             }
 
             ++$handled;
@@ -209,7 +232,7 @@ final class ApplyShipRule
                 return [AutoShipOutcome::Refused, false, false];
             }
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $correlationId, $shipmentId);
         }
 
         $this->log(AutoShipOutcome::Shipped, $shipmentId, $correlationId, $entry);
@@ -229,6 +252,20 @@ final class ApplyShipRule
             ]);
 
             return [AutoShipOutcome::Shipped, false, true];
+        }
+    }
+
+    /** The marker only orders later runs, so a failed write is logged and never changes this attempt's result. */
+    private function markAttempted(int $shipmentId, string $correlationId): void
+    {
+        try {
+            $this->store->markAttempted($shipmentId, $this->clock->now());
+        } catch (\Throwable $exception) {
+            $this->logger->warning('Polkurier automatic ship: the attempt could not be remembered.', [
+                'correlation_id' => $correlationId,
+                'shipment_id' => $shipmentId,
+                'exception_class' => get_debug_type($exception),
+            ]);
         }
     }
 

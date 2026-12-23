@@ -52,36 +52,193 @@ Gdy nowa wersja nie działa w sklepie, wróć do poprzedniej w tej kolejności. 
 **nowej** wersji, więc migracje cofa się przed zmianą pakietu.
 
 1. Wyłącz crony z `polkurier:shipments:sync-statuses` i `polkurier:retention:purge` oraz ewentualne zadanie Schedulera.
-   Zrób kopię bazy (niezależnie od kopii sprzed aktualizacji, bo od niej mogły powstać nowe Zlecenia).
-2. Ustal migracje pluginu dodane przez nową wersję: `bin/console doctrine:migrations:status` i
-   `doctrine:migrations:list` (przestrzeń nazw `Polkurier\SyliusPlugin\Migrations`); nowe są te, których nie było
-   w poprzedniej wersji (`CHANGELOG.md` i sekcja „Zmiany niekompatybilne” wymieniają je przy wydaniu).
-3. Zdecyduj o każdej z nich:
-   - migracje wyłącznie dodające kolumnę z wartością domyślną są zgodne ze starszym kodem i mogą zostać — należą do
-     nich kolumny `version` blokady optymistycznej (`Version20261127120000` i `Version20261208140000`): starszy kod
-     ich nie czyta, a nowe wiersze dostają `DEFAULT 1`; podobnie kolumna `carrier_logos_enabled`
-     (`Version20261209020000`, `DEFAULT 0`);
-   - pozostałe cofnij, od najnowszej do najstarszej:
+2. Ustal migracje pluginu dodane po wersji, do której wracasz: to wiersze tabeli w kroku 5 z wydaniem nowszym od niej
+   i wykonane w Twojej bazie (`bin/console doctrine:migrations:list`, przestrzeń nazw
+   `Polkurier\SyliusPlugin\Migrations`).
+3. Dopóki sklep i panel działają na nowej wersji, wykonaj czynności, które wymagają panelu:
+   - z wierszy „zostaje z uwagą” — opisane w kolumnie „Dlaczego”;
+   - przy powrocie do wersji starszej niż `0.5.0` — anuluj lub rozlicz Zlecenia odłączone przez **Nadaj dodatkową
+     paczkę**; starszy kod ich nie obsługuje (niżej „Wersja `0.5.0`”, pkt 8, „Powrót do starszej wersji”).
+4. Włącz przerwę techniczną sklepu i panelu (odpowiedź 503) na serwerze WWW, load balancerze albo platformie
+   hostingowej i zatrzymaj workery Messengera. Od cofnięcia pierwszej migracji do zainstalowania starszego pakietu kod nie
+   pasuje do schematu bazy i strony kończyłyby się błędem 500. Sylius i Symfony nie mają własnego trybu przerwy; rozwiązanie
+   wewnątrz aplikacji nie zadziała, gdy jej kontener się nie buduje. Potem zrób kopię bazy (niezależnie od kopii sprzed
+   aktualizacji, bo od niej mogły powstać nowe Zlecenia).
+5. Zastosuj decyzję z tabeli:
+   - **zostaje** — starszy kod działa z tą zmianą schematu, nic nie rób; przy ponownej aktualizacji dane i ustawienia
+     wrócą do użycia;
+   - **zostaje z uwagą** — jak wyżej, ale czynność z kolumny „Dlaczego” musi być już wykonana (krok 3; polecenie SQL
+     wykonaj teraz);
+   - **cofnij** — starszy kod nie utrzymuje tych danych i po ponownej aktualizacji byłyby nieprawdziwe. Cofaj od
+     najnowszej do najstarszej:
 
      ```bash
      bin/console doctrine:migrations:execute --down 'Polkurier\SyliusPlugin\Migrations\VersionRRRRMMDDGGMMSS'
      ```
 
-     Cofnięcie migracji usuwającej tabelę lub kolumnę z danymi przerywa się z nazwą tabeli; po kopii bazy uruchom je
-     ze zmienną `POLKURIER_ALLOW_DESTRUCTIVE_DOWN=1` (tylko wartość `1`). Dane z tych kolumn i tabel zostaną utracone.
-4. Zainstaluj poprzednią wersję pakietu (dokładny numer, np. `composer require polkurier/sylius-plugin:0.2.0`),
-   a potem wykonaj stałe kroki 2–5 z tego pliku (bez migracji): `assets:install`, `cache:clear`, ewentualna
-   przebudowa frontendu, `lint:container` i `polkurier:diagnose`.
-5. Włącz crony z powrotem. Zlecenia utworzone w Polkurier w czasie działania nowej wersji zostają w Polkurier;
-   ich powiązania z zamówieniami są w bazie, dopóki nie cofniesz migracji, która je dodała.
+     Większość metod `down()`, które usuwają tabelę lub kolumnę, przerywa się z nazwą tabeli, gdy tabela ma **jakikolwiek
+     wiersz** (nie tylko gdy usuwana kolumna ma dane). Po kopii bazy uruchom taką migrację ze zmienną
+     `POLKURIER_ALLOW_DESTRUCTIVE_DOWN=1` (tylko wartość `1`). Dane z usuwanych kolumn i tabel zostaną utracone. Wyjątki
+     bez tej osłony usuwają tylko dane techniczne: `Version20261127120000`, `Version20261208140000`,
+     `Version20261212120000` i `Version20261222180000`.
 
-Prostszą drogą przy dopuszczalnym przestoju jest przywrócenie kopii bazy sprzed aktualizacji razem z poprzednią
-wersją pakietu — kosztem utraty zmian zapisanych od aktualizacji (w tym powiązań nowych Zleceń, które trzeba wtedy
-sprawdzić w panelu Polkurier).
+   <!-- polkurier-rollback-table:start -->
+   | Wydanie | Migracja | Decyzja | Dlaczego |
+   |---|---|---|---|
+   | 0.3.0 | `Version20261127120000` | zostaje | Kolumna `version` blokady optymistycznej: starszy kod jej nie czyta, nowe wiersze dostają `DEFAULT 1`. |
+   | 0.3.0 | `Version20261208140000` | zostaje | Jak wyżej, dla pozostałych zasobów panelu. |
+   | 0.4.0 | `Version20261209020000` | zostaje | `carrier_logos_enabled`, `DEFAULT 0`. |
+   | 0.5.0 | `Version20261212120000` | cofnij | Znacznik weryfikacji rachunku pobrań. Starszy kod nie kasuje go przy zmianie numeru, więc po ponownej aktualizacji nowy numer wyglądałby na zweryfikowany. Po cofnięciu zweryfikuj rachunki ponownie. |
+   | 0.5.0 | `Version20261212150000` | zostaje | `customer_tracking_enabled`, `DEFAULT 0`. |
+   | 0.5.0 | `Version20261213090000` | zostaje z uwagą | Przed wycofaniem odznacz w ustawieniach wysyłki każdego kanału statusy e-maili do klientów. Inaczej po ponownej aktualizacji wysyłka ruszy sama, także dla zmian statusu z ostatnich 48 godzin. |
+   | 0.5.0 | `Version20261213120000` | zostaje z uwagą | `polkurier_shipment.refusal_text` może zawierać część adresu odbiorcy, a starszy kod nie czyści go przy retencji. Przed zmianą pakietu wykonaj `UPDATE polkurier_shipment SET refusal_text = NULL`. |
+   | 1.1.0 | `Version20261215140000` | zostaje z uwagą | Przed wycofaniem ustaw w każdym kanale regułę automatycznego „Wyślij” na „nigdy”. Inaczej po ponownej aktualizacji ruszy sama, także dla zdarzeń z ostatnich 7 dni. |
+   | 1.1.0 | `Version20261216090000` | cofnij | `sent_point`, czyli punkt pokazywany klientowi. Starszy kod nie zmienia go przy ponownym nadaniu, więc po ponownej aktualizacji klient mógłby zobaczyć poprzedni punkt. |
+   | 1.1.0 | `Version20261216090100` | cofnij | Wypełnia `sent_point`. Sama niczego nie usuwa, ale cofnij ją przed `Version20261216090000`, żeby przy ponownej aktualizacji wykonała się jeszcze raz. |
+   | 1.2.0 | `Version20261222180000` | zostaje | `auto_ship_attempted_at` dopuszcza `NULL` i ustala tylko kolejność prób; indeks nie zmienia danych. |
+   <!-- polkurier-rollback-table:end -->
+
+   Tabela wynika z analizy schematu i kodu poszczególnych wydań; starszych wersji nie uruchamiano na nowszym schemacie.
+   Najpierw sprawdź wycofanie na kopii sklepu. Tabela obejmuje powrót do `0.2.0` lub nowszej.
+6. Przed zmianą pakietu usuń ze sklepu to, czego starsza wersja nie zna. Inaczej kontener się nie zbuduje, a skrypty
+   Composera (`cache:clear`) zakończą się błędem:
+   - klucze `polkurier_sylius.*` z wydań nowszych niż wersja docelowa:
+
+     <!-- polkurier-rollback-config:start -->
+     | Wydanie | Klucz |
+     |---|---|
+     | 0.5.0 | `bulk.max_shipments` |
+     | 0.5.0 | `bulk.time_budget` |
+     | 0.5.0 | `update_check.enabled` |
+     | 0.6.0 | `bulk.label_group_size` |
+     | 1.2.0 | `admin_points_map.enabled` |
+     <!-- polkurier-rollback-config:end -->
+
+     Gdy usuwasz wszystkie klucze sekcji (np. `admin_points_map`), usuń też jej nagłówek;
+   - własny kod, definicje usług i szablony, które używają klas, usług lub funkcji Twig dodanych po wersji docelowej
+     (np. mutator siatki z `OrderListShipmentFilterMutator::FILTER`).
+7. Zainstaluj poprzednią wersję pakietu (dokładny numer, np. `composer require polkurier/sylius-plugin:0.2.0`),
+   a potem wykonaj stałe kroki 2–5 z tego pliku (bez migracji): `assets:install`, `cache:clear`, ewentualna
+   przebudowa frontendu, `lint:container` i `polkurier:diagnose`. `lint:container` musi przejść, zanim wyłączysz przerwę.
+8. Wyłącz przerwę techniczną, uruchom workery, sprawdź stronę zamówienia na koncie klienta i szkic Zlecenia w panelu,
+   a potem włącz crony. Zlecenia utworzone w Polkurier w czasie działania nowej wersji zostają w Polkurier; ich
+   powiązania z zamówieniami są w bazie, dopóki nie cofniesz migracji, która je dodała.
+
+Prostszą drogą jest przywrócenie, także w czasie przerwy technicznej, kopii bazy sprzed aktualizacji razem z poprzednią
+wersją pakietu (kroki 1, 4 i 6–8) — kosztem utraty zmian zapisanych od aktualizacji (w tym powiązań nowych Zleceń, które
+trzeba wtedy sprawdzić w panelu Polkurier).
 
 ## Zmiany niekompatybilne
 
 Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANGELOG.md` z odnośnikiem.
+
+### Wersja `1.2.0`
+
+1. **Mapa punktów w szkicu Zlecenia (nowa funkcja, domyślnie wyłączona, ADR-0012).** Po włączeniu
+   (`polkurier_sylius.admin_points_map.enabled: true`) przy usłudze punktowej karta punktu odbiorcy ma przycisk
+   **Wybierz na mapie** (na transporcie `mock` — listę punktów symulowanych). Bez włączenia zostaje samo wpisanie
+   identyfikatora punktu. Zmiany do sprawdzenia:
+   - **Bezpieczeństwo i CSP panelu:** włączona mapa ładuje po kliknięciu skrypt widżetu z hosta map Polkurier (bez SRI)
+     do sesji administratora; dlatego jest domyślnie wyłączona (README, „Strony panelu”). Strona szkicu ładuje wtedy
+     statyczny `bundles/polkuriersyliusplugin/checkout-pickup-point.js` z domeny sklepu, a po kliknięciu mapy
+     obowiązuje na niej ta sama tabela CSP co w checkoutcie.
+   - **Nadpisane szablony** `admin/shipment_draft/_recipient_point_card.html.twig`,
+     `admin/shipment_draft/component/recipient_point.html.twig` i `admin/shipment_draft/show.html.twig` (blok
+     `javascripts`) trzeba porównać z nowymi wersjami.
+   - **Klasy wewnętrzne** (`@internal`): `PointsMapAssets` przeniesiona do `Polkurier\SyliusPlugin\Sylius\PickupPoint`
+     (identyfikator usługi bez zmian), konstruktor `ShipmentDraftRecipientPointComponent` ma cztery nowe argumenty,
+     `MapTokens` przyjmuje `null` jako limiter klienta i budżet API.
+2. **Wiersze paczek w szkicu bez przeładowania strony (ADR-0014 „Realizacja W7e”).** **Dodaj paczkę** i **Usuń**
+   działają przez komponent Live `polkurier_sylius_admin:shipment_draft:parcels`; bez JavaScriptu formularz działa jak
+   dotąd. Własny szablon `admin/shipment_draft/_parcels.html.twig` trzeba zaktualizować: wiersze renderuje teraz komponent,
+   a ich znaczniki są w `admin/shipment_draft/component/parcels.html.twig`. Nowy plik `public/admin-shipment-draft.js`
+   wymaga stałego kroku `assets:install`.
+3. **Nazwane argumenty usług (REF-06).** Skalarne argumenty konstruktorów usług pluginu są deklarowane po nazwie
+   (`'$nazwa'`). Własny compiler pass, który wywołuje `replaceArgument(<indeks>, …)` na takim argumencie przed
+   rozwiązaniem nazw przez Symfony, musi przejść na `replaceArgument('$nazwa', …)`.
+4. **Poprawki bezpieczeństwa zależności.** Komunikaty `composer audit` z 16–21 grudnia 2026 dotyczą m.in. `twig/twig`
+   (< 3.32.1), `guzzlehttp/guzzle` (< 7.19.1), `sylius/sylius` (< 2.3.5) i `sylius/grid-bundle` (< 1.16.3). Plugin ich
+   nie wymusza (nie korzysta z dotkniętych funkcji), ale zaktualizuj je w sklepie: `composer audit`, potem
+   `composer update <pakiet> --with-dependencies`.
+5. **Mapa punktu nadania na stronie nadawcy (nowa funkcja, domyślnie wyłączona, ADR-0037).** Strona edycji nadawcy ma
+   kartę **Punkt nadania** (komponent Live `polkurier_sylius_admin:sender:point`) ze statusem i formularzem
+   **Potwierdź punkt**; wybór sieci i przycisk **Wybierz na mapie** pojawiają się po włączeniu tego samego przełącznika
+   co w szkicu (`polkurier_sylius.admin_points_map.enabled: true`), a wybrany na mapie punkt jest od razu sprawdzany
+   i zapisany z potwierdzeniem. Zmiany do sprawdzenia:
+   - **Bezpieczeństwo i CSP panelu:** tylko przy włączonej mapie strona edycji nadawcy ładuje
+     `bundles/polkuriersyliusplugin/checkout-pickup-point.js`, a po kliknięciu — skrypt hosta map (README, „Strony panelu”).
+   - **Nadpisany szablon** `admin/sender/form.html.twig`: status punktu i formularz **Potwierdź punkt** przeniesiono do
+     `admin/sender/component/point.html.twig`. Usuń je z własnej kopii, inaczej karta pojawi się dwa razy.
+   - **InPost International:** punkt nadania tej usługi pochodzi teraz z sieci InPost (paczkomaty krajowe,
+     `INPOST_PACZKOMAT`), a sieci `INPOST_INTERNATIONAL` nie ma już na liście sieci nadania (jej punkty nie przyjmują
+     nadań). Nadawca zapisany z tą siecią: przy edycji formularz zgłosi błąd sieci, a punkt nie trafi do Zlecenia —
+     wybierz sieć InPost i punkt ponownie.
+   - **Potwierdzenie punktu** (także przyciskiem **Potwierdź punkt**) przechodzi tylko dla punktu, w którym da się nadać
+     paczkę (flaga `send`). Punkty potwierdzone wcześniej zostają potwierdzone do zmiany lub ponownego potwierdzenia.
+   - **Klasy wewnętrzne** (`@internal`): `RecipientPointMapOpening` i `RecipientPointMapOutcome` przeniesione do
+     `Polkurier\SyliusPlugin\Application\PickupPoint` jako `PointsMapOpening` i `PointsMapOutcome`; konstruktor
+     `OpenRecipientPointMap` przyjmuje `OpenAdminPointsMap`. `PickupPointLookupResult` (`@experimental`) ma nowe pole
+     `acceptsParcels`; `found()` przyjmuje je jako opcjonalny trzeci argument (domyślnie `true`), więc własne adaptery
+     działają bez zmian. `SenderRepositoryInterface` ma nową metodę `storeConfirmedPoint()` — własna implementacja
+     repozytorium nadawców musi ją dodać.
+6. **Filtr „Polkurier” na liście zamówień (nowa funkcja, widoczna od razu, ADR-0038).** Lista zamówień i lista
+   zamówień klienta w panelu mają filtr **Polkurier** (`criteria[polkurier]`: `to_send`, `created`, `delivered`,
+   `attention`, `none`). Zmiany do sprawdzenia:
+   - **Usunięcie filtra:** mutator siatki z ujemnym priorytetem (README, „Filtr „Polkurier” na liście zamówień”).
+     Przepis na usunięcie szybkiej akcji ma teraz `priority: -10` — bez niego kolejność względem mutatora wtyczki nie
+     jest zagwarantowana.
+   - **Ikona ciężarówki:** pokazuje stan efektywny — wysyłanie lub anulowanie zawieszone dłużej niż 2 minuty jest
+     pomarańczowe (wynik niepewny), a utworzone Zlecenie ze statusem „anulowane” przez Polkurier — czerwone, z problemem
+     z doręczeniem lub zwrotem — pomarańczowe.
+   - **Klasy wewnętrzne** (`@internal`): `OrderShipmentState` ma nowe opcjonalne pola na końcu konstruktora,
+     `OrderListTarget::of()` przyjmuje opcjonalny czas, konstruktor `OrderListActionRuntime` wymaga zegara
+     (`Psr\Clock\ClockInterface`). Port `OrderShipmentStatesReader` (`@experimental`) bez zmian sygnatury; własny
+     czytnik może wypełnić nowe pola.
+   - Bez migracji i bez wywołań API.
+7. **Kod wyjścia `3` także po przerwanej fazie `polkurier:shipments:sync-statuses`** (ADR-0016, ADR-0034, ADR-0027).
+   Dotąd fazy reguł stanów zamówienia i e-maili o statusie nie zmieniały kodu wyjścia. Teraz polecenie kończy się `3`
+   także wtedy, gdy faza reguł przerwała się (nieodczytana lista przesyłek, zamknięty menedżer encji, 3 porażki z rzędu)
+   albo faza e-maili (błąd dziennika wysyłek, 3 porażki z rzędu). Pojedyncze porażki zostają przy `0`; `1` i `2` bez
+   zmian. Zmiany do sprawdzenia:
+   - **Monitoring:** alert na niezerowy kod może odezwać się przy awariach, które dotąd były tylko w logu. Trwale
+     nieudane przesyłki, które przerywają fazę reguł, dają `3` w każdym przebiegu nawet przez 7 dni, aż oznaczysz je jako
+     wysłane ręcznie albo naprawisz listener sklepu.
+   - **Symfony Scheduler:** `RunCommandMessage` domyślnie rzuca `RunCommandFailedException` przy niezerowym kodzie. Jeśli
+     niepełny przebieg nie ma kończyć się błędem wiadomości, użyj `throwOnFailure: false`.
+8. **Kolejka oznaczania przesyłek jako wysłanych** (ADR-0034). Nowa migracja `Version20261222180000`: kolumna
+   `polkurier_shipment.auto_ship_attempted_at` (dopuszcza `NULL`) i indeks na `polkurier_shipment.resolved_at` — uruchom
+   `php bin/console doctrine:migrations:migrate`. Bez nowej konfiguracji. Przesyłka, której nie udało się oznaczyć albo
+   której Sylius odmówił, trafia na koniec kolejki i nie blokuje pozostałych; nadal jest ponawiana w 7-dniowym oknie.
+   Zmiany do sprawdzenia:
+   - **Port `AutoShipStore`** (`@experimental`) ma nową metodę `markAttempted()` — własna implementacja musi ją dodać.
+   - **Blokady w bazie:** automatyczne „Wyślij” blokuje wiersz przesyłki Sylius, a potem zamówienia, i czyta oba pod
+     blokadą; listener sklepu na `ship` działa w tej samej transakcji.
+9. **SDK Polkurier `~2.2.0` (ADR-0005, aneks 2026-12-23).** Plugin wymaga teraz `polkurier/polkurier-sdk` w wersji 2.2.x,
+   czyli tej, na której jest testowany (dotąd `^2.0.1`). Jeśli sklep ma w `composer.lock` starszą wersję SDK, samo
+   `composer update polkurier/sylius-plugin` zakończy się konfliktem — zaktualizuj oba pakiety naraz:
+
+   ```bash
+   composer update polkurier/sylius-plugin polkurier/polkurier-sdk
+   ```
+
+   Własny kod sklepu, który korzysta z SDK bezpośrednio, musi działać z wersją 2.2.x.
+10. **Nowe kontrole `auto_ship.backlog` i `status_email.backlog` (ADR-0018, aneks 2026-12-23).** `polkurier:diagnose`
+    i „Stan integracji” ostrzegają, gdy przesyłka czeka na automatyczne oznaczenie jako wysłana albo e-mail o statusie na
+    wysłanie dłużej niż 3 godziny, oraz gdy w ciągu 24 godzin przepadły co najmniej 3 e-maile. Bez migracji i konfiguracji.
+    - Monitoring z `--fail-on-warning` dostaje wtedy kod `1`. Dotyczy to też sklepu, który celowo blokuje „Wyślij” (np. do
+      opłacenia zamówienia): przesyłka ostrzega do oznaczenia, najdłużej 7 dni od zdarzenia.
+    - Liczby pochodzą z nowych portów `AutoShipBacklogReader` i `StatusEmailBacklogReader` (`@experimental`), aliasów usług
+      `polkurier_sylius.auto_ship_store` i `polkurier_sylius.status_email_store`. Sklep, który podmienia którąś z tych
+      usług własną klasą, musi zaimplementować w niej nowy port albo wskazać alias na inną usługę.
+11. **Nieodczytane przebiegi synchronizacji i błąd listy Zleceń (ADR-0018 i ADR-0030, aneksy 2026-12-23).**
+    - `status_sync.cron` jest błędem (kod `1` także bez `--fail-on-warning`), gdy nie da się odczytać zapisanych
+      przebiegów; dotąd dostawał ostrzeżenie o braku crona.
+    - `polkurier:shipments:sync-statuses` kończy się kodem `1` i zapisuje przebieg, gdy nie da się odczytać listy Zleceń
+      do sprawdzenia; dotąd polecenie przerywał wyjątek.
+    - Nadpisany szablon `templates/admin/integration_health/show.html.twig` powinien obsłużyć `health.unreadable`
+      i `report.recentRunsAvailable`, a `templates/admin/shipment_submission/show.html.twig` pominąć wiersz ostatniego
+      przebiegu przy `sync_health.unreadable`; bez tego pokazują stan jak dotąd.
+    - Konstruktory klas `@internal` `StatusSyncHealth` i `IntegrationHealthReport` mają nowy parametr.
 
 ### Wersja `1.1.0`
 
@@ -301,7 +458,7 @@ ograniczenie poleceniem `composer require polkurier/sylius-plugin:^0.6`, a potem
 
 12. **Powód odmowy `create_order` (ADR-0029).** Nowa migracja `Version20261213120000` dodaje dwie kolumny
     dopuszczające `NULL`: `polkurier_shipment_attempt.refusal_reason` i `polkurier_shipment.refusal_text`. Bez
-    wypełniania wstecz; `down()` odmawia, gdy kolumny mają dane. Zmiany do sprawdzenia:
+    wypełniania wstecz; `down()` odmawia, gdy któraś z tych tabel ma wiersze. Zmiany do sprawdzenia:
     - Odmowa „Kod pocztowy … nie występuje w bazie kodów” i „Miejscowość … jest nieprawidłowa dla kodu pocztowego …”
       wraca do szkicu z powodem i wskazaniem pola, zamiast stanu „Wynik nieznany”. Pozostałe odmowy bez kodu nadal
       wymagają uzgodnienia, ale strona przesyłki pokazuje oczyszczony tekst odpowiedzi Polkurier.

@@ -10,8 +10,9 @@ namespace Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider;
  *
  * Infrastructure helper of the submission store facade: DoctrineShipmentSubmissionStore, ShipmentAttemptWriter,
  * DoctrineShipmentStatusStore, DoctrineShipmentLabelStore and DoctrineBankAccountVerificationStore share it, so the
- * tolerant reads (an unreadable text or date is empty or null) and the stored date format cannot drift apart. The
- * coercion helpers of the other Doctrine* classes have their own semantics and deliberately do not use it.
+ * tolerant reads (an unreadable text or date is empty or null) and the stored date format cannot drift apart. The backlog
+ * counters of DoctrineAutoShipStore and DoctrineStatusEmailStore use its integers. The coercion helpers of the other
+ * Doctrine* classes have their own semantics and deliberately do not use it.
  *
  * @internal
  */

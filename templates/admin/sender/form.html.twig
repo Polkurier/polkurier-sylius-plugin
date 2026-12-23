@@ -1,4 +1,5 @@
-{# Sender address form rendered by the live component "polkurier_sylius_admin:sender:form" (slice P3). Nothing is saved before the form is submitted. #}
+{# Sender address form rendered by the live component "polkurier_sylius_admin:sender:form" (slice P3). Nothing is saved before the form is submitted.
+   The drop-off point card (status, "Confirm point", map) is the separate live component "polkurier_sylius_admin:sender:point" (ADR-0037). #}
 {% form_theme form '@SyliusAdmin/shared/form_theme.html.twig' %}
 
 <div class="container-xl" {{ attributes }}>
@@ -45,36 +46,4 @@
         </div>
     </div>
     {{ form_end(form, {render_rest: true}) }}
-
-    {# Point confirmation: a separate POST form OUTSIDE the resource form above (forms must not nest). It acts on the saved sender. #}
-    {% set sender = form.vars.data %}
-    {% if sender.id is not null %}
-        <div class="card mt-3" data-sender-point>
-            <div class="card-header">
-                <h3 class="card-title">{{ 'polkurier_sylius.ui.sender_point.title'|trans }}</h3>
-            </div>
-            <div class="card-body">
-                {% if sender.pointId is null %}
-                    <p class="text-secondary mb-0" data-sender-point-status="none">{{ 'polkurier_sylius.ui.sender_point.none'|trans }}</p>
-                {% else %}
-                    {% if sender.pointConfirmed %}
-                        <p class="mb-3" data-sender-point-status="confirmed">
-                            <span class="badge bg-green-lt">{{ 'polkurier_sylius.ui.sender_point.confirmed'|trans }}</span>
-                            {{ 'polkurier_sylius.ui.sender_point.confirmed_detail'|trans({'%label%': sender.pointLabel, '%date%': sender.pointConfirmedAt|date('Y-m-d H:i'), '%scope%': ('polkurier_sylius.ui.sender_point.scope.' ~ (sender.pointConfirmedScope ?? 'unknown')|replace({':': '_'}))|trans}) }}
-                        </p>
-                    {% else %}
-                        <p class="mb-3" data-sender-point-status="unconfirmed">
-                            <span class="badge bg-orange-lt">{{ 'polkurier_sylius.ui.sender_point.unconfirmed'|trans }}</span>
-                            {{ 'polkurier_sylius.ui.sender_point.unconfirmed_help'|trans }}
-                        </p>
-                    {% endif %}
-                    <form method="post" action="{{ path('polkurier_sylius_admin_sender_confirm_point', {id: sender.id}) }}">
-                        <input type="hidden" name="_csrf_token" value="{{ csrf_token(constant('Polkurier\\SyliusPlugin\\Sylius\\Admin\\Security\\CsrfTokenIds::CONFIRM_SENDER_POINT_PREFIX') ~ sender.id) }}">
-                        <button type="submit" class="btn" data-confirm-sender-point>{{ 'polkurier_sylius.ui.sender_point.confirm'|trans }}</button>
-                        <span class="form-hint ms-2">{{ 'polkurier_sylius.ui.sender_point.confirm_help'|trans }}</span>
-                    </form>
-                {% endif %}
-            </div>
-        </div>
-    {% endif %}
 </div>

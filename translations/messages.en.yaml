@@ -182,9 +182,12 @@ polkurier_sylius:
                 stale: 'no recent run'
                 disabled: 'turned off'
                 never: 'no run recorded yet'
+                unreadable: 'could not be read'
+                unknown_run: 'unknown'
             runs:
                 title: 'Last status sync runs'
                 empty: 'No status sync run has been recorded yet. Make sure the cron runs the polkurier:shipments:sync-statuses command.'
+                unavailable: 'The status sync runs could not be read. Check the application log.'
                 started: 'Started'
                 finished: 'Finished'
                 transport: 'Transport'
@@ -201,7 +204,7 @@ polkurier_sylius:
                     disabled: 'turned off in the configuration'
                     already_running: 'another run was in progress'
                     time_limit: 'stopped at the time limit'
-                    store_failure: 'stopped: a result could not be stored'
+                    store_failure: 'stopped: data could not be read or stored'
             guard:
                 title: 'Rate-limit protection of API hosts'
                 inactive: 'Inactive on the "mock" transport: there is no host protection to inspect.'
@@ -239,6 +242,8 @@ polkurier_sylius:
                     encryption_key: 'Token encryption key'
                     status_sync: 'Automatic status sync (cron)'
                     status_sync_backlog: 'Status sync backlog'
+                    auto_ship_backlog: 'Automatic marking as shipped'
+                    status_email_backlog: 'Status e-mails to customers'
                     store_lock: 'Lock store'
                     store_rate_limit_cache: 'Rate-limit cache'
                     store_checkout_cache: 'Checkout cache'
@@ -428,6 +433,13 @@ polkurier_sylius:
             additional: '+%count% more'
             shipment: 'Shipment #%id%'
             simulated: 'simulation'
+            filter:
+                label: 'Polkurier'
+                to_send: 'To send'
+                created: 'Order created'
+                delivered: 'Delivered'
+                attention: 'Needs attention'
+                none: 'No Polkurier order'
         operation_log:
             started_at: 'Started'
             finished_at: 'Finished'
@@ -705,6 +717,10 @@ polkurier_sylius:
                 point_id_help: 'The point is checked with Polkurier in the network of this shipment''s service.'
                 save: 'Check and save point'
                 restore: 'Restore customer point'
+                choose_on_map: 'Choose on the map'
+                map_failed: 'The points map could not be loaded. Enter the point id or try again.'
+                simulated: 'simulation'
+                simulated_help: 'Test transport (mock): choose one of the simulated points instead of the map.'
             cover_address:
                 title: 'Label address'
                 address: 'Address on the label'
@@ -1010,7 +1026,7 @@ polkurier_sylius:
                     stale: 'No automatic status check has finished for over 3 hours. Make sure the cron runs the %command% command.'
                     stop:
                         time_limit: 'stopped at the time limit'
-                        store_failure: 'stopped: a result could not be stored'
+                        store_failure: 'stopped: data could not be read or stored'
                 refresh:
                     submit: 'Refresh status'
                     wait: 'The next refresh will be possible in %seconds% s.'
@@ -1124,6 +1140,12 @@ polkurier_sylius:
             unconfirmed_help: 'Confirm the point so that shipments using services with a sender point are sent without a warning. Saving a changed point or network resets the confirmation.'
             confirm: 'Confirm point'
             confirm_help: 'Checks the saved point with Polkurier. Save the form first if you changed the point. A confirmation counts only in the transport and environment it was made in.'
+            network: 'Drop-off network on the map'
+            choose_on_map: 'Choose on the map'
+            map_failed: 'The points map could not be loaded. Type the point ID in the form above and confirm the point.'
+            saves_at_once: 'The chosen point is checked with Polkurier at once and saved with its network and confirmation; the page reloads, and unsaved changes in the form above are lost.'
+            simulated: 'Simulated'
+            simulated_help: 'Mock transport: a list of simulated points of this network instead of the map.'
             scope:
                 mock_sandbox: 'mock simulation, sandbox'
                 mock_production: 'mock simulation, production'

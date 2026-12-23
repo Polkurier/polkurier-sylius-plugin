@@ -49,17 +49,17 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->args([
             service('polkurier_sylius.entity_manager'),
             service(BulkSelectionReader::class),
-            param('sylius.model.order.class'),
-            param('sylius.model.shipment.class'),
-            param('polkurier_sylius.bulk.max_shipments'),
+            '$orderClass' => param('sylius.model.order.class'),
+            '$shipmentClass' => param('sylius.model.shipment.class'),
+            '$maxShipments' => param('polkurier_sylius.bulk.max_shipments'),
         ]);
 
     $services->set(BulkLabelGroups::class)
         ->args([
             service(ApiProfileProvider::class),
-            $builder->getParameter('polkurier_sylius.simulated'),
-            param('polkurier_sylius.bulk.max_shipments'),
-            param('polkurier_sylius.bulk.label_group_size'),
+            '$simulated' => $builder->getParameter('polkurier_sylius.simulated'),
+            '$maxShipments' => param('polkurier_sylius.bulk.max_shipments'),
+            '$groupSize' => param('polkurier_sylius.bulk.label_group_size'),
         ]);
 
     $services->set(BulkReviewBuilder::class)
@@ -67,8 +67,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(ShipmentDraftProvider::class),
             service(ApiProfileProvider::class),
             service(BulkLabelGroups::class),
-            param('polkurier_sylius.transport'),
-            param('polkurier_sylius.order_submission.enabled'),
+            '$transport' => param('polkurier_sylius.transport'),
+            '$createEnabled' => param('polkurier_sylius.order_submission.enabled'),
         ]);
 
     $services->set(BulkResultsMemory::class)
@@ -119,8 +119,8 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service('security.token_storage'),
             service(LiveSessionRelease::class),
             service('translator'),
-            param('polkurier_sylius.order_submission.enabled'),
-            param('polkurier_sylius.bulk.time_budget'),
+            '$enabled' => param('polkurier_sylius.order_submission.enabled'),
+            '$timeBudgetSeconds' => param('polkurier_sylius.bulk.time_budget'),
         ])
         ->tag('controller.service_arguments');
 

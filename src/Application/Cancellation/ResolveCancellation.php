@@ -9,6 +9,7 @@ use Polkurier\SyliusPlugin\Application\Port\Event\ShipmentCancelled;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\ShipmentRecord;
@@ -74,7 +75,7 @@ final class ResolveCancellation
         try {
             $report = $this->guardedResolve($shipmentId, $postedExternalOrderId, $choice, $acknowledged, $adminUserId, $correlationId);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $correlationId, $shipmentId);
         }
 
         // Cancelled only after resolve() recorded the declaration for the row with the posted external_order_id.

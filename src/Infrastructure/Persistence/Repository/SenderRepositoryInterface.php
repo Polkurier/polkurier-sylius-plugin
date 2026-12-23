@@ -48,4 +48,25 @@ interface SenderRepositoryInterface extends RepositoryInterface, ChannelDefaultR
      * @return bool false when the sender is gone or its point changed in the meantime
      */
     public function confirmPointIfUnchanged(int $id, string $provider, string $pointId, string $label, \DateTimeImmutable $confirmedAt, string $scope): bool;
+
+    /**
+     * Stores a drop-off point chosen on the map, already confirmed by the carrier, only while the sender is still
+     * at the version the admin's page showed (ADR-0037 N4).
+     *
+     * Unlike confirmPointIfUnchanged() it changes fields the sender form edits (network and point id), so a single
+     * conditional UPDATE also bumps the optimistic-lock version (SEC-19): an edit form opened before the choice then
+     * fails with the usual conflict message instead of silently restoring the old point. Entities already loaded in
+     * the unit of work are not refreshed.
+     *
+     * @param int                $id              sender id
+     * @param int                $expectedVersion optimistic-lock version the admin's page showed
+     * @param string             $provider        point network that was checked
+     * @param string             $pointId         point id that was checked
+     * @param string             $label           point name reported by the carrier
+     * @param \DateTimeImmutable $confirmedAt     moment of the confirmation
+     * @param string             $scope           transport and environment of the check (PointConfirmationScope)
+     *
+     * @return bool false when the sender is gone or was saved by someone else in the meantime
+     */
+    public function storeConfirmedPoint(int $id, int $expectedVersion, string $provider, string $pointId, string $label, \DateTimeImmutable $confirmedAt, string $scope): bool;
 }

@@ -251,3 +251,15 @@
         </div>
     </div>
 {% endblock %}
+
+{% block javascripts %}
+    {{ parent() }}
+    {% if has_form %}
+        {# Focus after the live parcel row buttons (ADR-0014 W7e). #}
+        <script src="{{ asset('bundles/polkuriersyliusplugin/admin-shipment-draft.js') }}" defer></script>
+    {% endif %}
+    {% if has_form and draft.pointService and points_map_enabled|default(false) %}
+        {# Points map of the recipient point card (ADR-0012 P2): the checkout's static script; it loads the widget only after the "choose on the map" click. #}
+        <script src="{{ asset('bundles/polkuriersyliusplugin/checkout-pickup-point.js') }}" defer></script>
+    {% endif %}
+{% endblock %}

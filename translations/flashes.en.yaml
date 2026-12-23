@@ -21,6 +21,17 @@ polkurier_sylius:
             failed: 'The point could not be confirmed. %message% Error ID: %correlation_id%'
             incomplete: 'Set both the network and the point ID, save the sender, then confirm the point.'
             changed: 'The sender point was changed while it was being checked, so it was not confirmed. Confirm it again.'
+            not_drop_off: 'This point does not accept parcels (collection only). Choose a point where a parcel can be dropped off.'
+            chosen: 'The drop-off point has been checked with Polkurier and saved with its confirmation.'
+            chosen_simulated: 'The drop-off point has been saved after a check by the simulated (mock) transport; this is not a real check.'
+            chosen_conflict: 'Someone else changed the sender in the meantime, so the point was not saved. Check the current data and choose the point again.'
+            invalid: 'The point ID has an invalid format.'
+            map:
+                disabled: 'The points map is switched off in the configuration. Type the point ID in the form and confirm the point.'
+                network_required: 'Choose the drop-off network.'
+                not_configured: 'The sender''s channel has no Polkurier account configured. Error ID: %correlation_id%'
+                cooling_down: 'The map is unavailable for a moment after a failed attempt. Try again in a few dozen seconds.'
+                failed: 'The points map could not be opened. %message% Error ID: %correlation_id%'
     parcel_template:
         create: 'The parcel template has been saved.'
         update: 'The parcel template has been updated.'
@@ -78,6 +89,12 @@ polkurier_sylius:
             unfit: 'This point does not fit the shipment (e.g. it lies in another country than the delivery address). Nothing was saved.'
             failed: 'The point could not be checked. %message% Error ID: %correlation_id%'
             invalid: 'Enter a valid point id (letters, digits, "-" and "_", up to 30 characters) for a service with a pickup point.'
+            map:
+                disabled: 'The points map is switched off in the shop configuration. Enter the point id.'
+                not_point_service: 'The service of this draft has no pickup point on the map. Enter the point id.'
+                not_configured: 'The map cannot open: the Polkurier account of this channel is not configured. Error ID: %correlation_id%'
+                cooling_down: 'The map is unavailable for a moment after an earlier error. Try again in half a minute or enter the point id.'
+                failed: 'The points map could not open. %message% Error ID: %correlation_id%'
     shipment_create:
         created: 'Polkurier order %number% created (%waybills% waybill(s)).'
         unsaved: 'The order exists, but saving it here failed. Write the number %number% down and do not create it again.'

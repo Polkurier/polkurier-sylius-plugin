@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Symfony\Component\DependencyInjection\Loader\Configurator;
 
 use Polkurier\SyliusPlugin\Application\AutoShip\ApplyShipRule;
+use Polkurier\SyliusPlugin\Application\Port\AutoShipBacklogReader;
 use Polkurier\SyliusPlugin\Application\Port\AutoShipStore;
 use Polkurier\SyliusPlugin\Application\Port\SyliusShipmentShipper;
 use Polkurier\SyliusPlugin\Application\Tracking\ResolveTrackingWaybill;
@@ -17,7 +18,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /*
  * Order state rules (ADR-0034): the automatic Sylius "ship" of shipments whose Polkurier order matches the channel's rule.
- * The store only reads the database; the shipper applies `sylius_shipment.ship` through the Sylius state machine and sends
+ * The store reads the due shipments and remembers unsuccessful attempts; the shipper applies `sylius_shipment.ship` through the Sylius state machine and sends
  * the Sylius shipment e-mail. The use case takes the per-shipment locks of the shared lock factory, like the other
  * shipment operations. Loaded by services.php through its `services/**` import.
  */
@@ -27,6 +28,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
     $services->set('polkurier_sylius.auto_ship_store', DoctrineAutoShipStore::class)
         ->args([service('polkurier_sylius.connection')]);
     $services->alias(AutoShipStore::class, 'polkurier_sylius.auto_ship_store');
+    $services->alias(AutoShipBacklogReader::class, 'polkurier_sylius.auto_ship_store');
 
     $services->set('polkurier_sylius.sylius_shipment_shipper', StateMachineShipmentShipper::class)
         ->args([

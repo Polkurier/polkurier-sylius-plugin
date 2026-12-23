@@ -20,9 +20,10 @@ use Sylius\Resource\Doctrine\Persistence\RepositoryInterface;
  *
  * Sylius adapter behind ApplyShipRule; the only place the plugin changes a Sylius state, and only through `can()` and
  * `apply()` of `sylius_shipment.ship` (invariant 1), so the order shipping state and `fulfilled` follow from the Sylius
- * cascade and every listener of the shop runs as for the admin "Ship" button. In one transaction it re-reads the shipment
- * under a row lock (`SELECT ... FOR UPDATE`) together with its order, so a long cron process never decides on a stale
- * entity (invariant 6), fills an empty tracking code with the Polkurier waybill on any state machine adapter (invariant
+ * cascade and every listener of the shop runs as for the admin "Ship" button. In one transaction it reads the
+ * shipment and then its order, each under a row lock (`SELECT ... FOR UPDATE`). The locking read of the shipment is the
+ * first read of the transaction, so neither a stale entity of a long cron process nor a snapshot taken before the lock
+ * decides (invariant 6); a payment change that is written but not committed yet is waited for. It then fills an empty tracking code with the Polkurier waybill on any state machine adapter (invariant
  * 8; on the default adapter ShipTrackingListener then finds it filled), applies the transition and flushes.
  *
  * A failure rolls the transaction back and clears the entity manager, so a half-applied transition cannot join a later
@@ -56,17 +57,17 @@ final class StateMachineShipmentShipper implements SyliusShipmentShipper
         $connection->beginTransaction();
 
         try {
-            $shipment = $this->shipments->find($shipmentId);
+            // Locks and refreshes a managed entity too; a plain find() first would fix the snapshot before the lock.
+            $shipment = $this->entityManager->find($this->shipments->getClassName(), $shipmentId, LockMode::PESSIMISTIC_WRITE);
             if (!$shipment instanceof ShipmentInterface) {
                 $connection->rollBack();
 
                 return false;
             }
 
-            $this->entityManager->refresh($shipment, LockMode::PESSIMISTIC_WRITE);
             $order = $shipment->getOrder();
             if (null !== $order) {
-                $this->entityManager->refresh($order);
+                $this->entityManager->refresh($order, LockMode::PESSIMISTIC_WRITE);
             }
 
             if (!$this->stateMachine->can($shipment, ShipmentTransitions::GRAPH, ShipmentTransitions::TRANSITION_SHIP)) {

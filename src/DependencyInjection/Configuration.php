@@ -273,6 +273,16 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->append($this->defaultUrlsNode())
                 ->append($this->pointsMapNode())
+                ->arrayNode('admin_points_map')
+                    ->info('Points map in the admin: the recipient point of a shipment draft (ADR-0012) and the drop-off point of a sender (ADR-0037). Kept apart from points_map, which configures the widget host per environment.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')
+                            ->info('Show the "choose on the map" button in the draft and on the sender page: one click loads the widget script of points_map, served by the map host without SRI, into the administrator\'s session and asks for a map token. Off by default for that reason (audit SEC-22); off, a point is entered by its id and confirmed, and the mock transport offers no simulated list.')
+                            ->defaultFalse()
+                        ->end()
+                    ->end()
+                ->end()
                 ->arrayNode('additional_allowed_hosts')
                     ->info('Extra API hosts a channel profile may point to, e.g. a staging server: "host" (default port of the scheme only) or "host:port"; no scheme, path or userinfo. Plain http is possible for these only with allow_insecure_http.')
                     ->scalarPrototype()
@@ -352,7 +362,7 @@ final class Configuration implements ConfigurationInterface
     {
         $node = (new TreeBuilder('points_map'))->getRootNode();
         $node
-            ->info('Polkurier points map widget loaded in the checkout, per API environment (ADR-0009, decision 6). Each environment\'s map accepts only tokens of the same environment.')
+            ->info('Polkurier points map widget loaded in the checkout and, with admin_points_map enabled, in the admin, per API environment (ADR-0009, decision 6). Each environment\'s map accepts only tokens of the same environment.')
             ->addDefaultsIfNotSet();
 
         $environments = $node->children();

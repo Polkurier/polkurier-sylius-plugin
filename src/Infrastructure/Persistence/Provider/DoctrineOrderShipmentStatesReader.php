@@ -18,7 +18,8 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Entity\PolkurierShipmentIn
  * the whole page: the mapping is joined on the order's own channel (invariant 4), the active row on `active_marker = 1`,
  * and the live detached orders of ADR-0024 are counted by a correlated subquery. Only states, ids and the order number
  * are selected (invariant 3); the result is capped by a hard LIMIT and every value is read tolerantly, so a corrupted
- * row degrades to null/false/0 instead of failing the list. Read only; ids are bound parameters.
+ * row degrades to null/false/0 instead of failing the list. Read only; ids are bound parameters. The carrier status
+ * code and the two claim times give the icon its effective state and colour (ADR-0038) from the same query.
  *
  * @internal
  */
@@ -30,6 +31,8 @@ final class DoctrineOrderShipmentStatesReader implements OrderShipmentStatesRead
     private const SQL = 'SELECT o.id AS order_id, o.state AS order_state, s.id AS shipment_id, s.state AS shipment_state,'
         . ' CASE WHEN m.id IS NOT NULL AND m.service_code IS NOT NULL AND m.service_code <> \'\' THEN 1 ELSE 0 END AS mapped,'
         . ' p.state AS polkurier_state, p.order_number AS order_number, p.simulated AS simulated,'
+        . ' p.polkurier_status_code AS status_code,'
+        . ' p.submitted_at AS submitted_at, p.cancel_requested_at AS cancel_requested_at,'
         . ' (SELECT COUNT(d.id) FROM polkurier_shipment d WHERE d.shipment_id = s.id AND d.active_marker IS NULL AND d.state <> :cancelled) AS detached'
         . ' FROM sylius_shipment s'
         . ' INNER JOIN sylius_order o ON o.id = s.order_id'
@@ -73,6 +76,9 @@ final class DoctrineOrderShipmentStatesReader implements OrderShipmentStatesRead
                 self::string($row['order_number']),
                 self::flag($row['simulated']),
                 is_numeric($row['detached']) ? max(0, (int) $row['detached']) : 0,
+                self::string($row['status_code']),
+                self::time($row['submitted_at']),
+                self::time($row['cancel_requested_at']),
             );
         }
 
@@ -82,6 +88,17 @@ final class DoctrineOrderShipmentStatesReader implements OrderShipmentStatesRead
     private static function string(mixed $value): ?string
     {
         return is_string($value) ? $value : null;
+    }
+
+    /** A DATETIME column as Doctrine's `datetime_immutable` reads it; anything unreadable is null. */
+    private static function time(mixed $value): ?\DateTimeImmutable
+    {
+        if (!is_string($value) || '' === $value) {
+            return null;
+        }
+        $time = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', substr($value, 0, 19));
+
+        return false === $time ? null : $time;
     }
 
     private static function flag(mixed $value): bool

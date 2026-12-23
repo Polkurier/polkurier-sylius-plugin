@@ -1,0 +1,6 @@
+{# Points map of the sender's drop-off point card (ADR-0037 N2): the checkout's static script, no inline code, loaded
+   only with polkurier_sylius.admin_points_map.enabled (off by default, audit SEC-22). It is inert until the card's
+   "choose on the map" action answers; the map widget itself is loaded only after that click. #}
+{% if polkurier_sylius_admin_points_map_enabled() %}
+    <script src="{{ asset('bundles/polkuriersyliusplugin/checkout-pickup-point.js') }}" defer></script>
+{% endif %}

@@ -13,8 +13,8 @@ use Psr\Log\LoggerInterface;
  *
  * Application-layer query behind the "last automatic run" line of the status card: one read of the newest recorded
  * run (StatusSyncRunStore). The cron is expected every 15 minutes, so a run older than STALE_AFTER_SECONDS (or none)
- * while the checks are enabled is reported as stale. A failed read is logged and reported as "no run known", never
- * thrown, so the shipment page always renders.
+ * while the checks are enabled is reported as stale. A failed read is logged and reported as unreadable (not as stale:
+ * nothing is known about the cron), never thrown, so the shipment page always renders.
  *
  * @internal
  */
@@ -49,7 +49,7 @@ final class StatusSyncHealthCheck
         } catch (\Throwable $exception) {
             $this->logger->warning('Polkurier status sync runs could not be read.', ['exception_class' => get_debug_type($exception)]);
 
-            return new StatusSyncHealth(true, null, false);
+            return new StatusSyncHealth(true, null, false, unreadable: true);
         }
 
         $stale = null === $lastRun ||

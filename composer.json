@@ -13,7 +13,7 @@
         "php": "^8.4",
         "composer-runtime-api": "^2.0",
         "guzzlehttp/psr7": "^2.7",
-        "polkurier/polkurier-sdk": "^2.0.1",
+        "polkurier/polkurier-sdk": "~2.2.0",
         "sylius/sylius": "^2.3",
         "symfony/clock": "^7.4",
         "symfony/http-client": "^7.4",

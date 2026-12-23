@@ -14,6 +14,7 @@ use Polkurier\SyliusPlugin\Application\Port\Query\CancellationTarget;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentCancellationStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\NullShipmentEvents;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
@@ -103,7 +104,7 @@ final class CancelShipment
         try {
             $report = $this->guardedCancel($shipmentId, $channelCode, $postedExternalOrderId, $confirmed, $adminUserId, $log);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $log['correlation_id'], $shipmentId);
         }
 
         // Cancelled only after settleCancelled() succeeded for the row with the posted external_order_id.

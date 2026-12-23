@@ -19,6 +19,8 @@
         <td>
             {% if not health.enabled %}
                 <span class="badge bg-secondary-lt">{{ (t ~ '.sync.disabled')|trans }}</span>
+            {% elseif health.unreadable %}
+                <span class="badge bg-red-lt">{{ (t ~ '.sync.unreadable')|trans }}</span>
             {% elseif health.stale %}
                 <span class="badge bg-orange-lt" data-polkurier-health-sync-stale>{{ (t ~ '.sync.stale')|trans }}</span>
             {% else %}
@@ -26,7 +28,9 @@
             {% endif %}
         </td>
         <td>
-            {% if health.lastRun is null %}
+            {% if health.unreadable %}
+                <span class="text-secondary" data-polkurier-health-last-run="unreadable">{{ (t ~ '.sync.unknown_run')|trans }}</span>
+            {% elseif health.lastRun is null %}
                 <span class="text-secondary" data-polkurier-health-last-run="none">{{ (t ~ '.sync.never')|trans }}</span>
             {% else %}
                 <span data-polkurier-health-last-run="recorded">{{ health.lastRun.finishedAt|date('Y-m-d H:i:s') }}</span>
@@ -109,7 +113,9 @@
                     <div class="col-12">
                         <div class="card" data-polkurier-health-card="runs">
                             <div class="card-header"><h3 class="card-title">{{ (t ~ '.runs.title')|trans }}</h3></div>
-                            {% if report.recentRuns is empty %}
+                            {% if not report.recentRunsAvailable %}
+                                <div class="card-body text-secondary" data-polkurier-health-runs="unavailable">{{ (t ~ '.runs.unavailable')|trans }}</div>
+                            {% elseif report.recentRuns is empty %}
                                 <div class="card-body text-secondary" data-polkurier-health-runs-empty>{{ (t ~ '.runs.empty')|trans }}</div>
                             {% else %}
                                 <div class="table-responsive">

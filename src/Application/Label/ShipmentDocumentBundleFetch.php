@@ -15,6 +15,7 @@ use Polkurier\SyliusPlugin\Application\Port\Query\LabelTarget;
 use Polkurier\SyliusPlugin\Application\Port\Result\LabelDocument;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentLabelStore;
 use Polkurier\SyliusPlugin\Application\Port\ShipmentSubmissionStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptFailure;
 use Polkurier\SyliusPlugin\Application\Submission\AttemptResult;
@@ -28,7 +29,6 @@ use Polkurier\SyliusPlugin\Domain\Shipment\PolkurierOrderStatus;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\LockInterface;
 
 /**
  * Shared engine of the combined document requests from the bulk page: one merged PDF for several created Polkurier
@@ -129,12 +129,14 @@ final class ShipmentDocumentBundleFetch
                 if (!$lock->acquire(false)) {
                     return $this->refused(LabelBundleRefusal::Busy, $log, [$shipmentId]);
                 }
-                $locks[] = $lock;
+                $locks[$shipmentId] = $lock;
             }
 
             return $this->guardedFetch($items, $adminUserId, $log);
         } finally {
-            array_walk($locks, static fn (LockInterface $lock) => $lock->release());
+            foreach ($locks as $shipmentId => $lock) {
+                LockRelease::quietly($lock, $this->logger, $log['correlation_id'], $shipmentId);
+            }
         }
     }
 

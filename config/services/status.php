@@ -64,12 +64,12 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service($builder->getParameter('polkurier_sylius.rate_limit.lock_factory')),
             service(SymfonyClockInterface::class),
             service('logger'),
-            $builder->getParameter('polkurier_sylius.simulated'),
-            param('polkurier_sylius.status_sync.enabled'),
-            param('polkurier_sylius.status_sync.requests_per_minute'),
-            param('polkurier_sylius.status_sync.batch_limit'),
-            param('polkurier_sylius.status_sync.time_limit'),
-            service(StatusSyncRunStore::class),
+            '$simulated' => $builder->getParameter('polkurier_sylius.simulated'),
+            '$enabled' => param('polkurier_sylius.status_sync.enabled'),
+            '$requestsPerMinute' => param('polkurier_sylius.status_sync.requests_per_minute'),
+            '$batchLimit' => param('polkurier_sylius.status_sync.batch_limit'),
+            '$timeLimitSeconds' => param('polkurier_sylius.status_sync.time_limit'),
+            '$runs' => service(StatusSyncRunStore::class),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(SyncDueShipmentStatuses::class, 'polkurier_sylius.sync_due_shipment_statuses');

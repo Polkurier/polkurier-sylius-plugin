@@ -9,7 +9,8 @@ namespace Polkurier\SyliusPlugin\Application\OrderList;
  * method is mapped in the order's channel, and the active Polkurier row, if any.
  *
  * Read by OrderShipmentStatesReader and turned into an OrderListTarget. Holds no recipient data, no frozen request
- * and no price: only states, ids and the Polkurier order number, which the admin list may show.
+ * and no price: only states, ids, the Polkurier order number, the carrier status code and the two times that tell a
+ * stalled operation (ADR-0038), which the admin list may show.
  *
  * @internal
  */
@@ -25,6 +26,9 @@ final class OrderShipmentState
      * @param string|null $orderNumber        Polkurier order number of the active row, when known
      * @param bool        $simulated          the active row was created on the mock transport
      * @param int         $detachedLiveOrders live detached orders of the shipment (ADR-0024 additional parcels)
+     * @param string|null $statusCode         raw `polkurier_status_code` of the active row (ADR-0038 K1)
+     * @param \DateTimeImmutable|null $submittedAt       when `create_order` was claimed, to tell a stalled `submitting`
+     * @param \DateTimeImmutable|null $cancelRequestedAt when `cancel_order` was claimed, to tell a stalled `cancelling`
      */
     public function __construct(
         public readonly int $orderId,
@@ -36,6 +40,9 @@ final class OrderShipmentState
         public readonly ?string $orderNumber = null,
         public readonly bool $simulated = false,
         public readonly int $detachedLiveOrders = 0,
+        public readonly ?string $statusCode = null,
+        public readonly ?\DateTimeImmutable $submittedAt = null,
+        public readonly ?\DateTimeImmutable $cancelRequestedAt = null,
     ) {
     }
 }

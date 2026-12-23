@@ -19,13 +19,16 @@ use Psr\Log\NullLogger;
  * Hands out the map widget token of an account, issuing a new one at most every TOKEN_SECONDS
  * (ADR-0009, decision 8).
  *
- * Called only from the explicit "open map" action of the checkout. The service issues tokens valid
- * for 4 hours; one is reused for 3 hours per transport and account, so every customer of a channel
- * shares it and the API sees a call every few hours instead of one per page view. After a failed
- * issue the account pauses for COOLDOWN_SECONDS without calling the API, so a broken account or a
- * flood of clicks does not burn the installation's budget. An issue counts against the client's
- * allowance (CheckoutClientLimiter) and the account's and shop's API budget, like a point lookup. The token sits in the cache pool (it is
- * meant for browsers anyway) but never in logs.
+ * Called only from the explicit "open map" actions of the checkout and of the admin shipment draft
+ * (ADR-0012). The service issues tokens valid for 4 hours; one is reused for 3 hours per transport
+ * and account, so every customer and administrator of a channel shares it and the API sees a call
+ * every few hours instead of one per page view. After a failed issue the account pauses for
+ * COOLDOWN_SECONDS without calling the API, so a broken account or a flood of clicks does not burn
+ * the installation's budget. In the checkout an issue counts against the client's allowance
+ * (CheckoutClientLimiter) and the account's and shop's API budget, like a point lookup; the admin
+ * instance (`polkurier_sylius.map_tokens.admin`) has neither, because an administrator's click is
+ * not shop traffic, but it shares the cached token and the pause. The token sits in the cache pool
+ * (it is meant for browsers anyway) but never in logs.
  *
  * @internal
  */
@@ -40,12 +43,14 @@ final class MapTokens
     private const FAILURE_PREFIX = 'polkurier_sylius.map_token_failure.v1';
 
     /**
-     * @param string $transport configured transport name (`mock` or `http`)
+     * @param CheckoutClientLimiter|null $clientLimiter allowance of the current client; null: no client limit (admin)
+     * @param ShopApiBudget|null         $budget        account's and shop's API budget; null: no budget (admin)
+     * @param string                     $transport     configured transport name (`mock` or `http`)
      */
     public function __construct(
         private readonly MapTokenIssuer $issuer,
-        private readonly CheckoutClientLimiter $clientLimiter,
-        private readonly ShopApiBudget $budget,
+        private readonly ?CheckoutClientLimiter $clientLimiter,
+        private readonly ?ShopApiBudget $budget,
         private readonly CacheItemPoolInterface $pool,
         private readonly ClockInterface $clock,
         private readonly string $transport,
@@ -59,8 +64,8 @@ final class MapTokens
      * @param ApiProfile $profile account of the channel's active environment
      *
      * @throws CheckoutCallRefusedException when the account is pausing after a failure, the client's
-     *                                      allowance or the account's or shop's API budget is used up;
-     *                                      nothing was sent
+     *                                      allowance or the account's or shop's API budget (where these
+     *                                      apply) is used up; nothing was sent
      * @throws PolkurierApiException        categorized and sanitized failure of the issue; starts the pause
      */
     public function issue(ApiProfile $profile): MapToken
@@ -81,10 +86,10 @@ final class MapTokens
             throw CheckoutCallRefusedException::coolingDown();
         }
 
-        if (!$this->clientLimiter->tryConsume()) {
+        if (null !== $this->clientLimiter && !$this->clientLimiter->tryConsume()) {
             throw CheckoutCallRefusedException::clientLimitReached();
         }
-        if (!$this->budget->tryConsume(AccountCacheKey::scope($this->transport, $profile))) {
+        if (null !== $this->budget && !$this->budget->tryConsume(AccountCacheKey::scope($this->transport, $profile))) {
             throw CheckoutCallRefusedException::shopBudgetExhausted();
         }
 

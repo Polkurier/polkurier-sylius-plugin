@@ -125,7 +125,7 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         }
         $id = 'polkurier_sylius.bank_verification.' . $name . '_budget';
         $services->set($id, RateLimiterVerificationBudget::class)
-            ->args([$name, $limiters, service('logger')])
+            ->args(['$budget' => $name, '$limiters' => $limiters, '$logger' => service('logger')])
             ->tag('monolog.logger', ['channel' => 'polkurier']);
 
         return $id;

@@ -7,6 +7,7 @@ namespace Polkurier\SyliusPlugin\Application\StatusEmail;
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
 use Polkurier\SyliusPlugin\Application\Port\CustomerStatusMailer;
 use Polkurier\SyliusPlugin\Application\Port\StatusEmailStore;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -23,8 +24,8 @@ use Symfony\Component\Lock\LockFactory;
  *    StatusEmailPolicy::MAX_ATTEMPTS), a missing recipient or order settles it as Skipped.
  * The run ends early after StatusEmailPolicy::MAX_CONSECUTIVE_FAILURES failures in a row or at the time limit. A failure
  * to record the outcome after a send is logged and never triggers a second send: the entry stays Sending, which is never
- * due again (K11). Finished runs prune the log by the retention cut-off (K15). Never throws; a database failure ends
- * the run as StoreFailure. Logs (channel `polkurier`) carry counters, ids and status codes; never an address or a message
+ * due again (K11). Finished runs prune the log by the retention cut-off (K15). Never throws; a database failure or an
+ * unavailable lock store ends the run as StoreFailure. Logs (channel `polkurier`) carry counters, ids and status codes; never an address or a message
  * text, which may contain one.
  *
  * @internal
@@ -74,11 +75,21 @@ final class SendDueStatusEmails
             return new StatusEmailRunReport(StatusEmailStop::MailerDisabled, $correlationId);
         }
 
-        $lock = $this->lockFactory->createLock(self::LOCK_NAME, StatusEmailPolicy::TIME_LIMIT_SECONDS + self::LOCK_MARGIN_SECONDS);
-        if (!$lock->acquire(false)) {
-            $this->logger->info('Polkurier status e-mail run skipped: another run is in progress.', ['correlation_id' => $correlationId]);
+        $lock = $this->lockFactory->createLock(self::LOCK_NAME, StatusEmailPolicy::TIME_LIMIT_SECONDS + self::LOCK_MARGIN_SECONDS, autoRelease: false);
 
-            return new StatusEmailRunReport(StatusEmailStop::AlreadyRunning, $correlationId);
+        try {
+            if (!$lock->acquire(false)) {
+                $this->logger->info('Polkurier status e-mail run skipped: another run is in progress.', ['correlation_id' => $correlationId]);
+
+                return new StatusEmailRunReport(StatusEmailStop::AlreadyRunning, $correlationId);
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->critical('Polkurier status e-mail run stopped: the lock store is unavailable.', [
+                'correlation_id' => $correlationId,
+                'exception_class' => get_debug_type($exception),
+            ]);
+
+            return new StatusEmailRunReport(StatusEmailStop::StoreFailure, $correlationId);
         }
 
         try {
@@ -87,7 +98,7 @@ final class SendDueStatusEmails
 
             return $report;
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $correlationId);
         }
     }
 

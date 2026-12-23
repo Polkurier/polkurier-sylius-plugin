@@ -153,6 +153,8 @@ class PolkurierShipment implements PolkurierShipmentInterface
 
     private ?string $statusError = null;
 
+    private ?\DateTimeImmutable $autoShipAttemptedAt = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -557,5 +559,15 @@ class PolkurierShipment implements PolkurierShipmentInterface
     public function getStatusError(): ?string
     {
         return $this->statusError;
+    }
+
+    /**
+     * When the automatic ship last failed or was refused (ADR-0034); written by DoctrineAutoShipStore.
+     *
+     * @return \DateTimeImmutable|null the time, or null when never
+     */
+    public function getAutoShipAttemptedAt(): ?\DateTimeImmutable
+    {
+        return $this->autoShipAttemptedAt;
     }
 }

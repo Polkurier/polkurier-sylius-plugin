@@ -19,10 +19,10 @@ use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCustomerP
 use Polkurier\SyliusPlugin\Infrastructure\Persistence\Provider\DoctrineCustomerTrackingReader;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Budget\RateLimiterCheckoutClientLimiter;
 use Polkurier\SyliusPlugin\Infrastructure\Polkurier\Budget\RateLimiterShopApiBudget;
+use Polkurier\SyliusPlugin\Sylius\PickupPoint\PointsMapAssets;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\CartPickupPointSelector;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PickupPointRequirement;
 use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PointMethodResolver;
-use Polkurier\SyliusPlugin\Sylius\Shop\Checkout\PointsMapAssets;
 use Polkurier\SyliusPlugin\Sylius\Shop\EventListener\CheckoutCompletionPickupPointListener;
 use Polkurier\SyliusPlugin\Sylius\Shop\Form\Extension\SelectShippingTypeExtension;
 use Polkurier\SyliusPlugin\Sylius\Shop\Twig\CarrierLogoExtension;
@@ -147,9 +147,9 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
             service(CheckoutClientLimiter::class),
             service(ShopApiBudget::class),
             service($builder->getParameter('polkurier_sylius.checkout.cache_pool')),
-            param('polkurier_sylius.transport'),
-            param('polkurier_sylius.checkout.negative_cache_ttl'),
-            service('logger'),
+            '$transport' => param('polkurier_sylius.transport'),
+            '$negativeCacheTtl' => param('polkurier_sylius.checkout.negative_cache_ttl'),
+            '$logger' => service('logger'),
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(PickupPointLookups::class, 'polkurier_sylius.pickup_point_lookups');
@@ -166,6 +166,21 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ])
         ->tag('monolog.logger', ['channel' => 'polkurier']);
     $services->alias(MapTokens::class, 'polkurier_sylius.map_tokens');
+
+    // Map tokens for the admin shipment draft (ADR-0012 P3): the same cache pool and transport as the checkout, so both
+    // share the cached token and the pause after a failure, but no client limiter and no shop budget (an administrator's
+    // click is not shop traffic). The admin issuer, aliased by the transport file, runs on the admin executor.
+    $services->set('polkurier_sylius.map_tokens.admin', MapTokens::class)
+        ->args([
+            service('polkurier_sylius.map_token_issuer.admin'),
+            '$clientLimiter' => null,
+            '$budget' => null,
+            '$pool' => service($builder->getParameter('polkurier_sylius.checkout.cache_pool')),
+            '$clock' => service(ClockInterface::class),
+            '$transport' => param('polkurier_sylius.transport'),
+            '$logger' => service('logger'),
+        ])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
 
     $services->set('polkurier_sylius.checkout.point_method_resolver', PointMethodResolver::class)
         ->args([
@@ -267,9 +282,10 @@ return static function (ContainerConfigurator $container, ContainerBuilder $buil
         ->tag('twig.extension');
 
     $services->set(OrderTrackingRuntime::class)
-        ->args([service(CustomerTrackingReader::class), service('sylius.context.customer')])
+        ->args([service(CustomerTrackingReader::class), service('sylius.context.customer'), service('logger')])
         ->tag('twig.runtime')
-        ->tag('kernel.reset', ['method' => 'reset']);
+        ->tag('kernel.reset', ['method' => 'reset'])
+        ->tag('monolog.logger', ['channel' => 'polkurier']);
 
     $services->set('polkurier_sylius.checkout.points_map_assets', PointsMapAssets::class)
         ->args([param('polkurier_sylius.points_map')]);

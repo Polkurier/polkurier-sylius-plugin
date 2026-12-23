@@ -32,6 +32,6 @@ enum AutoShipStop: string
     /** The shipper can no longer work in this process (e.g. the entity manager was closed by a failure). */
     case ShipperUnusable = 'shipper_unusable';
 
-    /** The due shipments could not be read. */
+    /** The due shipments could not be read, or the run lock could not be taken because its store is unavailable. */
     case StoreFailure = 'store_failure';
 }

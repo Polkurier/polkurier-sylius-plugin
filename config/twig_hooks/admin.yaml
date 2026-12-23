@@ -76,6 +76,17 @@ sylius_twig_hooks:
                 configuration:
                     method: PUT
                 priority: 100
+            # Drop-off point card (ADR-0037): status, "Confirm point" and the points map of a saved sender.
+            point:
+                component: 'polkurier_sylius_admin:sender:point'
+                props:
+                    senderId: '@=_context.resource.getId()'
+                priority: 50
+
+        'polkurier_sylius_admin.sender.update#javascripts':
+            polkurier_points_map:
+                template: '@PolkurierSyliusPlugin/admin/sender/javascripts.html.twig'
+                priority: -100
 
         # Parcel templates (slice P3): live form, same wiring as the shipping method mapping.
         'polkurier_sylius_admin.parcel_template.create.content':

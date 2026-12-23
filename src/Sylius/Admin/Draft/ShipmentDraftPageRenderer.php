@@ -60,7 +60,8 @@ use Twig\Environment;
  * draft source), and the draft page tells the admin it prepares an additional parcel. The draft page lists the shipment's cancelled
  * orders (one extra query, only there). An editable draft with cash on delivery returned to a bank account or to the COD
  * balance also gets the shipment's latest bank-account signal (ADR-0021 W3, one indexed read) for the verification alert
- * of the COD card.
+ * of the COD card. With `admin_points_map.enabled` an editable draft with a recipient point service also loads the plugin's
+ * points map script (`points_map_enabled`, ADR-0012 P2).
  *
  * @internal
  */
@@ -80,6 +81,7 @@ final class ShipmentDraftPageRenderer
         private readonly ?BankAccountVerificationStore $bankAccountVerifications = null,
         private readonly ?VerificationAvailability $verificationAvailability = null,
         private readonly ?DetachedOrdersProvider $detachedOrders = null,
+        private readonly bool $pointsMapEnabled = false,
     ) {
     }
 
@@ -161,6 +163,7 @@ final class ShipmentDraftPageRenderer
             'pickup_windows_csrf_token_id' => CsrfTokenIds::PICKUP_WINDOWS_PREFIX . $draft->shipmentId,
             'pickup_choice_csrf_token_id' => CsrfTokenIds::PICKUP_CHOICE_PREFIX . $draft->shipmentId,
             'recipient_point_csrf_token_id' => CsrfTokenIds::RECIPIENT_POINT_PREFIX . $draft->shipmentId,
+            'points_map_enabled' => $this->pointsMapEnabled,
         ];
         // Windows are offered only on an editable draft, so a locked one costs no settings queries. The page reads the
         // cache only; the pickup live card fetches by itself when told so (ADR-0014 W7a).

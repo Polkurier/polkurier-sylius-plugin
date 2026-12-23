@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Polkurier\SyliusPlugin\Application\Bulk;
 
 use Polkurier\SyliusPlugin\Application\Api\CorrelationId;
+use Polkurier\SyliusPlugin\Application\Shipment\LockRelease;
 use Polkurier\SyliusPlugin\Application\Shipment\ShipmentLocks;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipment;
 use Polkurier\SyliusPlugin\Application\Submission\CreateShipmentConfirmation;
@@ -59,8 +60,8 @@ final class BulkCreateShipments
      *
      * Never throws for a row: a draft that cannot be built skips the row, and an unexpected failure of CreateShipment
      * stops the run with the rows done so far reported. That row is reported as uncertain (Unknown, without a report):
-     * the exception may come from the claim before the send or from the lock release after a successful create_order,
-     * so the order may exist and the admin must check it in Polkurier.
+     * the exception does not tell whether create_order was sent, so the order may exist and the admin must check it in
+     * Polkurier.
      *
      * @param iterable<BulkCreateItem> $items       ticked rows in page order; drafts are built lazily, per started row
      * @param int|null                 $adminUserId Sylius admin who confirmed, recorded with every attempt
@@ -70,7 +71,7 @@ final class BulkCreateShipments
     public function __invoke(iterable $items, ?int $adminUserId): BulkCreateReport
     {
         $runId = CorrelationId::generate();
-        $lock = $this->lockFactory->createLock(self::LOCK_NAME, $this->timeBudgetSeconds + self::LOCK_MARGIN_SECONDS);
+        $lock = $this->lockFactory->createLock(self::LOCK_NAME, $this->timeBudgetSeconds + self::LOCK_MARGIN_SECONDS, autoRelease: false);
         if (!$lock->acquire(false)) {
             $rows = [];
             foreach ($this->distinct($items) as $item) {
@@ -84,7 +85,7 @@ final class BulkCreateShipments
         try {
             $report = $this->run($items, $adminUserId, $runId);
         } finally {
-            $lock->release();
+            LockRelease::quietly($lock, $this->logger, $runId);
         }
 
         $this->logger->info('Polkurier bulk run finished.', ['run_correlation_id' => $runId, 'stop' => $report->stop?->value] + $report->counts());
@@ -184,8 +185,8 @@ final class BulkCreateShipments
         try {
             $report = ($this->createShipment)($draft, $item->channelCode, $confirmation, $adminUserId);
         } catch (\Throwable $exception) {
-            // The failure may predate the send (a failed claim write) or follow it (the operation lock's release after a
-            // successful create_order), so the order may exist: the row is uncertain, without a report (ADR-0028).
+            // The failure may predate the send (e.g. a failed claim write) or follow it, so the order may exist: the row is
+            // uncertain, without a report (ADR-0028).
             $this->logger->critical('Polkurier bulk run stopped: CreateShipment failed unexpectedly, the row\'s order may exist.', [
                 'run_correlation_id' => $runId,
                 'shipment_id' => $item->shipmentId,

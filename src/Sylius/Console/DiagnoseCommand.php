@@ -41,8 +41,9 @@ final class DiagnoseCommand extends Command
             ->addOption('require-shared-stores', null, InputOption::VALUE_NONE, 'For deployments with several application servers: a local lock or cache store is an error, an unrecognised one a warning.')
             ->addOption('fail-on-warning', null, InputOption::VALUE_NONE, 'Exit with 1 also when a check ended with a warning (an unknown result does not count).')
             ->setHelp(<<<'HELP'
-                Checks transport and URL policy, the encryption key, each channel's settings, the status sync cron
-                and whether the lock and cache stores are shared between servers. Nothing is sent and nothing is written.
+                Checks transport and URL policy, the encryption key, each channel's settings, the status sync cron,
+                shipments and customer e-mails that wait too long for it, and whether the lock and cache stores are
+                shared between servers. Nothing is sent and nothing is written.
 
                   php bin/console polkurier:diagnose --require-shared-stores
 

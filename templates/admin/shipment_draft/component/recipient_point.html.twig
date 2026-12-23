@@ -8,6 +8,8 @@
             token: editable ? csrf_token(this.tokenId) : '',
             point_id: pointId,
             result: result,
+            map_offered: editable and this.mapOffered,
+            simulated_points: editable and this.mapOffered ? this.simulatedPoints() : [],
         } only %}
     {% endif %}
 </div>

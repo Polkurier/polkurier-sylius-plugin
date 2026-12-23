@@ -23,6 +23,8 @@
             <index name="polkurier_shipment_state" columns="state" />
             <!-- The "due customer e-mails" query reads only recent status changes (ADR-0027). -->
             <index name="polkurier_shipment_status_changed" columns="status_changed_at" />
+            <!-- ADR-0034: window of the automatic "ship" for the rule "after creation". -->
+            <index name="polkurier_shipment_resolved" columns="resolved_at" />
         </indexes>
 
         <id name="id" column="id" type="integer">
@@ -115,6 +117,9 @@
             </options>
         </field>
         <field name="statusError" column="status_error" type="string" length="32" nullable="true" />
+
+        <!-- ADR-0034: last failed or refused automatic "ship", only orders the queue; written by DoctrineAutoShipStore through DBAL without touching version. -->
+        <field name="autoShipAttemptedAt" column="auto_ship_attempted_at" type="datetime_immutable" nullable="true" />
 
         <field name="createdAt" column="created_at" type="datetime">
             <gedmo:timestampable on="create" />

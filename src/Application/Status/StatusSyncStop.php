@@ -26,6 +26,6 @@ enum StatusSyncStop: string
     /** The time limit of the run was reached before the batch was done. */
     case TimeLimit = 'time_limit';
 
-    /** Writing a result failed (database); the run stopped at once. */
+    /** The due orders could not be read or a result could not be written (database), or the run lock could not be taken because its store is unavailable; the run stopped at once. */
     case StoreFailure = 'store_failure';
 }

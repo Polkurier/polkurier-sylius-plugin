@@ -32,4 +32,14 @@ final class StatusEmailRunReport
         public readonly int $lost = 0,
     ) {
     }
+
+    /**
+     * Whether a brake cut the run short: the e-mail log could not be read or written, or too many sends failed in a row.
+     * Such a run left e-mails unsent for a reason a cron monitor should see; single failed sends, a disabled e-mail and
+     * the ordinary batch and time limits do not count.
+     */
+    public function isDegraded(): bool
+    {
+        return \in_array($this->stop, [StatusEmailStop::StoreFailure, StatusEmailStop::ConsecutiveFailures], true);
+    }
 }
