@@ -78,6 +78,7 @@ polkurier_sylius:
         pickup_choice:
             saved: 'The pickup day has been saved.'
             saved_no_courier: 'The draft will not order a courier.'
+            saved_courier: 'The draft will order a courier. No pickup day is chosen.'
             cleared: 'The pickup choice has been cleared.'
             invalid: 'This pickup choice is not available. Fetch the pickup windows again and choose one of them.'
         recipient_point:

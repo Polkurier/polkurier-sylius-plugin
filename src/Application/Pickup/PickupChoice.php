@@ -13,7 +13,7 @@ namespace Polkurier\SyliusPlugin\Application\Pickup;
 final class PickupChoice
 {
     /**
-     * @param bool|null   $noCourierOrder true = no courier, false = order one, null = carrier list default
+     * @param bool|null   $noCourierOrder true = no courier, false = order one, null = the service's default
      * @param string|null $date           chosen day `Y-m-d`; null clears the choice
      * @param string|null $timeFrom       chosen window start `H:i`, null without hours
      * @param string|null $timeTo         chosen window end `H:i`, null without hours

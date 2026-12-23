@@ -9,14 +9,14 @@ namespace Polkurier\SyliusPlugin\Application\Draft;
  *
  * A chosen day (and window) is bound to the request it was fetched for by $fingerprint
  * (PickupFingerprint): when the service, the shipment type or a postcode changes, the draft ignores the
- * choice with `pickup: stale`. $noCourierOrder null follows the carrier list default.
+ * choice with `pickup: stale`. $noCourierOrder null follows the service's default.
  *
  * @internal
  */
 final class PickupOverride
 {
     /**
-     * @param bool|null   $noCourierOrder true = no courier is ordered, false = order one, null = carrier list default
+     * @param bool|null   $noCourierOrder true = no courier is ordered, false = order one, null = the service's default
      * @param string|null $date           chosen day `Y-m-d`, null when none chosen
      * @param string|null $timeFrom       chosen window start `H:i`, null without hours
      * @param string|null $timeTo         chosen window end `H:i`, null without hours

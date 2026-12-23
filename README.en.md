@@ -1374,6 +1374,11 @@ Changes between versions: [`CHANGELOG.md`](CHANGELOG.md). Both files are written
 --with-dependencies` if needed), not the whole project. Going back to the previous version is described in the
 "Wycofanie aktualizacji" (rollback) section of [`UPGRADE.md`](UPGRADE.md): roll the migrations back before changing the package.
 
+Check the version after the update (`composer show polkurier/sylius-plugin`): when a dependency in `composer.lock` is too
+old, Composer may keep the previous plugin version without an error. Update that dependency together with the plugin, e.g.
+`composer update polkurier/sylius-plugin polkurier/polkurier-sdk` for `1.2.0`. Install a release with migrations in a
+maintenance window: until the migrations have run, the shop may fail outside the plugin pages too, e.g. when a cart is emptied.
+
 ## Uninstalling
 
 > **Warning: irreversible data loss.** Dropping the tables deletes the channels' Polkurier accounts (encrypted tokens),

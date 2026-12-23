@@ -3,6 +3,16 @@
 Kroki po zaktualizowaniu pakietu (`composer update polkurier/sylius-plugin`; nie aktualizuj całego projektu).
 Zmiany w wersjach: [`CHANGELOG.md`](CHANGELOG.md). Zrób kopię bazy przed migracjami na produkcji.
 
+**Sprawdź, czy pakiet naprawdę się zaktualizował:** `composer show polkurier/sylius-plugin`. Gdy nowa wersja wymaga
+nowszej zależności, niż sklep ma w `composer.lock`, Composer może zostawić starą wersję pluginu bez błędu („Nothing to
+modify in lock file”, kod wyjścia `0`). Zaktualizuj wtedy także pakiety wskazane przy danej wersji niżej.
+
+**Przerwa techniczna.** Gdy wydanie ma migracje, od podmiany kodu do końca kroku 1 kod nie pasuje do schematu bazy.
+Sklep może wtedy zwracać błędy także poza stronami pluginu, np. przy opróżnianiu koszyka, a
+`polkurier:shipments:sync-statuses` kończy się błędem. Na czas podmiany kodu i stałych kroków 1–3 (niżej) włącz
+przerwę (odpowiedź 503 na serwerze WWW, load balancerze albo platformie hostingowej), wstrzymaj crony pluginu
+i zatrzymaj workery Messengera. Po kroku 3 uruchom workery i crony, a potem wyłącz przerwę.
+
 ## Stałe kroki po każdej aktualizacji
 
 Jako użytkownik aplikacji (np. `www-data`), z katalogu sklepu:
@@ -132,7 +142,29 @@ trzeba wtedy sprawdzić w panelu Polkurier).
 
 Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANGELOG.md` z odnośnikiem.
 
+### Wersja `1.2.1`
+
+Aktualizujesz z 1.1.0 lub starszej? Wykonaj też kroki wersji `1.2.0` niżej: zacznij od jej punktu 9 (aktualizacja razem
+z SDK) i zaplanuj przerwę techniczną na migrację.
+
+1. **InPost International domyślnie bez kuriera.** Szkic usługi `INPOST_INTERNATIONAL` bez zapisanego wyboru w polu
+   **Zamówienie kuriera** nie zamawia już kuriera, tak jak InPost Paczkomat: nadajesz paczkę samodzielnie. Dotąd taki
+   szkic był zablokowany do czasu wybrania terminu odbioru. Sprawdź przed tworzeniem zbiorczym: szkice dotąd
+   niekompletne z tego powodu są teraz gotowe i zostaną utworzone bez kuriera (widać to w podsumowaniu). Aby zamówić
+   kuriera, wybierz w szkicu **Zamów kuriera** i kliknij **Zapisz odbiór**, a potem wybierz termin (jeśli lista się nie
+   wczytała: **Pobierz terminy odbioru**) i ponownie kliknij **Zapisz odbiór**. Szkice z zapisanym terminem lub wyborem
+   działają bez zmian. Bez migracji.
+2. **Etykiety pola „Zamówienie kuriera”** brzmią teraz „Domyślnie: …” zamiast „Domyślnie przewoźnika: …” (klucze
+   tłumaczeń `no_courier_default_yes` i `no_courier_default_no` bez zmian). Szkic bez zamawiania kuriera nie pokazuje już
+   przycisku **Pobierz terminy odbioru**, a zapis samego **Zamów kuriera** ma własny komunikat (klucz `saved_courier`).
+   Własna kopia `admin/shipment_draft/_pickup_card.html.twig` działa jak dotąd.
+
 ### Wersja `1.2.0`
+
+Zacznij od punktu 9: samo `composer update polkurier/sylius-plugin` może zostawić sklep na starej wersji. Wydanie ma
+migrację (punkt 8), więc zaplanuj przerwę techniczną („Stałe kroki po każdej aktualizacji”). Przebudowa frontendu
+(krok stały 4) nie jest potrzebna mimo zmian w komponentach panelu: wymagane wersje pakietów UX są takie same jak
+w 1.1.0, wystarczy `assets:install`.
 
 1. **Mapa punktów w szkicu Zlecenia (nowa funkcja, domyślnie wyłączona, ADR-0012).** Po włączeniu
    (`polkurier_sylius.admin_points_map.enabled: true`) przy usłudze punktowej karta punktu odbiorcy ma przycisk
@@ -152,9 +184,11 @@ Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANG
    działają przez komponent Live `polkurier_sylius_admin:shipment_draft:parcels`; bez JavaScriptu formularz działa jak
    dotąd. Własny szablon `admin/shipment_draft/_parcels.html.twig` trzeba zaktualizować: wiersze renderuje teraz komponent,
    a ich znaczniki są w `admin/shipment_draft/component/parcels.html.twig`. Nowy plik `public/admin-shipment-draft.js`
-   wymaga stałego kroku `assets:install`.
-3. **Nazwane argumenty usług (REF-06).** Skalarne argumenty konstruktorów usług pluginu są deklarowane po nazwie
-   (`'$nazwa'`). Własny compiler pass, który wywołuje `replaceArgument(<indeks>, …)` na takim argumencie przed
+   wymaga stałego kroku `assets:install`. Własna kopia `admin/shipment_draft/show.html.twig` potrzebuje bloku `javascripts`
+   z tym skryptem także przy wyłączonej mapie; bez niego kursor nie przeskakuje do dodanego wiersza.
+3. **Nazwane argumenty usług (REF-06).** Skalarne argumenty konstruktorów usług pluginu, a także część argumentów,
+   które są usługami (np. `$logger`), są deklarowane po nazwie (`'$nazwa'`). Własny compiler pass, który wywołuje
+   `replaceArgument(<indeks>, …)` na takim argumencie przed
    rozwiązaniem nazw przez Symfony, musi przejść na `replaceArgument('$nazwa', …)`.
 4. **Poprawki bezpieczeństwa zależności.** Komunikaty `composer audit` z 16–21 grudnia 2026 dotyczą m.in. `twig/twig`
    (< 3.32.1), `guzzlehttp/guzzle` (< 7.19.1), `sylius/sylius` (< 2.3.5) i `sylius/grid-bundle` (< 1.16.3). Plugin ich
@@ -172,7 +206,8 @@ Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANG
    - **InPost International:** punkt nadania tej usługi pochodzi teraz z sieci InPost (paczkomaty krajowe,
      `INPOST_PACZKOMAT`), a sieci `INPOST_INTERNATIONAL` nie ma już na liście sieci nadania (jej punkty nie przyjmują
      nadań). Nadawca zapisany z tą siecią: przy edycji formularz zgłosi błąd sieci, a punkt nie trafi do Zlecenia —
-     wybierz sieć InPost i punkt ponownie.
+     wybierz sieć InPost i punkt ponownie. Sprawdź nadawców od razu po aktualizacji: karta nadal pokazuje taki punkt jako
+     potwierdzony, a szkic pomija go bez ostrzeżenia.
    - **Potwierdzenie punktu** (także przyciskiem **Potwierdź punkt**) przechodzi tylko dla punktu, w którym da się nadać
      paczkę (flaga `send`). Punkty potwierdzone wcześniej zostają potwierdzone do zmiany lub ponownego potwierdzenia.
    - **Klasy wewnętrzne** (`@internal`): `RecipientPointMapOpening` i `RecipientPointMapOutcome` przeniesione do
@@ -198,8 +233,8 @@ Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANG
 7. **Kod wyjścia `3` także po przerwanej fazie `polkurier:shipments:sync-statuses`** (ADR-0016, ADR-0034, ADR-0027).
    Dotąd fazy reguł stanów zamówienia i e-maili o statusie nie zmieniały kodu wyjścia. Teraz polecenie kończy się `3`
    także wtedy, gdy faza reguł przerwała się (nieodczytana lista przesyłek, zamknięty menedżer encji, 3 porażki z rzędu)
-   albo faza e-maili (błąd dziennika wysyłek, 3 porażki z rzędu). Pojedyncze porażki zostają przy `0`; `1` i `2` bez
-   zmian. Zmiany do sprawdzenia:
+   albo faza e-maili (błąd dziennika wysyłek, 3 porażki z rzędu). Pojedyncze porażki zostają przy `0`, a `2` bez
+   zmian; nowe przypadki kodu `1` opisuje punkt 11. Zmiany do sprawdzenia:
    - **Monitoring:** alert na niezerowy kod może odezwać się przy awariach, które dotąd były tylko w logu. Trwale
      nieudane przesyłki, które przerywają fazę reguł, dają `3` w każdym przebiegu nawet przez 7 dni, aż oznaczysz je jako
      wysłane ręcznie albo naprawisz listener sklepu.
@@ -215,10 +250,12 @@ Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANG
      blokadą; listener sklepu na `ship` działa w tej samej transakcji.
 9. **SDK Polkurier `~2.2.0` (ADR-0005, aneks 2026-12-23).** Plugin wymaga teraz `polkurier/polkurier-sdk` w wersji 2.2.x,
    czyli tej, na której jest testowany (dotąd `^2.0.1`). Jeśli sklep ma w `composer.lock` starszą wersję SDK, samo
-   `composer update polkurier/sylius-plugin` zakończy się konfliktem — zaktualizuj oba pakiety naraz:
+   `composer update polkurier/sylius-plugin` **nie zgłosi błędu, tylko zostawi plugin w starej wersji** (np. 1.1.0) —
+   zaktualizuj oba pakiety naraz i sprawdź wynik:
 
    ```bash
    composer update polkurier/sylius-plugin polkurier/polkurier-sdk
+   composer show polkurier/sylius-plugin
    ```
 
    Własny kod sklepu, który korzysta z SDK bezpośrednio, musi działać z wersją 2.2.x.
@@ -233,8 +270,8 @@ Każda zmiana niekompatybilna trafia do tego pliku z opisem kroków, a do `CHANG
 11. **Nieodczytane przebiegi synchronizacji i błąd listy Zleceń (ADR-0018 i ADR-0030, aneksy 2026-12-23).**
     - `status_sync.cron` jest błędem (kod `1` także bez `--fail-on-warning`), gdy nie da się odczytać zapisanych
       przebiegów; dotąd dostawał ostrzeżenie o braku crona.
-    - `polkurier:shipments:sync-statuses` kończy się kodem `1` i zapisuje przebieg, gdy nie da się odczytać listy Zleceń
-      do sprawdzenia; dotąd polecenie przerywał wyjątek.
+    - `polkurier:shipments:sync-statuses` kończy się kodem `1`, gdy nie da się odczytać listy Zleceń do sprawdzenia
+      (przebieg jest wtedy zapisywany) albo gdy magazyn blokad jest niedostępny; dotąd polecenie przerywał wyjątek.
     - Nadpisany szablon `templates/admin/integration_health/show.html.twig` powinien obsłużyć `health.unreadable`
       i `report.recentRunsAvailable`, a `templates/admin/shipment_submission/show.html.twig` pominąć wiersz ostatniego
       przebiegu przy `sync_health.unreadable`; bez tego pokazują stan jak dotąd.

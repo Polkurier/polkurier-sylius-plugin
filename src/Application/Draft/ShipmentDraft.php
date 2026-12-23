@@ -143,7 +143,7 @@ final class ShipmentDraft
     /**
      * True when the courier is ordered to collect the parcel, so pickup windows are worth asking for: the effective
      * `nocourierorder` is false. The effective value is the request's pickup, else the stored choice, else the
-     * carrier list default (ADR-0011 P10).
+     * service's default (ADR-0011 P10).
      */
     public function ordersCourier(): bool
     {

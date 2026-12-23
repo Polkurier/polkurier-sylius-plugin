@@ -164,7 +164,8 @@ final class PrepareShipmentDraft
      * say the service takes no sender point; otherwise it is stripped from the request. A kept point the
      * admin has not confirmed warns `sender.point_id: unverified`. The pickup rules come from the offered
      * entry (unknown without one). Effective `nocourierorder` is the stored choice, else the entry's
-     * default; when true the request skips the courier order. Otherwise a stored day is used only when
+     * default, which is "no courier" for the services of PointServiceRegistry::skipsCourierByDefault(); when true the
+     * request skips the courier order. Otherwise a stored day is used only when
      * it was chosen for the current query (PickupFingerprint; else `pickup: stale`, a warning) and is not
      * before today in Europe/Warsaw (else `pickup.pickupdate: expired`, an error). The pickup is set
      * before validation, so the validator's pickup rules see it.
@@ -295,6 +296,9 @@ final class PrepareShipmentDraft
             coverAddress: $coverAddress?->party,
         );
         $pickupRules = $offeredCarrier?->getPickupRules() ?? PickupRules::unknown();
+        if ($this->pointServices->skipsCourierByDefault($serviceCode)) {
+            $pickupRules = $pickupRules->withNoCourierOrderDefault();
+        }
         $request = $request->withPickup($this->pickup($request, $overrides?->pickup, $pickupRules, $staleProblems));
 
         $problems = $this->validatorProblems($request, $service, $sender, $template, null !== $parcelOverrides);

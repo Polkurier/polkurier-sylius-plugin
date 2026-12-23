@@ -16,7 +16,8 @@
 {% set choice_form_id = 'polkurier-pickup-form' %}
 {% set fetch_form_id = 'polkurier-pickup-windows-form' %}
 {% set shows_choice = is_editable and (windows is not null or rules.noCourierOrderAvailable) %}
-{% set shows_fetch = is_editable and may_pick %}
+{# Days are fetched only for a draft that orders a courier (FetchPickupWindows), so nothing invites to fetch them otherwise. #}
+{% set shows_fetch = is_editable and may_pick and draft.ordersCourier %}
 {% set is_stale = false %}
 {% for problem in draft.report.problems %}{% if problem.path == 'pickup' and problem.code == 'stale' %}{% set is_stale = true %}{% endif %}{% endfor %}
 <div class="card" id="polkurier-draft-pickup" data-polkurier-draft-section="pickup">
@@ -49,7 +50,7 @@
         {% if is_editable and is_stale and windows is not null %}
             <div class="text-warning mt-2" data-polkurier-pickup-stale>{{ (pt ~ '.stale_hint')|trans }}</div>
         {% endif %}
-        {% if is_editable and may_pick and windows is null %}
+        {% if shows_fetch and windows is null %}
             {% if auto_fetch|default(false) %}
                 <div class="text-secondary mt-2" data-polkurier-pickup-no-windows="auto">{{ (pt ~ '.auto_fetch')|trans }}</div>
             {% else %}

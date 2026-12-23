@@ -3,6 +3,11 @@
 Istotne zmiany pluginu. Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), wersjonowanie:
 [Semantic Versioning](https://semver.org/lang/pl/). Kroki przy zmianach niekompatybilnych: [`UPGRADE.md`](UPGRADE.md).
 
+## [1.2.1] - 2026-12-23
+
+### Zmienione
+- Poprawki szkicu Zlecenia i instrukcji aktualizacji (zob. [`UPGRADE.md`](UPGRADE.md)).
+
 ## [1.2.0] - 2026-12-23
 
 ### Dodane

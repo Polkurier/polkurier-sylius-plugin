@@ -80,6 +80,13 @@ final class PointServiceRegistry
         'INPOST_INTERNATIONAL' => 'INPOST_PACZKOMAT',
     ];
 
+    /**
+     * Services whose draft orders no courier unless the merchant asks for one, although the carrier list reports
+     * `nocourierorder.default: false` (owner's decision 2026-12-23, ADR-0011): InPost International works like the
+     * domestic InPost point service, the merchant drops the parcel off.
+     */
+    public const NO_COURIER_BY_DEFAULT = ['INPOST_INTERNATIONAL'];
+
     /** @var array<string, string> */
     private readonly array $services;
 
@@ -140,6 +147,15 @@ final class PointServiceRegistry
     public function requiresPoint(string $serviceCode, bool $mappedAsPointService): bool
     {
         return $mappedAsPointService || null !== $this->providerFor($serviceCode);
+    }
+
+    /**
+     * Whether a shipment draft of this service orders no courier until the merchant chooses otherwise, whatever default
+     * the carrier list reports. Read when the draft is built, so it also applies to catalog snapshots already stored.
+     */
+    public function skipsCourierByDefault(string $serviceCode): bool
+    {
+        return in_array($serviceCode, self::NO_COURIER_BY_DEFAULT, true);
     }
 
     /**

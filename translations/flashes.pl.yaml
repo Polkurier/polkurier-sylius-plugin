@@ -78,6 +78,7 @@ polkurier_sylius:
         pickup_choice:
             saved: 'Dzień odbioru został zapisany.'
             saved_no_courier: 'Szkic nie zamówi kuriera.'
+            saved_courier: 'Szkic zamówi kuriera. Dzień odbioru nie jest wybrany.'
             cleared: 'Wybór odbioru został wyczyszczony.'
             invalid: 'Ten wybór odbioru jest niedostępny. Pobierz terminy odbioru ponownie i wybierz jeden z nich.'
         recipient_point:

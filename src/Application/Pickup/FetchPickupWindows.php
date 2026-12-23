@@ -41,8 +41,8 @@ final class FetchPickupWindows
      * Fetches (or reuses) the pickup windows for the draft's current query.
      *
      * No call is made when the carrier list says the service needs no pickup date or hours, when the
-     * effective `nocourierorder` is true (the request's pickup, else the stored choice, else the carrier
-     * list default), or when the draft has errors outside the pickup, because its query could be wrong.
+     * effective `nocourierorder` is true (the request's pickup, else the stored choice, else the
+     * service's default), or when the draft has errors outside the pickup, because its query could be wrong.
      * With $refresh the cached windows are not read but replaced, so a window the courier closed since
      * can disappear; a failed refresh keeps the cached windows.
      *

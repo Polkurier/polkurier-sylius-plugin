@@ -1365,6 +1365,11 @@ Zmiany w wersjach: [`CHANGELOG.md`](CHANGELOG.md). Zaktualizuj tylko ten pakiet 
 --with-dependencies` w razie potrzeby), nie cały projekt. Powrót do poprzedniej wersji opisuje sekcja „Wycofanie
 aktualizacji” w [`UPGRADE.md`](UPGRADE.md) (migracje cofa się przed zmianą pakietu).
 
+Po aktualizacji sprawdź wersję (`composer show polkurier/sylius-plugin`): gdy zależność w `composer.lock` jest za stara,
+Composer może zostawić poprzednią wersję pluginu bez błędu. Zaktualizuj wtedy tę zależność razem z pluginem, np. dla
+`1.2.0`: `composer update polkurier/sylius-plugin polkurier/polkurier-sdk`. Wydanie z migracjami instaluj w przerwie
+technicznej: do wykonania migracji sklep może zwracać błędy także poza stronami pluginu, np. przy opróżnianiu koszyka.
+
 ## Odinstalowanie
 
 > **Uwaga: nieodwracalna utrata danych.** Usunięcie tabel kasuje konta Polkurier kanałów (zaszyfrowane tokeny),

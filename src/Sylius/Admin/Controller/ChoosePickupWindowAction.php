@@ -24,7 +24,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * POST only, administrators only, CSRF token bound to the shipment id (ShipmentDraftAccess). Reads three
  * fields and parses them strictly: `slot` ("", "Y-m-d" or "Y-m-d|H:i|H:i"), `no_courier_order` ("",
- * "1" or "0"; empty follows the carrier default) and `version` (the draft version the admin saw, or empty).
+ * "1" or "0"; empty follows the service's default) and `version` (the draft version the admin saw, or empty).
  * Anything else is refused with a flash and nothing is saved. The ChoosePickupWindow use case then checks
  * the choice against the cached windows. Always redirects back to the draft page (post/redirect/get).
  *
@@ -75,6 +75,7 @@ final class ChoosePickupWindowAction
         $saved = match (true) {
             true === $choice->noCourierOrder => 'saved_no_courier',
             null !== $choice->date => 'saved',
+            false === $choice->noCourierOrder => 'saved_courier',
             default => 'cleared',
         };
 

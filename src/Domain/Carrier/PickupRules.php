@@ -50,6 +50,16 @@ final class PickupRules
     }
 
     /**
+     * The same rules with "no courier order" as the default, for a service the plugin treats that way whatever the
+     * carrier list says (PointServiceRegistry::skipsCourierByDefault()). Without `nocourierorder.available` the default
+     * stays false, so the plugin never asks for something the account does not offer.
+     */
+    public function withNoCourierOrderDefault(): self
+    {
+        return new self($this->reported, $this->dateRequired, $this->hoursRequired, $this->noCourierOrderAvailable, true);
+    }
+
+    /**
      * Rebuilds the rules from toArray() output; anything unreadable becomes "unknown" instead of an error.
      */
     public static function fromArray(mixed $data): self

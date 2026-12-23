@@ -149,7 +149,7 @@ interface PolkurierShipmentInterface extends ResourceInterface, TimestampableInt
 
     public function setPickupFingerprint(?string $pickupFingerprint): void;
 
-    /** True = no courier is ordered, false = order one, null = carrier list default. */
+    /** True = no courier is ordered, false = order one, null = the service's default. */
     public function getNoCourierOrder(): ?bool;
 
     public function setNoCourierOrder(?bool $noCourierOrder): void;
